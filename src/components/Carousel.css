@@ -1,0 +1,102 @@
+.carousel-root {
+  position: relative;
+  width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.carousel-viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  padding: 6px 0;
+}
+
+.carousel-viewport.has-frame {
+  border-radius: 1.25rem;
+  border: 1px solid var(--mv-border);
+  background: var(--mv-card);
+}
+
+.carousel-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  will-change: transform;
+  touch-action: pan-y;
+}
+
+.carousel-card {
+  flex-shrink: 0;
+  position: relative;
+  border-radius: 1rem;
+  overflow: hidden;
+  transition: transform 0.28s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.28s ease;
+  will-change: transform, opacity;
+}
+
+/* Custom 35mm card clean surface without harsh grey gradient or rim */
+.carousel-card.is-custom {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.carousel-indicators {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.carousel-dot {
+  height: 5px;
+  border-radius: 9999px;
+  transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+
+.carousel-dot.is-active {
+  width: 22px;
+  background: var(--mv-accent);
+}
+
+.carousel-dot:not(.is-active) {
+  width: 6px;
+  background: rgba(150, 150, 150, 0.35);
+}
+
+.carousel-arrows {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: absolute;
+  inset-y: 0;
+  inset-x: 0;
+  pointer-events: none;
+}
+
+.carousel-arrow-btn {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: var(--mv-card);
+  border: 1px solid var(--mv-border);
+  color: var(--mv-text);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.carousel-arrow-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}

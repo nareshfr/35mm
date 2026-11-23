@@ -1,0 +1,1094 @@
+import { useState, useEffect, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
+import {
+  X,
+  Star,
+  Heart,
+  Play,
+  Check,
+  Plus,
+  Minus,
+  Trash2,
+  ChevronDown,
+  PenLine,
+  Bookmark,
+  BookOpen,
+} from "lucide-react";
+import { getMediaDetails, getSeasonEpisodes } from "../services/mediaDetails";
+import { getWatchedByFriends } from "../services/socialService";
+import {
+  saveLibraryItem,
+  removeLibraryItem,
+  subscribeLibrary,
+} from "../services/libraryStore";
+
+const STATUS_MENU_OPTIONS = [
+  { id: "Currently Watching", label: "Watching", readingLabel: "Reading", icon: Play, readingIcon: BookOpen },
+  { id: "Completed", label: "Completed", movieLabel: "Watched", icon: Check },
+  { id: "Planned", label: "Planned", icon: Bookmark },
+  { id: "Dropped", label: "Dropped", icon: X },
+];
+
+function getInitials(name = "") {
+  if (!name || typeof name !== "string") return "?";
+  const clean = name.trim();
+  if (!clean) return "?";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
+  const [details, setDetails] = useState(null);
+  const [showTrailer, setShowTrailer] = useState(false);
+  const [synopsisExpanded, setSynopsisExpanded] = useState(false);
+  const [failedAvatars, setFailedAvatars] = useState(() => new Set());
+
+  // Local editable tracking states
+  const [currentStatus, setCurrentStatus] = useState("Planned");
+  const [currentRating, setCurrentRating] = useState(0);
+  const [hoverRating, setHoverRating] = useState(0);
+  const [currentUnitProgress, setCurrentUnitProgress] = useState(0);
+  const [userNote, setUserNote] = useState("");
+  const [isNoteExpanded, setIsNoteExpanded] = useState(false);
+  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [isInLibrary, setIsInLibrary] = useState(false);
+  const [saveStatusMsg, setSaveStatusMsg] = useState("");
+
+  // Watched by friends state
+  const [watchedFriends, setWatchedFriends] = useState([]);
+  const [showWatchedPopover, setShowWatchedPopover] = useState(false);
+
+  // TV Seasons & Episodes state
+  const [activeSeason, setActiveSeason] = useState(1);
+  const [episodes, setEpisodes] = useState(null);
+  const [expandedEpisodeId, setExpandedEpisodeId] = useState(null);
+
+  const drawerRef = useRef(null);
+  const statusMenuRef = useRef(null);
+
+  // Close status popover when clicking outside
+  useEffect(() => {
+    if (!isStatusMenuOpen) return undefined;
+    const handleClickOutside = (e) => {
+      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target)) {
+        setIsStatusMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isStatusMenuOpen]);
+
+  // Lock background scroll (documentElement + body) while drawer is open
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevDocOverflow = document.documentElement.style.overflow;
+
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevDocOverflow;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!initialMedia) return undefined;
+    let active = true;
+
+    const applyData = (data) => {
+      if (!active || !data) return;
+      setDetails(data);
+      setFailedAvatars(new Set());
+      setIsInLibrary(data.inLibrary);
+      setCurrentStatus(data.userStatus || "Planned");
+      setCurrentRating(data.userRating || 0);
+      setIsFavorite(data.isFavorite);
+      setUserNote(data.userNote || "");
+      setIsStatusMenuOpen(false);
+
+      if (data.userProgress) {
+        const numMatch = data.userProgress.match(/(\d+)\s*\/\s*(\d+)/);
+        if (numMatch) {
+          setCurrentUnitProgress(parseInt(numMatch[1], 10));
+        } else {
+          setCurrentUnitProgress(
+            data.userProgressPct
+              ? Math.round((data.userProgressPct / 100) * data.totalUnits)
+              : 0
+          );
+        }
+      } else {
+        setCurrentUnitProgress(0);
+      }
+    };
+
+    getMediaDetails(initialMedia).then(applyData);
+
+    const unsubscribe = subscribeLibrary(() => {
+      getMediaDetails(initialMedia).then(applyData);
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [initialMedia]);
+
+  // Handle ESC key to close
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        if (showTrailer) {
+          setShowTrailer(false);
+        } else {
+          onClose?.();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, showTrailer]);
+
+  // Look up friends who watched/logged the title
+  useEffect(() => {
+    if (!initialMedia) return undefined;
+    let active = true;
+    getWatchedByFriends(initialMedia).then((friends) => {
+      if (active) {
+        setWatchedFriends(friends || []);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialMedia]);
+
+  const isShow = details?.category === "Shows" || details?.mediaType === "tv";
+
+  const totalSeasons = useMemo(() => {
+    if (!details) return 1;
+    if (details.totalSeasons && !isNaN(Number(details.totalSeasons))) {
+      return Number(details.totalSeasons);
+    }
+    if (details.runtime) {
+      const match = details.runtime.match(/(\d+)\s*Season/i);
+      if (match) return parseInt(match[1], 10);
+    }
+    return 1;
+  }, [details]);
+
+  // Load episodes for active season
+  useEffect(() => {
+    if (!isShow || !details) return undefined;
+    let active = true;
+
+    getSeasonEpisodes(details.tmdbId || details, activeSeason)
+      .then((eps) => {
+        if (active) {
+          setEpisodes(eps || []);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setEpisodes([]);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isShow, details, activeSeason]);
+
+  const loadingEpisodes = isShow && episodes === null;
+  const currentEpisodesList = episodes || [];
+
+  if (!initialMedia) return null;
+
+  const isReadingCategory = details?.category === "Books" || details?.category === "Manga";
+  const isMovie = details?.category === "Movies";
+
+  const isWatchingOrReading =
+    currentStatus === "Currently Watching" ||
+    currentStatus === "Watching" ||
+    currentStatus === "Reading";
+
+  const showProgressStrip =
+    isInLibrary &&
+    !isMovie &&
+    isWatchingOrReading &&
+    Boolean(details?.totalUnits);
+
+  const progressPct = details?.totalUnits
+    ? Math.min(100, Math.round((currentUnitProgress / details.totalUnits) * 100))
+    : 0;
+
+  const formatProgressLabel = () => {
+    if (!details) return "";
+    if (details.category === "Shows") {
+      return `S1 · E${currentUnitProgress} / ${details.totalUnits}`;
+    }
+    if (details.category === "Books") {
+      return `p. ${currentUnitProgress} / ${details.totalUnits}`;
+    }
+    if (details.category === "Manga") {
+      return `Ch. ${currentUnitProgress} / ${details.totalUnits}`;
+    }
+    return `${currentUnitProgress} / ${details.totalUnits} ${details.unitType || ""}`;
+  };
+
+  // Sync state update to libraryStore
+  const persistChanges = async (overrides = {}) => {
+    if (!details) return;
+
+    const nextStatus = overrides.status !== undefined ? overrides.status : currentStatus;
+    const nextRating = overrides.rating !== undefined ? overrides.rating : currentRating;
+    const nextFav = overrides.favorite !== undefined ? overrides.favorite : isFavorite;
+    const nextNote = overrides.note !== undefined ? overrides.note : userNote;
+    const nextUnit = overrides.unitProgress !== undefined ? overrides.unitProgress : currentUnitProgress;
+
+    const total = details.totalUnits || 10;
+    const clampedUnit = Math.max(0, Math.min(total, nextUnit));
+    const nextPct = isMovie
+      ? (nextStatus === "Completed" ? 100 : 0)
+      : Math.min(100, Math.round((clampedUnit / total) * 100));
+
+    let progressStr = null;
+    if (!isMovie) {
+      if (details.category === "Shows") {
+        progressStr = `S1: E${clampedUnit} / ${total}`;
+      } else if (details.category === "Books") {
+        progressStr = `p. ${clampedUnit} / ${total}`;
+      } else if (details.category === "Manga") {
+        progressStr = `Ch. ${clampedUnit} / ${total}`;
+      }
+    }
+
+    const payload = {
+      ...details,
+      status: nextStatus,
+      rating: nextRating > 0 ? nextRating : details.rating,
+      progress: progressStr,
+      progressPct: nextPct,
+      favorite: nextFav,
+      note: nextNote,
+      review: nextNote,
+    };
+
+    const saved = await saveLibraryItem(payload);
+    setIsInLibrary(true);
+    setSaveStatusMsg("✓ Saved to library");
+    setTimeout(() => setSaveStatusMsg(""), 2200);
+
+    return saved;
+  };
+
+  const handleStatusChange = async (newStatus) => {
+    setCurrentStatus(newStatus);
+    await persistChanges({ status: newStatus });
+    onToast?.({
+      title: `Set to "${newStatus}"`,
+      subtitle: details.title,
+    });
+  };
+
+  const handleRatingChange = async (ratingVal) => {
+    const next = currentRating === ratingVal ? 0 : ratingVal;
+    setCurrentRating(next);
+    await persistChanges({ rating: next });
+    onToast?.({
+      title: next > 0 ? `Rated ${next}★` : "Cleared rating",
+      subtitle: details.title,
+    });
+  };
+
+  const handleProgressStep = async (delta) => {
+    const total = details.totalUnits || 10;
+    const next = Math.max(0, Math.min(total, currentUnitProgress + delta));
+    setCurrentUnitProgress(next);
+
+    const isFinished = next >= total;
+    const nextStatus = isFinished ? "Completed" : (isReadingCategory ? "Currently Reading" : "Currently Watching");
+    if (isFinished) {
+      setCurrentStatus("Completed");
+    }
+
+    await persistChanges({
+      unitProgress: next,
+      status: nextStatus,
+    });
+  };
+
+  const handleToggleFavorite = async () => {
+    const next = !isFavorite;
+    setIsFavorite(next);
+    await persistChanges({ favorite: next });
+    onToast?.({
+      title: next ? "Added to All-Time Favourites" : "Removed from Favourites",
+      subtitle: details.title,
+    });
+  };
+
+  const handleSaveNote = async () => {
+    await persistChanges({ note: userNote });
+    onToast?.({
+      title: "Note updated",
+      subtitle: details.title,
+    });
+  };
+
+  const handleRemove = async () => {
+    if (!details?.id) return;
+    await removeLibraryItem(details);
+    setIsInLibrary(false);
+    setCurrentStatus("Planned");
+    setCurrentRating(0);
+    setCurrentUnitProgress(0);
+    setUserNote("");
+    setIsNoteExpanded(false);
+    onToast?.({
+      title: `Removed "${details.title}" from library`,
+      subtitle: "Saved progress cleared",
+    });
+  };
+
+  const handleToggleEpisodeWatched = async (ep, e) => {
+    e?.stopPropagation();
+    const isWatched = currentUnitProgress >= ep.episodeNumber;
+    const nextProgress = isWatched ? ep.episodeNumber - 1 : ep.episodeNumber;
+    setCurrentUnitProgress(nextProgress);
+
+    const isAllWatched = nextProgress >= (details?.totalUnits || currentEpisodesList.length);
+    const nextStatus = isAllWatched ? "Completed" : "Currently Watching";
+    if (isAllWatched) {
+      setCurrentStatus("Completed");
+    } else if (currentStatus !== "Currently Watching") {
+      setCurrentStatus("Currently Watching");
+    }
+
+    await persistChanges({
+      unitProgress: nextProgress,
+      status: nextStatus,
+    });
+
+    onToast?.({
+      title: isWatched ? `Unmarked E${ep.episodeNumber}` : `Watched E${ep.episodeNumber}`,
+      subtitle: ep.title,
+    });
+  };
+
+  if (!initialMedia) return null;
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      data-media-detail-drawer="true"
+      className="fixed inset-0 z-50 flex justify-end overflow-hidden"
+      data-lenis-prevent
+      onWheel={(e) => e.stopPropagation()}
+    >
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity animate-in fade-in duration-200"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Slide-over Drawer Panel */}
+      <aside
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${details?.title || "Media"} details`}
+        data-lenis-prevent
+        className="relative z-50 flex h-full max-h-dvh w-full md:max-w-xl flex-col overflow-hidden border-l border-[var(--mv-border)] bg-[var(--mv-card)] shadow-2xl transition-transform animate-in slide-in-from-right duration-300"
+      >
+        {/* Fixed Top Actions Bar */}
+        <div className="shrink-0 flex items-center justify-between border-b border-[var(--mv-border)]/40 bg-[var(--mv-card)]/90 px-4 sm:px-5 py-3 backdrop-blur-md z-30">
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
+              {details?.category || "Media"}
+            </span>
+            {isInLibrary && (
+              <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-500">
+                <Check className="h-3 w-3" />
+                <span>In Library</span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {/* Favorite toggle */}
+            <button
+              type="button"
+              onClick={handleToggleFavorite}
+              aria-label={isFavorite ? "Unfavorite" : "Favorite"}
+              className="grid h-8 w-8 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] transition-colors hover:text-rose-500"
+            >
+              <Heart
+                className={`h-4 w-4 ${isFavorite ? "fill-rose-500 text-rose-500" : ""}`}
+              />
+            </button>
+
+            {/* Close button */}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close drawer"
+              className="grid h-8 w-8 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] transition-colors hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-text)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content Container */}
+        <div
+          data-lenis-prevent
+          onWheel={(e) => e.stopPropagation()}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y [webkit-overflow-scrolling:touch]"
+        >
+          {/* Trailer Player (Aspect-Video in normal flow) OR Hero Backdrop */}
+          {showTrailer && details?.trailerId ? (
+            <div className="w-full aspect-video bg-black flex flex-col shrink-0 border-b border-[var(--mv-border)]">
+              <div className="flex items-center justify-between bg-black/90 px-4 py-2 border-b border-white/10 shrink-0">
+                <span className="text-xs font-bold text-white truncate">Trailer: {details.title}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowTrailer(false)}
+                  className="rounded-full bg-white/20 p-1 text-white hover:bg-white/40"
+                  aria-label="Close trailer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="relative w-full flex-1 min-h-0">
+                <iframe
+                  title={`${details.title} Trailer`}
+                  src={details.trailerUrl}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="absolute inset-0 h-full w-full border-0"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="relative h-44 sm:h-52 w-full overflow-hidden bg-black/60 shrink-0">
+              <img
+                src={details?.backdrop || details?.poster}
+                alt={details?.title || "Backdrop"}
+                className="h-full w-full object-cover opacity-60"
+                onError={(e) => {
+                  e.target.src =
+                    "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80";
+                }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[var(--mv-card)] via-[var(--mv-card)]/60 to-transparent" />
+
+              {/* Trailer Play Button */}
+              {details?.trailerId && (
+                <button
+                  type="button"
+                  onClick={() => setShowTrailer(true)}
+                  className="group absolute inset-0 flex items-center justify-center"
+                >
+                  <span className="flex items-center gap-2 rounded-full border border-white/20 bg-black/70 px-4 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md transition-transform group-hover:scale-105">
+                    <Play className="h-4 w-4 fill-white text-white" />
+                    <span>Watch Trailer</span>
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Content Body */}
+          <div className={`relative space-y-4 px-4 pb-14 sm:px-8 ${showTrailer ? "pt-4" : "-mt-14"}`}>
+            {/* Main Title Row with Poster Thumbnail */}
+            <div className="flex items-end gap-4">
+              <img
+                src={details?.poster}
+                alt={details?.title}
+                className="h-28 w-20 shrink-0 rounded-xl border-2 border-[var(--mv-card)] object-cover shadow-xl sm:h-32 sm:w-24"
+                onError={(e) => {
+                  e.target.src =
+                    "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
+                }}
+              />
+
+              <div className="min-w-0 flex-1">
+                <h1 className="line-clamp-2 text-xl font-bold tracking-tight text-[var(--mv-text)] sm:text-2xl">
+                  {details?.title}
+                </h1>
+
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--mv-muted)]">
+                  <span>{details?.year}</span>
+                  <span>•</span>
+                  <span>{details?.runtime}</span>
+                  <span>•</span>
+                  <span className="flex items-center gap-1 font-bold text-amber-400">
+                    <Star className="h-3 w-3 fill-amber-400" />
+                    {details?.rating}
+                  </span>
+                </div>
+
+                {/* Genre Pills */}
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {details?.genres?.map((g) => (
+                    <span
+                      key={g}
+                      className="rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--mv-text)]"
+                    >
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Watched By Friends Avatar Stack */}
+            {watchedFriends.length > 0 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowWatchedPopover((prev) => !prev)}
+                  className="flex items-center gap-2 rounded-xl border border-[var(--mv-border)]/60 bg-[var(--mv-bg)]/60 px-2.5 py-1.5 text-xs text-[var(--mv-muted)] hover:border-[var(--mv-accent)]/40 hover:bg-[var(--mv-accent-bg)]/40 transition-colors cursor-pointer group"
+                >
+                  <div className="flex -space-x-2 overflow-hidden">
+                    {watchedFriends.slice(0, 4).map((f) => (
+                      <img
+                        key={f.id || f.handle}
+                        src={f.avatar}
+                        alt={f.name}
+                        className="inline-block h-7 w-7 rounded-full border-2 border-[var(--mv-card)] object-cover shadow-xs"
+                        onError={(e) => {
+                          e.target.src = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80";
+                        }}
+                      />
+                    ))}
+                    {watchedFriends.length > 4 && (
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--mv-card)] bg-[var(--mv-accent-bg)] text-[10px] font-bold text-[var(--mv-accent-deep)] shadow-xs">
+                        +{watchedFriends.length - 4}
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-medium text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
+                    {watchedFriends.length} {watchedFriends.length === 1 ? "friend watched" : "friends watched"}
+                  </span>
+                  <ChevronDown
+                    className={`h-3 w-3 text-[var(--mv-muted)] transition-transform duration-150 ${
+                      showWatchedPopover ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {/* Inline Expandable Popover / List */}
+                {showWatchedPopover && (
+                  <div className="mt-2 space-y-1 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-2 shadow-xl backdrop-blur-md animate-in fade-in duration-150">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
+                      Friends Who Watched
+                    </div>
+                    {watchedFriends.map((friend) => (
+                      <div
+                        key={friend.id || friend.handle}
+                        onClick={() => {
+                          onClose?.();
+                          window.dispatchEvent(
+                            new CustomEvent("35mm:view-user", { detail: friend })
+                          );
+                        }}
+                        className="flex items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-[var(--mv-accent-bg)] transition-colors cursor-pointer group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={friend.avatar}
+                            alt={friend.name}
+                            className="h-7 w-7 rounded-full border border-[var(--mv-border)] object-cover shrink-0"
+                            onError={(e) => {
+                              e.target.src = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80";
+                            }}
+                          />
+                          <div className="min-w-0">
+                            <span className="block truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
+                              {friend.name}
+                            </span>
+                            <span className="block truncate text-[10px] text-[var(--mv-muted)]">
+                              {friend.handle}
+                            </span>
+                          </div>
+                        </div>
+                        {friend.rating && (
+                          <div className="flex items-center gap-1 font-semibold text-xs text-amber-400 shrink-0 pl-2">
+                            <Star className="h-3 w-3 fill-amber-400" />
+                            <span className="tabular-nums">{friend.rating}</span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Editorial Action Bar & Progress Strip */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* Status Trigger Button (Primary) with Floating Popover */}
+                <div className="relative" ref={statusMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setIsStatusMenuOpen((v) => !v)}
+                    aria-expanded={isStatusMenuOpen}
+                    aria-haspopup="true"
+                    className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all shadow-xs cursor-pointer ${
+                      !isInLibrary
+                        ? "border-[var(--mv-accent)]/50 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)]"
+                        : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] hover:border-[var(--mv-accent)]/40 hover:bg-[var(--mv-accent-bg)]"
+                    }`}
+                  >
+                    {!isInLibrary ? (
+                      <>
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Add to Library</span>
+                      </>
+                    ) : currentStatus === "Completed" ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <span>{isMovie ? "Watched" : "Completed"}</span>
+                      </>
+                    ) : currentStatus === "Currently Watching" ? (
+                      isReadingCategory ? (
+                        <>
+                          <BookOpen className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
+                          <span>Reading</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-[var(--mv-accent-deep)] text-[var(--mv-accent-deep)]" />
+                          <span>Watching</span>
+                        </>
+                      )
+                    ) : currentStatus === "Dropped" ? (
+                      <>
+                        <X className="h-3.5 w-3.5 text-[var(--mv-muted)]" />
+                        <span>Dropped</span>
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
+                        <span>Planned</span>
+                      </>
+                    )}
+                    <ChevronDown
+                      className={`h-3 w-3 text-[var(--mv-muted)] transition-transform duration-150 ${
+                        isStatusMenuOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {/* Floating Popover Menu */}
+                  {isStatusMenuOpen && (
+                    <div className="absolute left-0 top-full mt-1.5 z-40 w-44 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-1 shadow-xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-100">
+                      {STATUS_MENU_OPTIONS.map((opt) => {
+                        const isCurrent = isInLibrary && currentStatus === opt.id;
+                        const label = isReadingCategory
+                          ? (opt.readingLabel || opt.label)
+                          : isMovie && opt.movieLabel
+                          ? opt.movieLabel
+                          : opt.label;
+                        const IconComp = (isReadingCategory && opt.readingIcon) || opt.icon;
+
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              handleStatusChange(opt.id);
+                              setIsStatusMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                              isCurrent
+                                ? "bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] font-semibold"
+                                : "text-[var(--mv-text)] hover:bg-[var(--mv-accent-bg)]/60"
+                            }`}
+                          >
+                            <IconComp className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                            <span className="flex-1 text-left">{label}</span>
+                            {isCurrent && (
+                              <Check className="h-3 w-3 text-[var(--mv-accent-deep)] shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+
+                      {isInLibrary && (
+                        <>
+                          <div className="my-1 border-t border-[var(--mv-border)]" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleRemove();
+                              setIsStatusMenuOpen(false);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                            <span>Remove from Library</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Side: Inline 5-Star Rating Pill + Note Icon Button */}
+                <div className="flex items-center gap-1.5">
+                  {/* Inline 5-Star Rating Control */}
+                  <div
+                    className="flex items-center gap-1 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] px-2.5 py-1.5 shadow-xs transition-colors"
+                    onMouseLeave={() => setHoverRating(0)}
+                  >
+                    <div className="flex items-center gap-0.5">
+                      {[1, 2, 3, 4, 5].map((starVal) => {
+                        const activeVal = hoverRating || currentRating;
+                        const isFilled = activeVal >= starVal;
+                        return (
+                          <button
+                            key={starVal}
+                            type="button"
+                            onClick={() => handleRatingChange(starVal)}
+                            onMouseEnter={() => setHoverRating(starVal)}
+                            aria-label={currentRating === starVal ? "Clear rating" : `Rate ${starVal} stars`}
+                            className="p-0.5 text-amber-400 transition-transform duration-150 hover:scale-125 active:scale-90 cursor-pointer"
+                          >
+                            <Star
+                              className={`h-3.5 w-3.5 transition-colors ${
+                                isFilled
+                                  ? "fill-amber-400 text-amber-400"
+                                  : "text-[var(--mv-border)] hover:text-amber-400/50"
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {(hoverRating > 0 || currentRating > 0) && (
+                      <span className="font-mono text-[11px] font-bold text-amber-400 tabular-nums min-w-[1.25rem] text-right pl-0.5">
+                        {(hoverRating || currentRating).toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Note / Journal Toggle Button */}
+                  <button
+                    type="button"
+                    onClick={() => setIsNoteExpanded((v) => !v)}
+                    aria-label="Toggle journal note"
+                    aria-expanded={isNoteExpanded}
+                    className={`relative flex h-8 w-8 items-center justify-center rounded-xl border transition-all shadow-xs cursor-pointer ${
+                      isNoteExpanded
+                        ? "border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)]"
+                        : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:border-[var(--mv-accent)]/40 hover:text-[var(--mv-text)]"
+                    }`}
+                  >
+                    <PenLine className="h-3.5 w-3.5" />
+                    {userNote && userNote.trim().length > 0 && (
+                      <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[var(--mv-accent)] ring-2 ring-[var(--mv-card)]" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Expandable Journal Note */}
+              {isNoteExpanded && (
+                <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)]/60 p-2.5 transition-all">
+                  <div className="flex items-center justify-between pb-1.5">
+                    <span className="text-[11px] font-medium text-[var(--mv-muted)]">
+                      Personal Journal & Notes
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {saveStatusMsg && (
+                        <span className="text-[10px] font-semibold text-emerald-500 animate-in fade-in">
+                          {saveStatusMsg}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleSaveNote}
+                        className="rounded-lg border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] transition-colors shadow-2xs cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={userNote}
+                    onChange={(e) => setUserNote(e.target.value)}
+                    onBlur={handleSaveNote}
+                    placeholder="Log your thoughts, favorite quotes, or viewing context..."
+                    className="w-full resize-none bg-transparent text-xs text-[var(--mv-text)] placeholder-[var(--mv-muted)] outline-none focus:ring-0 leading-relaxed"
+                  />
+                </div>
+              )}
+
+              {/* Conditional Progress Strip (Shows, Books, Manga marked Watching/Reading) */}
+              {showProgressStrip && (
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-[var(--mv-text)]">
+                        {formatProgressLabel()}
+                      </span>
+                      <span className="text-[11px] text-[var(--mv-muted)]">
+                        ({progressPct}%)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleProgressStep(-1)}
+                        disabled={currentUnitProgress <= 0}
+                        aria-label="Decrement progress"
+                        className="grid h-6 w-6 place-items-center rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] hover:bg-[var(--mv-accent-bg)] disabled:opacity-30 transition-colors cursor-pointer"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleProgressStep(details.unitType === "p" ? 10 : 1)}
+                        disabled={currentUnitProgress >= details.totalUnits}
+                        aria-label="Increment progress"
+                        className="flex h-6 items-center gap-1 rounded-lg border border-[var(--mv-accent)]/40 bg-[var(--mv-accent-bg)] px-2 text-xs font-bold text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] disabled:opacity-30 transition-colors shadow-2xs cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>+{details.unitType === "p" ? "10p" : `1 ${details.unitType || "Ep"}`}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Hairline 2px progress track */}
+                  <div className="h-0.5 w-full overflow-hidden rounded-full bg-[var(--mv-border)]">
+                    <div
+                      className="h-full bg-[var(--mv-accent)] transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+          {/* Synopsis */}
+          <div className="space-y-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
+              Synopsis
+            </h3>
+            <p className={`text-xs leading-relaxed text-[var(--mv-text)] sm:text-sm ${
+              synopsisExpanded ? "" : "line-clamp-4"
+            }`}>
+              {details?.synopsis}
+            </p>
+            {details?.synopsis && details.synopsis.length > 200 && (
+              <button
+                type="button"
+                onClick={() => setSynopsisExpanded(!synopsisExpanded)}
+                className="text-[11px] font-bold text-[var(--mv-accent-deep)] hover:underline"
+              >
+                {synopsisExpanded ? "Show less" : "Read more"}
+              </button>
+            )}
+          </div>
+
+          {/* Directors / Creators */}
+          {details?.creators && details.creators.length > 0 && (
+            <div className="space-y-1.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
+                {isReadingCategory ? "Author / Creator" : "Director / Creator"}
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {details.creators.map((name) => (
+                  <span
+                    key={name}
+                    className="rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 text-xs font-semibold text-[var(--mv-text)]"
+                  >
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Cast / Key Characters */}
+          {details?.cast && details.cast.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
+                Key Cast & Characters
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {details.cast.map((c) => {
+                  const avatarSrc = c.avatar;
+                  const isFailed = !avatarSrc || failedAvatars.has(avatarSrc);
+                  return (
+                    <div
+                      key={c.name}
+                      className="flex items-center gap-2.5 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-2"
+                    >
+                      {!isFailed ? (
+                        <img
+                          src={avatarSrc}
+                          alt={c.name}
+                          loading="lazy"
+                          className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-[var(--mv-border)]"
+                          onError={() => {
+                            setFailedAvatars((prev) => new Set(prev).add(avatarSrc));
+                          }}
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-accent-bg)] text-xs font-bold tracking-tight text-[var(--mv-accent-deep)]"
+                        >
+                          {getInitials(c.name)}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-[var(--mv-text)]">
+                          {c.name}
+                        </p>
+                        <p className="truncate text-[10px] text-[var(--mv-muted)]">
+                          {c.role || "Cast"}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Seasons & Episodes Section for TV Shows */}
+          {isShow && (
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
+                  Seasons & Episodes
+                </h3>
+                <span className="text-[11px] text-[var(--mv-muted)]">
+                  {currentEpisodesList.length} Episodes
+                </span>
+              </div>
+
+              {/* Horizontally scrollable compact season pills */}
+              {totalSeasons > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth pb-1 -mx-1 px-1">
+                  {Array.from({ length: totalSeasons }, (_, i) => i + 1).map((sNum) => {
+                    const isActive = activeSeason === sNum;
+                    return (
+                      <button
+                        key={sNum}
+                        type="button"
+                        onClick={() => {
+                          setEpisodes(null);
+                          setActiveSeason(sNum);
+                        }}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                          isActive
+                            ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
+                            : "border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                        }`}
+                      >
+                        Season {sNum}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Hairline-divided episode list */}
+              <div className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/60 divide-y divide-[var(--mv-border)]/40 overflow-hidden">
+                {loadingEpisodes ? (
+                  <div className="p-6 text-center text-xs text-[var(--mv-muted)]">
+                    Loading season episodes...
+                  </div>
+                ) : currentEpisodesList.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[var(--mv-muted)]">
+                    No episode data available
+                  </div>
+                ) : (
+                  currentEpisodesList.map((ep) => {
+                    const isWatched = currentUnitProgress >= ep.episodeNumber;
+                    const isExpanded = expandedEpisodeId === ep.id;
+
+                    return (
+                      <div
+                        key={ep.id || ep.episodeNumber}
+                        className="p-2.5 transition-colors hover:bg-[var(--mv-accent-bg)]/20"
+                      >
+                        <div
+                          onClick={() => setExpandedEpisodeId(isExpanded ? null : ep.id)}
+                          className="flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <span className="font-mono text-xs font-bold text-[var(--mv-muted)] tabular-nums w-7 shrink-0">
+                            E{String(ep.episodeNumber).padStart(2, "0")}
+                          </span>
+
+                          {ep.stillUrl && (
+                            <img
+                              src={ep.stillUrl}
+                              alt={ep.title}
+                              className="h-10 w-16 rounded-lg object-cover shrink-0 border border-[var(--mv-border)] bg-black/40"
+                              onError={(e) => {
+                                e.target.style.display = "none";
+                              }}
+                            />
+                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-[var(--mv-text)]">
+                              {ep.title}
+                            </p>
+                            {ep.runtime && (
+                              <p className="text-[10px] text-[var(--mv-muted)]">
+                                {ep.runtime}
+                              </p>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleEpisodeWatched(ep, e)}
+                            aria-label={isWatched ? `Mark E${ep.episodeNumber} unwatched` : `Mark E${ep.episodeNumber} watched`}
+                            className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg border transition-all cursor-pointer ${
+                              isWatched
+                                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25"
+                                : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:border-emerald-500/40 hover:text-emerald-500"
+                            }`}
+                          >
+                            <Check className={`h-3.5 w-3.5 ${isWatched ? "stroke-[2.5]" : ""}`} />
+                          </button>
+                        </div>
+
+                        {/* Expandable Synopsis */}
+                        {isExpanded && ep.synopsis && (
+                          <div className="mt-2 text-[11px] leading-relaxed text-[var(--mv-muted)] pl-9 border-t border-[var(--mv-border)]/30 pt-1.5 animate-in fade-in duration-150">
+                            {ep.synopsis}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        </div>
+      </aside>
+    </div>,
+    document.body
+  );
+}
