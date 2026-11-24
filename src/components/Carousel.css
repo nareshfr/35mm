@@ -20,7 +20,7 @@
 
 .carousel-track {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   width: 100%;
   will-change: transform;
   touch-action: pan-y;
@@ -41,6 +41,7 @@
   border: none !important;
   box-shadow: none !important;
   padding: 0 !important;
+  height: 100%;
 }
 
 .carousel-indicators {

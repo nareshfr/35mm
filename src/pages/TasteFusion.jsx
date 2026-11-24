@@ -15,6 +15,7 @@ import { getLibrary, addWatchlistItems, subscribeLibrary } from "../services/lib
 import { computeTasteFusion } from "../services/tasteFusionEngine";
 import { openMediaDetail } from "../services/mediaDetails";
 import { resolveMediaPoster, isInvalidPoster } from "../services/posterHydration";
+import SegmentedTabs from "../components/SegmentedTabs";
 
 /**
  * Poster Thumbnail with Lightweight Dynamic Hydration
@@ -417,7 +418,7 @@ export default function TasteFusion({
       </div>
 
       {/* 1. SINGLE COMPACT HORIZONTAL HERO BAND (12-Col Grid) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-7 border-b border-black/10 dark:border-white/10">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-4">
         {/* Left Column (lg:col-span-7) */}
         <div className="lg:col-span-7 space-y-4">
           {/* Row 1: Overlapping Avatars (36px) + Nrs × Friend ▾ */}
@@ -532,7 +533,7 @@ export default function TasteFusion({
                   </p>
 
                   <div className="mt-2">
-                    <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-[var(--mv-accent)]/15 text-[var(--mv-accent-deep)] tabular-nums">
                       {tonightPick.fusionFitPct || 89}% Fit
                     </span>
                   </div>
@@ -544,7 +545,7 @@ export default function TasteFusion({
                     onClick={(e) => handleAddWatchlist(e, tonightPick)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all outline-none focus:outline-none focus:ring-0 focus-visible:outline-none cursor-pointer ${
                       isTonightPickInWatchlist
-                        ? "bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 cursor-default"
+                        ? "border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] cursor-default"
                         : "bg-[var(--mv-accent)] text-[var(--mv-active-text)] hover:opacity-90 active:scale-95 shadow-xs"
                     }`}
                   >
@@ -578,39 +579,18 @@ export default function TasteFusion({
 
       {/* 2. TAB BAR (Highlights | All Titles) */}
       <div className="space-y-6 pt-1">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-black/10 dark:border-white/10 pb-3">
-          {/* Underline Switcher Tabs */}
-          <div className="flex items-center gap-6">
-            <button
-              type="button"
-              onClick={() => setViewMode("shelves")}
-              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none focus:ring-0 focus-visible:outline-none px-1 ${
-                viewMode === "shelves"
-                  ? "text-[var(--mv-text)] font-bold"
-                  : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-              }`}
-            >
-              <span>Highlights</span>
-              {viewMode === "shelves" && (
-                <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--mv-accent)] rounded-full" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode("ledger")}
-              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none focus:ring-0 focus-visible:outline-none px-1 ${
-                viewMode === "ledger"
-                  ? "text-[var(--mv-text)] font-bold"
-                  : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-              }`}
-            >
-              <span>All Titles ({allMixItems.length})</span>
-              {viewMode === "ledger" && (
-                <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--mv-accent)] rounded-full" />
-              )}
-            </button>
-          </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
+          {/* Segmented Switcher Tabs */}
+          <SegmentedTabs
+            options={[
+              { id: "shelves", label: "Highlights" },
+              { id: "ledger", label: `All Titles (${allMixItems.length})` },
+            ]}
+            value={viewMode}
+            onChange={setViewMode}
+            size="md"
+            ariaLabel="Taste Fusion view mode"
+          />
 
           {/* Search Input: ONLY shown on All Titles */}
           {viewMode === "ledger" && (
@@ -639,7 +619,7 @@ export default function TasteFusion({
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-3 sm:gap-4">
+                <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
                   {(otherWatchTogether.length > 0 ? otherWatchTogether : watchTogether).map((item) => {
                     const titleKey = (item.title || "").toLowerCase().trim();
                     const inWatchlist = userLibraryTitles.has(titleKey) || addedWatchlistIds.has(titleKey);
@@ -663,20 +643,20 @@ export default function TasteFusion({
                             type="button"
                             onClick={(e) => handleAddWatchlist(e, item)}
                             title={inWatchlist ? "In your watchlist" : "Add to watchlist"}
-                            className={`absolute bottom-2 right-2 rounded-full p-1.5 backdrop-blur-md transition-all ${
+                            className={`absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 rounded-full p-1 sm:p-1.5 backdrop-blur-md transition-all ${
                               inWatchlist
-                                ? "bg-emerald-600/90 text-white"
+                                ? "bg-zinc-900/90 text-white dark:bg-white/90 dark:text-zinc-900"
                                 : "bg-black/60 text-white/80 hover:bg-[var(--mv-accent)] hover:text-white opacity-0 group-hover:opacity-100"
                             }`}
                           >
-                            {inWatchlist ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                            {inWatchlist ? <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" /> : <Plus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
                           </button>
                         </div>
-                        <div className="mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                        <div className="mt-1.5 sm:mt-2 flex flex-col">
+                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
                             {item.title}
                           </h4>
-                          <p className="mt-0.5 text-[11px] tabular-nums text-emerald-600 dark:text-emerald-400 font-medium">
+                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-accent-deep)] font-medium">
                             {item.fusionFitPct || 89}% Fusion Fit
                           </p>
                         </div>
@@ -696,7 +676,7 @@ export default function TasteFusion({
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-3 sm:gap-4">
+                <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
                   {mutualFavorites.map((item) => {
                     const titleKey = (item.title || "").toLowerCase().trim();
                     const posterSrc = posterOverrides[titleKey] || item.poster;
@@ -716,13 +696,13 @@ export default function TasteFusion({
                             className="h-full w-full group-hover:scale-[1.03] transition-transform duration-200"
                           />
                         </div>
-                        <div className="mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                        <div className="mt-1.5 sm:mt-2 flex flex-col">
+                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
                             {item.title}
                           </h4>
-                          <p className="mt-0.5 text-[11px] tabular-nums text-[var(--mv-muted)]">
+                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-muted)]">
                             <span className="text-[#E58498]">You {Number(item.userRating).toFixed(1)}</span>
-                            <span className="mx-1 text-[var(--mv-muted)]/40">·</span>
+                            <span className="mx-0.5 sm:mx-1 text-[var(--mv-muted)]/40">·</span>
                             <span className="text-[#38BDF8]">{friendFirstName} {Number(item.friendRating).toFixed(1)}</span>
                           </p>
                         </div>
@@ -742,7 +722,7 @@ export default function TasteFusion({
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-3 sm:gap-4">
+                <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
                   {stealFromFriend.map((item) => {
                     const titleKey = (item.title || "").toLowerCase().trim();
                     const inWatchlist = userLibraryTitles.has(titleKey) || addedWatchlistIds.has(titleKey);
@@ -766,20 +746,20 @@ export default function TasteFusion({
                             type="button"
                             onClick={(e) => handleAddWatchlist(e, item)}
                             title={inWatchlist ? "In your watchlist" : "Add to watchlist"}
-                            className={`absolute bottom-2 right-2 rounded-full p-1.5 backdrop-blur-md transition-all ${
+                            className={`absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 rounded-full p-1 sm:p-1.5 backdrop-blur-md transition-all ${
                               inWatchlist
-                                ? "bg-emerald-600/90 text-white"
+                                ? "bg-zinc-900/90 text-white dark:bg-white/90 dark:text-zinc-900"
                                 : "bg-black/60 text-white/80 hover:bg-[var(--mv-accent)] hover:text-white opacity-0 group-hover:opacity-100"
                             }`}
                           >
-                            {inWatchlist ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                            {inWatchlist ? <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" /> : <Plus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
                           </button>
                         </div>
-                        <div className="mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                        <div className="mt-1.5 sm:mt-2 flex flex-col">
+                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
                             {item.title}
                           </h4>
-                          <p className="mt-0.5 text-[11px] tabular-nums text-[#38BDF8]">
+                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[#38BDF8]">
                             {friendFirstName} ★ {Number(item.friendRating).toFixed(1)}
                           </p>
                         </div>
@@ -799,7 +779,7 @@ export default function TasteFusion({
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-3 sm:gap-4">
+                <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
                   {biggestDisagreements.map((item) => {
                     const titleKey = (item.title || "").toLowerCase().trim();
                     const posterSrc = posterOverrides[titleKey] || item.poster;
@@ -819,13 +799,13 @@ export default function TasteFusion({
                             className="h-full w-full group-hover:scale-[1.03] transition-transform duration-200"
                           />
                         </div>
-                        <div className="mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                        <div className="mt-1.5 sm:mt-2 flex flex-col">
+                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
                             {item.title}
                           </h4>
-                          <p className="mt-0.5 text-[11px] tabular-nums text-[var(--mv-muted)]">
+                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-muted)]">
                             <span className="text-[#E58498] font-medium">{Number(item.userRating).toFixed(1)}★</span>
-                            <span className="mx-1 text-[var(--mv-muted)]/40">vs</span>
+                            <span className="mx-0.5 sm:mx-1 text-[var(--mv-muted)]/40">vs</span>
                             <span className="text-[#38BDF8] font-medium">{Number(item.friendRating).toFixed(1)}★</span>
                           </p>
                         </div>

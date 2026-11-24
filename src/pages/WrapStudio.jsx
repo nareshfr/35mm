@@ -19,6 +19,7 @@ import {
 } from "../services/wrapService";
 import { exportWrapStory } from "../utils/exportWrapStory";
 import { openMediaDetail } from "../services/mediaDetails";
+import SegmentedTabs from "../components/SegmentedTabs";
 
 const TEMPLATES = [
   { id: "archive", label: "Archive" },
@@ -542,8 +543,8 @@ export default function WrapStudio({
                   >
                     {copiedLink ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                        <span className="text-emerald-500">Link Copied!</span>
+                        <Check className="h-3.5 w-3.5 text-[var(--mv-accent-deep)] shrink-0" />
+                        <span className="text-[var(--mv-accent-deep)] font-semibold">Link Copied!</span>
                       </>
                     ) : (
                       <>
@@ -558,30 +559,16 @@ export default function WrapStudio({
           )}
 
           {/* Segmented Period Switcher */}
-          <div className="inline-flex rounded-full border border-black/10 dark:border-white/10 p-0.5 bg-black/5 dark:bg-white/5 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setPeriodType("monthly")}
-              className={`rounded-full px-3 py-1 transition-all outline-none focus:outline-none ${
-                periodType === "monthly"
-                  ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                  : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-              }`}
-            >
-              Monthly
-            </button>
-            <button
-              type="button"
-              onClick={() => setPeriodType("yearly")}
-              className={`rounded-full px-3 py-1 transition-all outline-none focus:outline-none ${
-                periodType === "yearly"
-                  ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                  : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-              }`}
-            >
-              Yearly
-            </button>
-          </div>
+          <SegmentedTabs
+            options={[
+              { id: "monthly", label: "Monthly" },
+              { id: "yearly", label: "Yearly" },
+            ]}
+            value={periodType}
+            onChange={setPeriodType}
+            size="sm"
+            ariaLabel="Period Switcher"
+          />
 
           {/* Period Dropdown */}
           {periodType === "monthly" ? (
@@ -779,21 +766,15 @@ export default function WrapStudio({
                 />
 
                 {/* ROW 1: TEMPLATES (Single Crisp Segmented Bar) */}
-                <div className="w-full max-w-[290px] mx-auto grid grid-cols-3 p-1 rounded-xl bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 gap-1">
-                  {TEMPLATES.map((tmpl) => (
-                    <button
-                      key={tmpl.id}
-                      type="button"
-                      onClick={() => setActiveTheme(tmpl.id)}
-                      className={`py-1.5 text-xs font-semibold rounded-lg transition-all outline-none focus:outline-none ${
-                        activeTheme === tmpl.id
-                          ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs font-bold"
-                          : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                      }`}
-                    >
-                      {tmpl.label}
-                    </button>
-                  ))}
+                <div className="w-full max-w-[290px] mx-auto">
+                  <SegmentedTabs
+                    options={TEMPLATES}
+                    value={activeTheme}
+                    onChange={setActiveTheme}
+                    fullWidth
+                    size="sm"
+                    ariaLabel="Story Template"
+                  />
                 </div>
 
                 {/* ROW 2: GRID + ACTIONS */}
@@ -845,7 +826,7 @@ export default function WrapStudio({
                       className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:bg-black/10 dark:hover:bg-white/10 transition-all active:scale-95 outline-none focus:outline-none"
                     >
                       {copiedLink ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <Check className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
                       ) : (
                         <Link2 className="h-3.5 w-3.5" />
                       )}
@@ -962,22 +943,15 @@ export default function WrapStudio({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-white/40">
                     Story Template
                   </span>
-                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
-                    {TEMPLATES.map((tmpl) => (
-                      <button
-                        key={tmpl.id}
-                        type="button"
-                        onClick={() => setActiveTheme(tmpl.id)}
-                        className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none ${
-                          activeTheme === tmpl.id
-                            ? "bg-[var(--mv-accent)] text-white shadow-xs font-bold"
-                            : "text-white/60 hover:text-white"
-                        }`}
-                      >
-                        {tmpl.label}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedTabs
+                    options={TEMPLATES}
+                    value={activeTheme}
+                    onChange={setActiveTheme}
+                    fullWidth
+                    size="sm"
+                    ariaLabel="Story Template"
+                    containerClassName="border-white/10 bg-white/5"
+                  />
                 </div>
 
                 {/* Grid Size Selection */}
@@ -1046,7 +1020,7 @@ export default function WrapStudio({
                     >
                       {copiedLink ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <Check className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
                           <span>Copied!</span>
                         </>
                       ) : (
@@ -1059,7 +1033,7 @@ export default function WrapStudio({
                   </div>
 
                   {shareToast && (
-                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-center text-xs font-semibold text-emerald-400 animate-fadeIn">
+                    <div className="rounded-xl border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] p-2.5 text-center text-xs font-semibold text-[var(--mv-accent-deep)] animate-fadeIn">
                       {shareToast}
                     </div>
                   )}

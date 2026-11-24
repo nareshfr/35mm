@@ -140,6 +140,35 @@ export async function logout() {
   setSession(null);
 }
 
+export async function deleteAccount() {
+  await new Promise((r) => setTimeout(r, 400));
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem("35mm-auth");
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem("35mm_social_state");
+      localStorage.removeItem("35mm_library");
+      localStorage.removeItem("35mm_wrap_state");
+      localStorage.removeItem("35mm_wrap_customization");
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith("35mm") || key.startsWith("mv-user"))) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore
+    }
+    setSession(null);
+    window.dispatchEvent(new CustomEvent(AUTH_EVENT, { detail: { session: null, deleted: true } }));
+    window.dispatchEvent(new CustomEvent("35mm:logout"));
+    window.dispatchEvent(new CustomEvent("35mm:auth-changed"));
+  }
+  return { success: true };
+}
+
 export function checkHandleAvailable(handle) {
   const clean = (handle || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
   if (!clean) return { valid: false, error: "" };

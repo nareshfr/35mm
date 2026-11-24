@@ -69,6 +69,8 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
 
   const drawerRef = useRef(null);
   const statusMenuRef = useRef(null);
+  const seasonContainerRef = useRef(null);
+  const [seasonIndicator, setSeasonIndicator] = useState({ left: 0, width: 0, ready: false });
 
   // Close status popover when clicking outside
   useEffect(() => {
@@ -110,6 +112,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       setIsFavorite(data.isFavorite);
       setUserNote(data.userNote || "");
       setIsStatusMenuOpen(false);
+      setActiveSeason(1);
 
       if (data.userProgress) {
         const numMatch = data.userProgress.match(/(\d+)\s*\/\s*(\d+)/);
@@ -182,6 +185,31 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
     }
     return 1;
   }, [details]);
+
+  // Update sliding pill indicator position for active TV season
+  useEffect(() => {
+    if (!isShow || totalSeasons <= 1) return undefined;
+    const updateIndicator = () => {
+      const container = seasonContainerRef.current;
+      if (!container) return;
+      const activeBtn = container.querySelector(`[data-season="${activeSeason}"]`);
+      if (activeBtn) {
+        setSeasonIndicator({
+          left: activeBtn.offsetLeft,
+          width: activeBtn.offsetWidth,
+          ready: true,
+        });
+      }
+    };
+
+    updateIndicator();
+    const raf = requestAnimationFrame(updateIndicator);
+    window.addEventListener("resize", updateIndicator);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", updateIndicator);
+    };
+  }, [activeSeason, totalSeasons, isShow]);
 
   // Load episodes for active season
   useEffect(() => {
@@ -415,7 +443,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
               {details?.category || "Media"}
             </span>
             {isInLibrary && (
-              <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-500">
+              <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--mv-accent-deep)]">
                 <Check className="h-3 w-3" />
                 <span>In Library</span>
               </span>
@@ -657,7 +685,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                       </>
                     ) : currentStatus === "Completed" ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <Check className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
                         <span>{isMovie ? "Watched" : "Completed"}</span>
                       </>
                     ) : currentStatus === "Currently Watching" ? (
@@ -812,7 +840,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                     </span>
                     <div className="flex items-center gap-2">
                       {saveStatusMsg && (
-                        <span className="text-[10px] font-semibold text-emerald-500 animate-in fade-in">
+                        <span className="text-[10px] font-semibold text-[var(--mv-accent-deep)] animate-in fade-in">
                           {saveStatusMsg}
                         </span>
                       )}
@@ -903,74 +931,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
             )}
           </div>
 
-          {/* Directors / Creators */}
-          {details?.creators && details.creators.length > 0 && (
-            <div className="space-y-1.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                {isReadingCategory ? "Author / Creator" : "Director / Creator"}
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {details.creators.map((name) => (
-                  <span
-                    key={name}
-                    className="rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 text-xs font-semibold text-[var(--mv-text)]"
-                  >
-                    {name}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Cast / Key Characters */}
-          {details?.cast && details.cast.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                Key Cast & Characters
-              </h3>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {details.cast.map((c) => {
-                  const avatarSrc = c.avatar;
-                  const isFailed = !avatarSrc || failedAvatars.has(avatarSrc);
-                  return (
-                    <div
-                      key={c.name}
-                      className="flex items-center gap-2.5 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-2"
-                    >
-                      {!isFailed ? (
-                        <img
-                          src={avatarSrc}
-                          alt={c.name}
-                          loading="lazy"
-                          className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-[var(--mv-border)]"
-                          onError={() => {
-                            setFailedAvatars((prev) => new Set(prev).add(avatarSrc));
-                          }}
-                        />
-                      ) : (
-                        <div
-                          aria-hidden="true"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-accent-bg)] text-xs font-bold tracking-tight text-[var(--mv-accent-deep)]"
-                        >
-                          {getInitials(c.name)}
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-[var(--mv-text)]">
-                          {c.name}
-                        </p>
-                        <p className="truncate text-[10px] text-[var(--mv-muted)]">
-                          {c.role || "Cast"}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Seasons & Episodes Section for TV Shows */}
+          {/* Seasons & Episodes Section for TV Shows (Immediately below Synopsis) */}
           {isShow && (
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between">
@@ -982,23 +943,42 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                 </span>
               </div>
 
-              {/* Horizontally scrollable compact season pills */}
+              {/* Horizontally scrollable season tabs with sliding spring indicator */}
               {totalSeasons > 1 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth pb-1 -mx-1 px-1">
+                <div
+                  ref={seasonContainerRef}
+                  className="relative flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth p-1 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]"
+                >
+                  {/* Sliding pill spring indicator */}
+                  <div
+                    className={`absolute top-1 bottom-1 rounded-full bg-[var(--mv-accent)] shadow-xs pointer-events-none ${
+                      seasonIndicator.ready ? "opacity-100" : "opacity-0"
+                    }`}
+                    style={{
+                      left: 0,
+                      transform: `translate3d(${seasonIndicator.left}px, 0, 0)`,
+                      width: `${seasonIndicator.width}px`,
+                      transition: seasonIndicator.ready
+                        ? "transform 320ms cubic-bezier(0.34, 1.35, 0.64, 1), width 320ms cubic-bezier(0.34, 1.35, 0.64, 1)"
+                        : "none",
+                    }}
+                  />
+
                   {Array.from({ length: totalSeasons }, (_, i) => i + 1).map((sNum) => {
                     const isActive = activeSeason === sNum;
                     return (
                       <button
                         key={sNum}
+                        data-season={sNum}
                         type="button"
                         onClick={() => {
                           setEpisodes(null);
                           setActiveSeason(sNum);
                         }}
-                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                        className={`relative z-10 shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                           isActive
-                            ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                            : "border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                            ? `text-[var(--mv-active-text)] font-bold ${!seasonIndicator.ready ? "bg-[var(--mv-accent)]" : ""}`
+                            : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
                         }`}
                       >
                         Season {sNum}
@@ -1064,8 +1044,8 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                             aria-label={isWatched ? `Mark E${ep.episodeNumber} unwatched` : `Mark E${ep.episodeNumber} watched`}
                             className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg border transition-all cursor-pointer ${
                               isWatched
-                                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25"
-                                : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:border-emerald-500/40 hover:text-emerald-500"
+                                ? "border-[var(--mv-accent)]/50 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)]/20"
+                                : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:border-[var(--mv-accent)]/40 hover:text-[var(--mv-accent-deep)]"
                             }`}
                           >
                             <Check className={`h-3.5 w-3.5 ${isWatched ? "stroke-[2.5]" : ""}`} />
@@ -1082,6 +1062,73 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                     );
                   })
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Directors / Creators */}
+          {details?.creators && details.creators.length > 0 && (
+            <div className="space-y-1.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
+                {isReadingCategory ? "Author / Creator" : "Director / Creator"}
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {details.creators.map((name) => (
+                  <span
+                    key={name}
+                    className="rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 text-xs font-semibold text-[var(--mv-text)]"
+                  >
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Cast / Key Characters */}
+          {details?.cast && details.cast.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
+                Key Cast & Characters
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {details.cast.map((c) => {
+                  const avatarSrc = c.avatar;
+                  const isFailed = !avatarSrc || failedAvatars.has(avatarSrc);
+                  return (
+                    <div
+                      key={c.name}
+                      className="flex items-center gap-2.5 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-2"
+                    >
+                      {!isFailed ? (
+                        <img
+                          src={avatarSrc}
+                          alt={c.name}
+                          loading="lazy"
+                          className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-[var(--mv-border)]"
+                          onError={() => {
+                            setFailedAvatars((prev) => new Set(prev).add(avatarSrc));
+                          }}
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-accent-bg)] text-xs font-bold tracking-tight text-[var(--mv-accent-deep)]"
+                        >
+                          {getInitials(c.name)}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-[var(--mv-text)]">
+                          {c.name}
+                        </p>
+                        <p className="truncate text-[10px] text-[var(--mv-muted)]">
+                          {c.role || "Cast"}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

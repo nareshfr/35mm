@@ -274,9 +274,15 @@ export async function getProfile(idOrHandle) {
       ? state.followingCountOverrides[user.id]
       : user.followingCount || (isCurrent ? state.followingUserIds.length : 50);
 
+  const isPrivate =
+    overrides.isPrivate !== undefined
+      ? Boolean(overrides.isPrivate)
+      : Boolean(user.isPrivate);
+
   return {
     ...user,
     ...overrides,
+    isPrivate,
     followersCount,
     followingCount,
     isFollowing,
@@ -456,6 +462,27 @@ export async function updateProfile(updates = {}) {
   writeSocialState(state);
   emitSocialUpdate();
   return { ...currentUser, ...state.profileOverrides[currentUser.id] };
+}
+
+/**
+ * Update account privacy (Public vs Private profile).
+ */
+export async function setAccountPrivacy(isPrivate) {
+  return updateProfile({ isPrivate: Boolean(isPrivate) });
+}
+
+/**
+ * Clear social storage state (used during account deletion / logout).
+ */
+export function clearSocialState() {
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(SOCIAL_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    emitSocialUpdate();
+  }
 }
 
 /**

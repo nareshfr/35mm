@@ -212,35 +212,6 @@ button:focus-visible {
     box-shadow 180ms ease;
 }
 
-/* Dock Gooey Morph Micro-droplets Keyframes */
-@keyframes dock-droplet-top {
-  0% { transform: translate3d(0, 0, 0) scale(0.3); opacity: 0; }
-  35% { transform: translate3d(0, -15px, 0) scale(1.15); opacity: 0.95; }
-  70% { transform: translate3d(0, -6px, 0) scale(0.85); opacity: 0.8; }
-  100% { transform: translate3d(0, 0, 0) scale(0); opacity: 0; }
-}
-
-@keyframes dock-droplet-right {
-  0% { transform: translate3d(0, 0, 0) scale(0.3); opacity: 0; }
-  35% { transform: translate3d(15px, 0, 0) scale(1.15); opacity: 0.95; }
-  70% { transform: translate3d(6px, 0, 0) scale(0.85); opacity: 0.8; }
-  100% { transform: translate3d(0, 0, 0) scale(0); opacity: 0; }
-}
-
-@keyframes dock-droplet-bottom {
-  0% { transform: translate3d(0, 0, 0) scale(0.3); opacity: 0; }
-  35% { transform: translate3d(0, 15px, 0) scale(1.15); opacity: 0.95; }
-  70% { transform: translate3d(0, 6px, 0) scale(0.85); opacity: 0.8; }
-  100% { transform: translate3d(0, 0, 0) scale(0); opacity: 0; }
-}
-
-@keyframes dock-droplet-left {
-  0% { transform: translate3d(0, 0, 0) scale(0.3); opacity: 0; }
-  35% { transform: translate3d(-15px, 0, 0) scale(1.15); opacity: 0.95; }
-  70% { transform: translate3d(-6px, 0, 0) scale(0.85); opacity: 0.8; }
-  100% { transform: translate3d(0, 0, 0) scale(0); opacity: 0; }
-}
-
 .mv-inactive {
   background: transparent;
   border-color: transparent;

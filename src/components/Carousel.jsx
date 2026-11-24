@@ -4,7 +4,7 @@ import "./Carousel.css";
 
 export default function Carousel({
   items = [],
-  effect = "scale",
+  effect = "none",
   peek = 16,
   gap = 12,
   frame = false,
@@ -13,7 +13,7 @@ export default function Carousel({
   draggable = true,
   theme = "dark",
   baseWidth = "100%",
-  aspectRatio = 2.05,
+  aspectRatio = null,
   className = "",
   onChange,
 }) {
@@ -26,6 +26,7 @@ export default function Carousel({
   const velocityRef = useRef(0);
   const lastTimeRef = useRef(0);
   const lastXRef = useRef(0);
+  const hasDraggedRef = useRef(false);
   const totalItems = items.length;
 
   const goToIndex = useCallback(
@@ -40,6 +41,7 @@ export default function Carousel({
   const handlePointerDown = (e) => {
     if (!draggable || totalItems <= 1) return;
     setIsDragging(true);
+    hasDraggedRef.current = false;
     startXRef.current = e.clientX;
     currentDragXRef.current = e.clientX;
     lastXRef.current = e.clientX;
@@ -59,12 +61,17 @@ export default function Carousel({
       lastTimeRef.current = now;
     }
 
-    let diff = currentX - startXRef.current;
+    const diff = currentX - startXRef.current;
+    if (Math.abs(diff) > 6) {
+      hasDraggedRef.current = true;
+    }
+
+    let clampedDiff = diff;
     // Rubber banding at edges
     if ((currentIndex === 0 && diff > 0) || (currentIndex === totalItems - 1 && diff < 0)) {
-      diff *= 0.35;
+      clampedDiff *= 0.35;
     }
-    setDragOffset(diff);
+    setDragOffset(clampedDiff);
   };
 
   const handlePointerUp = () => {
@@ -88,6 +95,13 @@ export default function Carousel({
     setDragOffset(0);
   };
 
+  const handleClickCapture = (e) => {
+    if (hasDraggedRef.current) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  };
+
   const handleWheel = (e) => {
     if (Math.abs(e.deltaX) > 20) {
       if (e.deltaX > 20 && currentIndex < totalItems - 1) {
@@ -100,12 +114,14 @@ export default function Carousel({
 
   // Card width calculation factoring peek
   const cardWidthStyle = peek > 0 ? `calc(100% - ${peek * 2}px)` : baseWidth || "100%";
+  const stepDistance = peek > 0 ? `calc(100% - ${peek * 2}px + ${gap}px)` : `calc(${baseWidth || "100%"} + ${gap}px)`;
 
   return (
     <div
       ref={containerRef}
       className={`carousel-root ${theme} ${className}`}
       onWheel={handleWheel}
+      onClickCapture={handleClickCapture}
     >
       <div
         className={`carousel-viewport ${frame ? "has-frame" : ""}`}
@@ -122,7 +138,7 @@ export default function Carousel({
           className="carousel-track"
           style={{
             gap: `${gap}px`,
-            transform: `translateX(calc(-${currentIndex} * (100% + ${gap}px) + ${dragOffset}px))`,
+            transform: `translateX(calc(-${currentIndex} * (${stepDistance}) + ${dragOffset}px))`,
             transition: isDragging ? "none" : "transform 0.35s cubic-bezier(0.2, 0.8, 0.25, 1)",
           }}
         >
@@ -134,7 +150,9 @@ export default function Carousel({
             let scale = 1;
             let opacity = 1;
             if (effect === "scale") {
-              scale = distance === 0 ? 1 : Math.max(0.9, 1 - distance * 0.08);
+              scale = distance === 0 ? 1 : Math.max(0.95, 1 - distance * 0.05);
+              opacity = distance === 0 ? 1 : Math.max(0.65, 1 - distance * 0.25);
+            } else if (effect === "fade") {
               opacity = distance === 0 ? 1 : Math.max(0.65, 1 - distance * 0.25);
             }
 
@@ -145,7 +163,7 @@ export default function Carousel({
                 style={{
                   width: cardWidthStyle,
                   aspectRatio: aspectRatio || undefined,
-                  transform: `scale(${scale})`,
+                  transform: scale !== 1 ? `scale(${scale})` : undefined,
                   opacity,
                 }}
               >

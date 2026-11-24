@@ -90,7 +90,7 @@ export default function Layout({
             className="pointer-events-none absolute inset-0 backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)]"
           />
 
-          <div className="relative pointer-events-none px-4 py-2.5 flex items-center justify-between gap-3 w-full md:px-8 lg:px-10 md:py-3 lg:py-4 md:justify-start">
+          <div className="relative pointer-events-none px-4 py-2.5 flex items-center justify-between gap-3 w-full md:px-8 lg:px-10 md:py-3 lg:py-4">
             {/* 35mm Logo Wordmark on left */}
             <div className="pointer-events-auto flex items-center justify-start shrink-0 min-w-0 overflow-visible py-0.5">
               <Shuffle
@@ -127,8 +127,8 @@ export default function Layout({
               />
             </div>
 
-            {/* Shorter Frosted-Glass Search Pill on right */}
-            <div className="pointer-events-auto max-w-[230px] flex-1 md:max-w-lg min-w-0 flex justify-end md:justify-start">
+            {/* Frosted-Glass Search Pill on right on mobile, centered on desktop */}
+            <div className="pointer-events-auto max-w-[230px] flex-1 min-w-0 flex justify-end md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md md:w-full md:mx-auto md:justify-center">
               <Searchbar
                 value={searchQuery}
                 onChange={onSearchChange}

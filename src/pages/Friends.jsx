@@ -176,17 +176,17 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
       <article
         key={person.id}
         onClick={() => onViewFriend?.(person.id)}
-        className="group relative flex cursor-pointer flex-col justify-between rounded-xl md:rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 md:p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--mv-accent)] hover:shadow-md lg:col-span-4 w-full min-w-0"
+        className="group relative flex cursor-pointer flex-col justify-between p-3.5 md:p-4 md:rounded-2xl md:border md:border-[var(--mv-border)] md:bg-[var(--mv-card)] md:shadow-xs transition-all duration-150 hover:bg-black/5 dark:hover:bg-white/5 md:hover:-translate-y-0.5 md:hover:border-[var(--mv-accent)] md:hover:shadow-md lg:col-span-4 w-full min-w-0"
       >
-        {/* MOBILE VIEW (< md): Ultra-compact editorial list row (~72px height) */}
+        {/* MOBILE VIEW (< md): Ultra-compact editorial list row (~68px height) */}
         <div className="flex md:hidden items-center justify-between gap-3 w-full">
-          {/* Left: 44px Avatar + Name on line 1, @handle · 94% on line 2 */}
+          {/* Left: 42px Avatar + Name on line 1, @handle · 94% on line 2 */}
           <div className="flex min-w-0 items-center gap-3">
             <div className="relative shrink-0">
               <img
                 src={person.avatar}
                 alt={person.name}
-                className="h-11 w-11 rounded-xl border border-[var(--mv-border)] object-cover shadow-xs"
+                className="h-10 w-10 rounded-xl border border-[var(--mv-border)] object-cover shadow-xs"
                 onError={(e) => {
                   e.currentTarget.src =
                     "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
@@ -195,12 +195,12 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             </div>
 
             <div className="min-w-0">
-              {/* Line 1: Name without Mutual badge to allow full name */}
+              {/* Line 1: Name */}
               <h3 className="truncate text-sm font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
                 {person.name}
               </h3>
 
-              {/* Line 2: @handle · 94% (crimson tabular-nums, without redundant "Match") */}
+              {/* Line 2: @handle · 94% */}
               <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs">
                 <span className="truncate text-[11px] text-[var(--mv-muted)]">
                   {person.handle}
@@ -213,8 +213,8 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             </div>
           </div>
 
-          {/* Right: Tightened Following / + Follow pill (h-8 px-2.5 text-xs) + compact circular icon-only Taste Fusion button (w-8 h-8, Flame icon) */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right: Sleek rectilinear (non-capsule) Follow / Follow Back + Taste Fusion button */}
+          <div className="flex items-center gap-1.5 shrink-0">
             {person.isFollowing ? (
               <button
                 type="button"
@@ -222,7 +222,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   e.stopPropagation();
                   handleToggleFollow(person);
                 }}
-                className="h-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2.5 text-xs font-semibold text-[var(--mv-text)] hover:border-rose-400 active:scale-95 transition-all shrink-0"
+                className="h-6 px-2.5 rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-muted)] hover:text-[var(--mv-text)] text-[11px] font-medium transition-all active:scale-95 shrink-0 inline-flex items-center justify-center cursor-pointer"
               >
                 Following
               </button>
@@ -233,7 +233,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   e.stopPropagation();
                   handleToggleFollow(person);
                 }}
-                className="h-8 rounded-full bg-[var(--mv-accent)] px-2.5 text-xs font-semibold text-[var(--mv-active-text)] shadow-xs hover:opacity-90 active:scale-95 transition-all shrink-0"
+                className="h-6 px-2.5 rounded-md bg-[var(--accent-crimson)] text-white text-[11px] font-semibold shadow-2xs hover:opacity-90 active:scale-95 transition-all shrink-0 inline-flex items-center justify-center cursor-pointer"
               >
                 Follow Back
               </button>
@@ -244,7 +244,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   e.stopPropagation();
                   handleToggleFollow(person);
                 }}
-                className="h-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2.5 text-xs font-semibold text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] active:scale-95 transition-all shrink-0"
+                className="h-6 px-2.5 rounded-md border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] hover:border-[var(--mv-accent)] text-[11px] font-semibold transition-all active:scale-95 shrink-0 inline-flex items-center justify-center cursor-pointer"
               >
                 + Follow
               </button>
@@ -264,9 +264,9 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   setActiveFusion(person);
                 }
               }}
-              className="h-8 w-8 rounded-full border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] flex items-center justify-center text-[var(--mv-accent-deep)] shadow-xs hover:brightness-105 active:scale-95 transition-all shrink-0 cursor-pointer"
+              className="h-6 w-6 rounded-md border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] flex items-center justify-center text-[var(--mv-accent-deep)] hover:brightness-105 active:scale-95 transition-all shrink-0 cursor-pointer"
             >
-              <Flame className="h-4 w-4 fill-[var(--mv-accent-deep)]" />
+              <Flame className="h-3 w-3 fill-[var(--mv-accent-deep)]" />
             </button>
           </div>
         </div>
@@ -317,7 +317,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                     }}
                     onMouseEnter={() => setHoveredFollowId(person.id)}
                     onMouseLeave={() => setHoveredFollowId(null)}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition-all active:scale-95 ${
+                    className={`h-7 px-3 text-xs font-medium rounded-full inline-flex items-center justify-center transition-all active:scale-95 ${
                       isHovered
                         ? "border border-rose-500/40 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20"
                         : "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] hover:border-rose-400"
@@ -332,7 +332,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                       e.stopPropagation();
                       handleToggleFollow(person);
                     }}
-                    className="rounded-full bg-[var(--mv-accent)] px-3 py-1 text-xs font-semibold text-[var(--mv-active-text)] shadow-xs transition-all hover:opacity-90 active:scale-95"
+                    className="h-7 px-3 text-xs font-medium rounded-full inline-flex items-center justify-center bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs transition-all hover:opacity-90 active:scale-95"
                   >
                     Follow Back
                   </button>
@@ -343,7 +343,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                       e.stopPropagation();
                       handleToggleFollow(person);
                     }}
-                    className="rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-3 py-1 text-xs font-semibold text-[var(--mv-text)] transition-all hover:border-[var(--mv-accent)] hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] active:scale-95"
+                    className="h-7 px-3 text-xs font-medium rounded-full inline-flex items-center justify-center border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] transition-all hover:border-[var(--mv-accent)] hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] active:scale-95"
                   >
                     + Follow
                   </button>
@@ -422,7 +422,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   setActiveFusion(person);
                 }
               }}
-              className="flex items-center gap-1.5 rounded-full border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--mv-accent-deep)] shadow-xs transition-all hover:brightness-105 active:scale-95 shrink-0"
+              className="h-7 px-3 text-xs font-medium rounded-full inline-flex items-center gap-1.5 border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs transition-all hover:brightness-105 active:scale-95 shrink-0"
             >
               <Flame className="h-3.5 w-3.5 fill-[var(--mv-accent-deep)]" />
               <span>Taste Fusion</span>
@@ -434,7 +434,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   };
 
   return (
-    <div className="space-y-6 w-full max-w-full overflow-hidden px-4 pb-32 md:pb-12">
+    <div className="space-y-6 w-full max-w-full pb-32 md:pb-12">
       {/* 1. Header & Controls */}
       <div className="space-y-4">
         <div>
@@ -444,12 +444,12 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
         </div>
 
         {/* Compact Single-line Underline Tabs + Desktop Search */}
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--mv-border)]/40 pb-2">
+        <div className="flex items-center justify-between gap-3 pb-1">
           <div className="flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar whitespace-nowrap">
             <button
               type="button"
               onClick={() => setFilterTab("all")}
-              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none shrink-0 ${
+              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none shrink-0 cursor-pointer ${
                 filterTab === "all"
                   ? "text-[var(--mv-text)] font-bold"
                   : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
@@ -463,7 +463,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             <button
               type="button"
               onClick={() => setFilterTab("following")}
-              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none shrink-0 ${
+              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none shrink-0 cursor-pointer ${
                 filterTab === "following"
                   ? "text-[var(--mv-text)] font-bold"
                   : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
@@ -477,7 +477,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             <button
               type="button"
               onClick={() => setFilterTab("suggested")}
-              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none shrink-0 ${
+              className={`relative pb-2 text-xs sm:text-sm font-semibold transition-colors outline-none focus:outline-none shrink-0 cursor-pointer ${
                 filterTab === "suggested"
                   ? "text-[var(--mv-text)] font-bold"
                   : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
@@ -504,7 +504,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                className="text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer"
                 aria-label="Clear search"
               >
                 <X className="h-3.5 w-3.5" />
@@ -528,15 +528,17 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             </div>
           </div>
 
-          <div className="relative max-w-full">
-            <div className="flex gap-3 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory pb-2 pr-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+          <div className="relative -mx-4 sm:-mx-6 lg:-mx-8">
+            <div
+              className="flex gap-3 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory px-4 sm:px-6 lg:px-8 pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+            >
               {circleItems.map((item) => (
                 <article
                   key={`circle-${item.id || item.title}-${item.friendName}`}
                   onClick={() => openMediaDetail(item)}
                   className="group relative flex w-[120px] sm:w-[136px] shrink-0 cursor-pointer snap-start flex-col"
                 >
-                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#181619] shadow-xs">
+                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs">
                     <img
                       src={item.poster}
                       alt={item.title}
@@ -545,7 +547,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                         e.currentTarget.src =
                           "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
                       }}
-                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                      className="h-full w-full object-cover transition-opacity duration-150 group-hover:opacity-95"
                     />
                   </div>
 
@@ -561,7 +563,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                       />
                       <span className="truncate">{item.friendName}</span>
                       <span className="text-[var(--mv-muted)]/40">·</span>
-                      <span className="font-medium text-amber-500 shrink-0">
+                      <span className="font-medium text-amber-400 shrink-0">
                         {Number(item.friendRating).toFixed(1)}★
                       </span>
                     </div>
@@ -582,7 +584,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
                 FOLLOWING · {filteredFollowing.length}
               </h2>
-              <div className="flex flex-col gap-2 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full">
+              <div className="flex flex-col divide-y divide-[var(--mv-border)]/40 md:divide-y-0 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full bg-[var(--mv-card)] md:bg-transparent rounded-2xl md:rounded-none border md:border-0 border-[var(--mv-border)]/60 overflow-hidden shadow-2xs md:shadow-none">
                 {filteredFollowing.map((person) => renderPersonCard(person))}
               </div>
             </section>
@@ -595,7 +597,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
                 MUTUALS & SUGGESTED · {filteredSuggested.length}
               </h2>
-              <div className="flex flex-col gap-2 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full">
+              <div className="flex flex-col divide-y divide-[var(--mv-border)]/40 md:divide-y-0 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full bg-[var(--mv-card)] md:bg-transparent rounded-2xl md:rounded-none border md:border-0 border-[var(--mv-border)]/60 overflow-hidden shadow-2xs md:shadow-none">
                 {filteredSuggested.map((person) => renderPersonCard(person))}
               </div>
             </section>
@@ -619,7 +621,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="mt-4 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-4 py-1.5 text-xs font-semibold text-[var(--mv-text)] hover:bg-[var(--mv-accent-bg)]"
+                className="mt-4 h-7 px-3 text-xs font-medium rounded-full inline-flex items-center border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] hover:bg-[var(--mv-accent-bg)]"
               >
                 Clear Search
               </button>

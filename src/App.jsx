@@ -54,6 +54,20 @@ export default function App() {
     return () => window.removeEventListener("35mm:view-user", handleViewUserEvent);
   }, []);
 
+  // Listen for global auth / logout events (e.g. account deletion)
+  useEffect(() => {
+    const handleAuthEvent = () => {
+      const isAuth = sessionStorage.getItem("35mm-auth") === "true";
+      setIsAuthenticated(isAuth);
+    };
+    window.addEventListener("35mm:auth-changed", handleAuthEvent);
+    window.addEventListener("35mm:logout", handleAuthEvent);
+    return () => {
+      window.removeEventListener("35mm:auth-changed", handleAuthEvent);
+      window.removeEventListener("35mm:logout", handleAuthEvent);
+    };
+  }, []);
+
   const handleOpenFusion = (friendId) => {
     if (friendId) {
       setFusionFriendId(friendId);
@@ -108,6 +122,7 @@ export default function App() {
         onViewUser={handleViewFriend}
         onOpenFusion={handleOpenFusion}
         onOpenWrap={handleOpenWrap}
+        onLogout={handleLogout}
       />
     ),
     "Taste Fusion": (

@@ -475,24 +475,24 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
   };
 
   return (
-    <div ref={containerRef} className={`relative w-full max-w-[230px] md:max-w-lg ${className}`}>
+    <div ref={containerRef} className={`relative w-full max-w-[230px] md:max-w-md ${className}`}>
       <form
         role="search"
         onSubmit={handleSubmit}
         className={`flex h-9 shadow-none rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] px-3.5 text-[13px] items-center gap-2 sm:gap-2.5 w-full transition-all focus-within:border-black/20 dark:focus-within:border-white/25 focus-within:ring-0 ${
           isCommandMode || isPeopleMode
-            ? "!border-[var(--mv-accent)] !ring-1 !ring-[var(--mv-accent-bg)]"
+            ? "!border-[var(--accent-crimson,var(--mv-accent))] !ring-1 !ring-[var(--mv-accent-bg)]"
             : ""
         }`}
       >
         {isCommandMode ? (
           <Terminal
-            className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[var(--mv-accent-deep)]"
+            className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[var(--accent-crimson,var(--mv-accent-deep))]"
             aria-hidden="true"
           />
         ) : isPeopleMode ? (
           <AtSign
-            className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[var(--mv-accent-deep)]"
+            className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-[var(--accent-crimson,var(--mv-accent-deep))]"
             aria-hidden="true"
           />
         ) : (
@@ -531,13 +531,13 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
         />
 
         {isPeopleMode && (
-          <span className="hidden shrink-0 items-center rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-accent-deep)] sm:inline-flex">
+          <span className="hidden shrink-0 items-center rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-crimson,var(--mv-accent-deep))] sm:inline-flex">
             PEOPLE
           </span>
         )}
 
         {isCommandMode && (
-          <span className="hidden shrink-0 items-center gap-1 rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-accent-deep)] sm:inline-flex">
+          <span className="hidden shrink-0 items-center gap-1 rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-crimson,var(--mv-accent-deep))] sm:inline-flex">
             {hasSpace && preview.mode === "idle" ? (
               <>
                 <CornerDownLeft className="h-2.5 w-2.5" />
@@ -648,7 +648,7 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
                     </div>
 
                     <div className="shrink-0 flex items-center gap-1.5">
-                      <span className="rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--mv-accent-deep)] border border-[var(--mv-accent)]/20">
+                      <span className="rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-crimson,var(--mv-accent-deep))] border border-[var(--accent-crimson,var(--mv-accent))]/20">
                         {user.tasteMatch ?? 85}% Match
                       </span>
                     </div>
@@ -706,7 +706,7 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
                           <h4 className="truncate text-xs font-bold text-[var(--mv-text)]">
                             {item.title}
                           </h4>
-                          <span className="rounded bg-[var(--mv-accent-bg)] px-1.5 py-0.2 text-[9px] font-bold text-[var(--mv-accent-deep)] shrink-0">
+                          <span className="rounded bg-[var(--mv-accent-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent-crimson,var(--mv-accent-deep))] shrink-0">
                             {item.category}
                           </span>
                         </div>
@@ -716,20 +716,20 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
                       </div>
                     </div>
 
-                    {/* + Add to Library Button */}
+                    {/* + Add to Library Button / In Library Status */}
                     <button
                       type="button"
                       onClick={(e) => handleQuickAdd(e, item)}
                       disabled={inLibrary}
-                      className={`shrink-0 flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-all ${
+                      className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-all ${
                         inLibrary
-                          ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 cursor-default"
-                          : "border border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] active:scale-95"
+                          ? "border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-white/[0.06] text-zinc-600 dark:text-zinc-400 cursor-default"
+                          : "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 border border-transparent shadow-xs active:scale-95"
                       }`}
                     >
                       {inLibrary ? (
                         <>
-                          <Check className="h-3 w-3" />
+                          <Check className="h-3 w-3 text-[var(--accent-crimson,var(--mv-accent-deep))]" />
                           <span>In Library</span>
                         </>
                       ) : (

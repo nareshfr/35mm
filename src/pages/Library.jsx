@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import Navbar from "../components/Navbar";
+import SegmentedTabs from "../components/SegmentedTabs";
 import {
   Star,
   Heart,
@@ -206,34 +207,16 @@ export default function Library({ searchQuery = "" }) {
         <div className="flex items-center gap-3">
           {statusFilter === "Completed" && filteredMedia.length > 0 && (
             <div className="flex items-center gap-2">
-              <div className="flex items-center rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setCompletedViewMode("reel")}
-                  aria-label="Reel view"
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                    completedViewMode === "reel"
-                      ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                      : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <Film className="h-3 w-3" />
-                  <span>Reel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompletedViewMode("grid")}
-                  aria-label="Grid view"
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                    completedViewMode === "grid"
-                      ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                      : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <LayoutGrid className="h-3 w-3" />
-                  <span>Grid</span>
-                </button>
-              </div>
+              <SegmentedTabs
+                options={[
+                  { id: "reel", label: "Reel", icon: Film },
+                  { id: "grid", label: "Grid", icon: LayoutGrid },
+                ]}
+                value={completedViewMode}
+                onChange={setCompletedViewMode}
+                size="xs"
+                ariaLabel="View mode"
+              />
 
               {completedViewMode === "reel" && (
                 <button
@@ -459,7 +442,7 @@ export default function Library({ searchQuery = "" }) {
                         disabled={inLib}
                         className={`shrink-0 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold transition-all ${
                           inLib
-                            ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
+                            ? "border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] cursor-default"
                             : "border border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)]"
                         }`}
                       >

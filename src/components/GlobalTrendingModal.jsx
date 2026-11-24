@@ -173,7 +173,7 @@ export default function GlobalTrendingModal({
                       aria-label={inLib ? "In Watchlist / Library" : "Add to Watchlist"}
                       className={`absolute bottom-2.5 right-2.5 grid h-7 w-7 place-items-center rounded-full border shadow-md backdrop-blur-md transition-all active:scale-95 ${
                         inLib
-                          ? "border-emerald-500/50 bg-emerald-500/90 text-white"
+                          ? "border-[var(--mv-accent)] bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-sm"
                           : "border-white/30 bg-black/70 text-white hover:border-[var(--mv-accent)] hover:bg-[var(--mv-accent)]"
                       }`}
                     >

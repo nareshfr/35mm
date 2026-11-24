@@ -19,6 +19,7 @@ import {
 import TasteMatchBar from "../components/TasteMatchBar";
 import Toast from "../components/Toast";
 import Carousel from "../components/Carousel";
+import SegmentedTabs from "../components/SegmentedTabs";
 import { getTrendingMovies, getTrendingShows } from "../lib/trakt";
 import { getSocialDirectory, subscribeSocial } from "../services/socialService";
 import {
@@ -268,24 +269,24 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   return (
     <div className="space-y-10 pt-2 sm:pt-0 pb-32 md:pb-12">
       {/* 1. Sleek 1-Row 2026 Wrap Bar & Swiss Flat Stats */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--mv-border)]/60 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
         <button
           type="button"
           onClick={() => (onOpenWrap ? onOpenWrap() : onNavigate?.("Wrap"))}
           className="group inline-flex items-center gap-2.5 text-left cursor-pointer outline-none focus:outline-none"
         >
-          <div className="h-7 w-7 rounded-lg bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+          <div className="h-7 w-7 rounded-md bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] flex items-center justify-center shrink-0">
             <Film className="h-3.5 w-3.5" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-sm font-bold text-[var(--mv-text)] group-hover:text-rose-500 transition-colors">
+            <span className="text-sm font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
               2026 Wrap
             </span>
             <span className="text-xs text-[var(--mv-muted)]">
-              · {currentUser.stats.total} logged
+              · <span className="tabular-nums font-medium">{currentUser.stats.total}</span> logged
             </span>
           </div>
-          <span className="text-xs font-semibold text-rose-500 group-hover:translate-x-0.5 transition-transform ml-1">
+          <span className="text-xs font-medium text-[var(--mv-accent-deep)] group-hover:translate-x-0.5 transition-transform ml-1">
             View reel →
           </span>
         </button>
@@ -297,31 +298,31 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             onClick={() => onNavigate?.("My Library")}
             className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
           >
-            <strong className="font-bold tabular-nums text-[var(--mv-text)]">{currentUser.stats.movies}</strong> Movies
+            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.movies}</strong> Movies
           </button>
-          <span className="shrink-0">·</span>
+          <span className="shrink-0 text-[var(--mv-muted)]/50">·</span>
           <button
             type="button"
             onClick={() => onNavigate?.("My Library")}
             className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
           >
-            <strong className="font-bold tabular-nums text-[var(--mv-text)]">{currentUser.stats.shows}</strong> Shows
+            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.shows}</strong> Shows
           </button>
-          <span className="shrink-0">·</span>
+          <span className="shrink-0 text-[var(--mv-muted)]/50">·</span>
           <button
             type="button"
             onClick={() => onNavigate?.("My Library")}
             className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
           >
-            <strong className="font-bold tabular-nums text-[var(--mv-text)]">{currentUser.stats.books}</strong> Books
+            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.books}</strong> Books
           </button>
-          <span className="shrink-0">·</span>
+          <span className="shrink-0 text-[var(--mv-muted)]/50">·</span>
           <button
             type="button"
             onClick={() => onNavigate?.("My Library")}
             className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
           >
-            <strong className="font-bold tabular-nums text-[var(--mv-text)]">{currentUser.stats.manga}</strong> Manga
+            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.manga}</strong> Manga
           </button>
         </div>
       </div>
@@ -338,7 +339,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   Continue Watching & Reading
                 </h3>
                 <p className="text-xs text-[var(--mv-muted)]">
-                  Pick up right where you left off across all media.
+                  Pick up right where you left off across all media
                 </p>
               </div>
               <button
@@ -362,7 +363,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   <kbd className="rounded border border-[var(--mv-border)] bg-[var(--mv-bg)] px-1.5 py-0.5 font-mono text-[10px] font-bold">
                     /
                   </kbd>{" "}
-                  to search and add titles to your watchlist.
+                  to search and add titles to your watchlist
                 </p>
               </div>
             ) : (
@@ -381,14 +382,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       <div
                         key={item.id}
                         onClick={() => openMediaDetail(item)}
-                        className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-[var(--mv-accent)]"
+                        className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-xs transition-colors duration-150 hover:border-[var(--mv-accent)]/60 h-32"
                       >
                         {/* Poster Thumbnail (No Video Player Overlay) */}
-                        <div className="relative h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
+                        <div className="relative h-full w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
                           <img
                             src={item.poster}
                             alt={item.title}
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            className="h-full w-full object-cover transition-opacity duration-150 group-hover:opacity-95"
                             onError={(e) => {
                               e.target.src =
                                 "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -403,7 +404,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                               <span className="rounded-md bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--mv-accent-deep)]">
                                 {item.category}
                               </span>
-                              <span className="text-[11px] font-medium text-[var(--mv-muted)]">
+                              <span className="text-[11px] font-medium text-[var(--mv-muted)] tabular-nums">
                                 {item.year}
                               </span>
                             </div>
@@ -417,7 +418,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
 
                           {/* Media-Specific Controls */}
                           {isMovie ? (
-                            <div className="flex items-center justify-between pt-2">
+                            <div className="flex items-center justify-between pt-1">
                               <span className="text-[11px] font-medium text-[var(--mv-muted)]">
                                 {item.status === "Planned" ? "Watchlist · Up Next" : "Up Next"}
                               </span>
@@ -428,15 +429,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                   e.stopPropagation();
                                   handleComplete(item);
                                 }}
-                                className="flex items-center gap-1.5 rounded-lg border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] px-3 py-1 text-xs font-bold text-[var(--mv-accent-deep)] shadow-2xs transition-all hover:scale-105 hover:bg-[var(--mv-accent)] hover:text-white active:scale-95 cursor-pointer"
+                                className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer hover:opacity-90"
                                 title="Mark movie as watched"
                               >
-                                <Check className="h-3.5 w-3.5" />
-                                <span>Mark Watched</span>
+                                <Check className="h-3 w-3" />
+                                <span>Watched</span>
                               </button>
                             </div>
                           ) : (
-                            <div className="space-y-1.5 pt-2">
+                            <div className="space-y-1.5 pt-1">
                               <div className="flex items-center justify-between text-[11px]">
                                 <span className="font-semibold text-[var(--mv-text)]">
                                   {item.progress}
@@ -450,15 +451,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                       e.stopPropagation();
                                       handleComplete(item);
                                     }}
-                                    className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs transition-all hover:scale-105 hover:bg-emerald-700 active:scale-95 cursor-pointer"
+                                    className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-xs transition-all active:scale-95 cursor-pointer hover:opacity-90"
                                     title="Finished! Mark as completed"
                                   >
                                     <CheckCircle2 className="h-3 w-3" />
-                                    <span>Mark as Complete</span>
+                                    <span>Complete</span>
                                   </button>
                                 ) : (
                                   <div className="flex items-center gap-1.5">
-                                    <span className="font-bold text-[var(--mv-muted)]">
+                                    <span className="font-bold text-[var(--mv-muted)] text-[10px] tabular-nums">
                                       {item.progressPct}%
                                     </span>
                                     <button
@@ -468,7 +469,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                         e.stopPropagation();
                                         handleQuickUpdate(item.id);
                                       }}
-                                      className="rounded-md border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--mv-accent-deep)] shadow-2xs transition-all hover:scale-105 hover:bg-[var(--mv-accent)] hover:text-white active:scale-95 cursor-pointer"
+                                      className="flex items-center justify-center h-6 px-2 rounded-full border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] text-[11px] font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                                       title={`Increment: ${getQuickUpdateLabel(item)}`}
                                     >
                                       <span>{getQuickUpdateLabel(item)}</span>
@@ -480,7 +481,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                         e.stopPropagation();
                                         handleComplete(item);
                                       }}
-                                      className="flex items-center gap-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 shadow-2xs transition-all hover:scale-105 hover:bg-emerald-600 hover:text-white active:scale-95 dark:text-emerald-400 cursor-pointer"
+                                      className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap hover:opacity-90"
                                       title="Mark title as completed"
                                     >
                                       <Check className="h-3 w-3" />
@@ -492,11 +493,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
 
                               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--mv-border)]">
                                 <div
-                                  className={`h-full rounded-full transition-all duration-300 ${
-                                    item.progressPct >= 100
-                                      ? "bg-emerald-500"
-                                      : "bg-[var(--mv-accent)]"
-                                  }`}
+                                  className="h-full rounded-full transition-all duration-300 bg-[var(--mv-accent)]"
                                   style={{ width: `${Math.min(100, item.progressPct)}%` }}
                                 />
                               </div>
@@ -509,7 +506,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                 </div>
 
                 {/* Mobile (< md) Swipeable React Bits Carousel */}
-                <div className="md:hidden w-full">
+                <div className="md:hidden -mx-4 overflow-hidden">
                   <Carousel
                     items={trackingItems.map((item) => {
                       const genreDisplay =
@@ -523,14 +520,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         <div
                           key={`carousel-${item.id}`}
                           onClick={() => openMediaDetail(item)}
-                          className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3.5 shadow-xs transition-all duration-200 w-full h-full select-none"
+                          className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-xs transition-colors duration-150 w-full h-32 select-none"
                         >
                           {/* Poster Thumbnail */}
-                          <div className="relative h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
+                          <div className="relative h-full w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
                             <img
                               src={item.poster}
                               alt={item.title}
-                              className="h-full w-full object-cover pointer-events-none"
+                              className="h-full w-full object-cover pointer-events-none transition-opacity duration-150 group-hover:opacity-95"
                               onError={(e) => {
                                 e.target.src =
                                   "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -539,13 +536,13 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                           </div>
 
                           {/* Meta & Controls */}
-                          <div className="ml-3.5 flex flex-1 min-w-0 flex-col justify-between py-0.5">
+                          <div className="ml-3 flex flex-1 min-w-0 flex-col justify-between py-0.5">
                             <div>
-                              <div className="flex items-center justify-between">
+                              <div className="flex items-center justify-between gap-1">
                                 <span className="rounded-md bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--mv-accent-deep)]">
                                   {item.category}
                                 </span>
-                                <span className="text-[11px] font-medium text-[var(--mv-muted)]">
+                                <span className="text-[11px] font-medium text-[var(--mv-muted)] tabular-nums">
                                   {item.year}
                                 </span>
                               </div>
@@ -559,7 +556,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
 
                             {/* Media-Specific Controls */}
                             {isMovie ? (
-                              <div className="flex items-center justify-between pt-1.5 gap-2">
+                              <div className="flex items-center justify-between pt-1 gap-2">
                                 <span className="text-[11px] font-medium text-[var(--mv-muted)] truncate">
                                   {item.status === "Planned" ? "Watchlist · Up Next" : "Up Next"}
                                 </span>
@@ -570,15 +567,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                     e.stopPropagation();
                                     handleComplete(item);
                                   }}
-                                  className="flex items-center gap-1.5 rounded-lg border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] px-3 py-1.5 text-xs font-bold text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                                  className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 hover:opacity-90"
                                   title="Mark movie as watched"
                                 >
-                                  <Check className="h-3.5 w-3.5" />
-                                  <span>Mark Watched</span>
+                                  <Check className="h-3 w-3" />
+                                  <span>Watched</span>
                                 </button>
                               </div>
                             ) : (
-                              <div className="space-y-1.5 pt-1.5">
+                              <div className="space-y-1.5 pt-1">
                                 <div className="flex items-center justify-between text-[11px] gap-2">
                                   <span className="font-semibold text-[var(--mv-text)] truncate">
                                     {item.progress}
@@ -592,15 +589,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                         e.stopPropagation();
                                         handleComplete(item);
                                       }}
-                                      className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                                      className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 hover:opacity-90"
                                       title="Finished! Mark as completed"
                                     >
                                       <CheckCircle2 className="h-3 w-3" />
-                                      <span>Mark Complete</span>
+                                      <span>Complete</span>
                                     </button>
                                   ) : (
                                     <div className="flex items-center gap-1.5 shrink-0">
-                                      <span className="font-bold text-[var(--mv-muted)]">
+                                      <span className="font-bold text-[var(--mv-muted)] text-[10px] tabular-nums">
                                         {item.progressPct}%
                                       </span>
                                       <button
@@ -610,7 +607,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                           e.stopPropagation();
                                           handleQuickUpdate(item.id);
                                         }}
-                                        className="rounded-md border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] px-2.5 py-1 text-[10px] font-extrabold text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                                        className="flex items-center justify-center h-6 px-2 rounded-full border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] text-[11px] font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                                         title={`Increment: ${getQuickUpdateLabel(item)}`}
                                       >
                                         <span>{getQuickUpdateLabel(item)}</span>
@@ -622,7 +619,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                           e.stopPropagation();
                                           handleComplete(item);
                                         }}
-                                        className="flex items-center gap-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-600 shadow-2xs transition-all active:scale-95 dark:text-emerald-400 cursor-pointer whitespace-nowrap shrink-0"
+                                        className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap hover:opacity-90"
                                         title="Mark title as completed"
                                       >
                                         <Check className="h-3 w-3" />
@@ -634,11 +631,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
 
                                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--mv-border)]">
                                   <div
-                                    className={`h-full rounded-full transition-all duration-300 ${
-                                      item.progressPct >= 100
-                                        ? "bg-emerald-500"
-                                        : "bg-[var(--mv-accent)]"
-                                    }`}
+                                    className="h-full rounded-full transition-all duration-300 bg-[var(--mv-accent)]"
                                     style={{ width: `${Math.min(100, item.progressPct)}%` }}
                                   />
                                 </div>
@@ -648,16 +641,16 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         </div>
                       );
                     })}
-                    effect="scale"
-                    peek={0}
-                    gap={14}
+                    effect="none"
+                    peek={16}
+                    gap={12}
                     frame={false}
                     indicator="dots"
                     arrows={false}
                     draggable={true}
                     theme={typeof window !== "undefined" && localStorage.getItem("mv-theme") === "light" ? "light" : "dark"}
                     baseWidth="100%"
-                    aspectRatio={2.05}
+                    aspectRatio={null}
                   />
                 </div>
               </>
@@ -673,36 +666,21 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     Global Trending Now
                   </h3>
                   <p className="text-xs text-[var(--mv-muted)]">
-                    What the community is watching right now.
+                    What the community is watching right now
                   </p>
                 </div>
 
                 <div className="flex items-center justify-between sm:justify-end gap-2 max-w-full">
-                  {/* Movies / Shows Toggle */}
-                  <div className="flex items-center shrink-0 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] p-0.5 text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => handleTrendingTabChange("movies")}
-                      className={`rounded-md px-2.5 py-1 transition-all ${
-                        trendingTab === "movies"
-                          ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                          : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                      }`}
-                    >
-                      Movies
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleTrendingTabChange("shows")}
-                      className={`rounded-md px-2.5 py-1 transition-all ${
-                        trendingTab === "shows"
-                          ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                          : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                      }`}
-                    >
-                      TV Shows
-                    </button>
-                  </div>
+                  {/* Movies / Shows Toggle with spring sliding pill */}
+                  <SegmentedTabs
+                    options={[
+                      { id: "movies", label: "Movies" },
+                      { id: "shows", label: "TV Shows" },
+                    ]}
+                    value={trendingTab}
+                    onChange={handleTrendingTabChange}
+                    size="sm"
+                  />
 
                   <div className="flex items-center gap-2 shrink-0">
                     {/* Compact circular ‹ and › scroll buttons */}
@@ -712,7 +690,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         onClick={() => scrollRail("left")}
                         disabled={!canScrollLeft}
                         aria-label="Scroll trending left"
-                        className="grid h-7 w-7 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-xs transition-all hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:pointer-events-none disabled:opacity-30"
+                        className="grid h-7 w-7 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-xs transition-colors hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:pointer-events-none disabled:opacity-30"
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </button>
@@ -721,7 +699,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         onClick={() => scrollRail("right")}
                         disabled={!canScrollRight}
                         aria-label="Scroll trending right"
-                        className="grid h-7 w-7 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-xs transition-all hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:pointer-events-none disabled:opacity-30"
+                        className="grid h-7 w-7 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-xs transition-colors hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:pointer-events-none disabled:opacity-30"
                       >
                         <ChevronRight className="h-4 w-4" />
                       </button>
@@ -733,7 +711,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       onClick={() => setShowTrendingModal(true)}
                       className="shrink-0 text-xs font-semibold text-[var(--mv-accent-deep)] hover:underline"
                     >
-                      View All →
+                      View all →
                     </button>
                   </div>
                 </div>
@@ -756,14 +734,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       <article
                         key={item.id || item.slug || index}
                         onClick={() => openMediaDetail(itemWithCategory)}
-                        className="group relative flex w-[calc((100%-0.75rem)/2)] shrink-0 cursor-pointer snap-start flex-col overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] transition-all duration-200 hover:-translate-y-1 hover:border-[var(--mv-accent)] hover:shadow-xl sm:w-[calc((100%-3*1rem)/4)] lg:w-[calc((100%-5*1rem)/6)]"
+                        className="group relative flex w-[calc((100%-0.75rem)/2)] shrink-0 cursor-pointer snap-start flex-col overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] shadow-xs transition-colors duration-150 hover:border-[var(--mv-accent)]/60 sm:w-[calc((100%-3*1rem)/4)] lg:w-[calc((100%-5*1rem)/6)]"
                       >
                         <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/40">
                           <img
                             src={item.poster}
                             alt={item.title}
                             loading="lazy"
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            className="h-full w-full object-cover transition-opacity duration-150 group-hover:opacity-95"
                             onError={(e) => {
                               e.currentTarget.src =
                                 "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -771,15 +749,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                           />
 
                           {/* Rating Badge */}
-                          <div className="absolute left-2.5 top-2.5 flex items-center gap-1 rounded-full border border-amber-400/30 bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-amber-300 backdrop-blur-md">
-                            <Star className="h-3 w-3 fill-amber-300" />
+                          <div className="absolute left-2.5 top-2.5 flex items-center gap-1 rounded-full border border-amber-400/30 bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-amber-400 backdrop-blur-md">
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                             <span className="tabular-nums">{item.rating}</span>
                           </div>
 
                           {/* Watchers Badge */}
                           {item.watchers > 0 && (
                             <div className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
-                              <Flame className="h-3 w-3 text-[#ED1C24] fill-current" />
+                              <Flame className="h-3 w-3 text-[var(--accent-crimson)] fill-current" />
                               <span className="tabular-nums">{item.watchers}</span>
                             </div>
                           )}
@@ -795,7 +773,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                             aria-label={inLib ? "In Watchlist / Library" : "Add to Watchlist"}
                             className={`absolute bottom-2.5 right-2.5 grid h-7 w-7 place-items-center rounded-full border shadow-md backdrop-blur-md transition-all active:scale-95 ${
                               inLib
-                                ? "border-emerald-500/50 bg-emerald-500/90 text-white"
+                                ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
                                 : "border-white/30 bg-black/70 text-white hover:border-[var(--mv-accent)] hover:bg-[var(--mv-accent)]"
                             }`}
                           >
@@ -813,7 +791,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                               {item.title}
                             </h4>
                             <p className="mt-1 line-clamp-1 text-[11px] text-[var(--mv-muted)]">
-                              {item.year} · {item.genres[0] || (trendingTab === "shows" ? "Series" : "Cinema")}
+                              <span className="tabular-nums">{item.year}</span> · {item.genres[0] || (trendingTab === "shows" ? "Series" : "Cinema")}
                             </p>
                           </div>
                         </div>
@@ -846,7 +824,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   From Your Circle
                 </h3>
                 <p className="text-xs text-[var(--mv-muted)]">
-                  Recent high-rated logs from friends you follow.
+                  Recent high-rated logs from friends you follow
                 </p>
               </div>
               <button
@@ -854,19 +832,19 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                 onClick={() => onNavigate?.("Friends")}
                 className="shrink-0 text-xs font-semibold text-[var(--mv-accent-deep)] hover:underline"
               >
-                Community →
+                View circle →
               </button>
             </div>
 
-            <div className="relative max-w-full">
-              <div className="flex gap-3 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory pb-2 pr-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 sm:gap-4 sm:overflow-visible sm:pb-0 sm:pr-0">
+            <div className="relative -mx-4 sm:mx-0">
+              <div className="flex gap-3 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory px-4 sm:px-0 pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 sm:gap-4 sm:overflow-visible sm:pb-0">
                 {circleItems.map((item) => (
                   <article
                     key={`circle-${item.id || item.title}`}
                     onClick={() => openMediaDetail(item)}
                     className="group relative flex w-[calc((100%-0.75rem)/2)] shrink-0 cursor-pointer snap-start flex-col sm:w-auto"
                   >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#181619] shadow-xs">
+                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs">
                       <img
                         src={item.poster}
                         alt={item.title}
@@ -875,7 +853,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                           e.currentTarget.src =
                             "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
                         }}
-                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                        className="h-full w-full object-cover transition-opacity duration-150 group-hover:opacity-95"
                       />
                     </div>
 
@@ -891,7 +869,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         />
                         <span className="truncate">{item.friendName}</span>
                         <span className="text-[var(--mv-muted)]/40">·</span>
-                        <span className="font-medium text-amber-500">
+                        <span className="font-medium text-amber-400">
                           {Number(item.friendRating).toFixed(1)}★
                         </span>
                       </div>
@@ -899,6 +877,9 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   </article>
                 ))}
               </div>
+
+              {/* Edge fade on mobile */}
+              <div className="pointer-events-none absolute right-0 top-0 bottom-2 w-10 bg-gradient-to-l from-[var(--mv-bg)] to-transparent sm:hidden" />
             </div>
           </section>
         </div>
@@ -906,7 +887,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
         {/* Right 4 Cols: Social Activity & Friend Highlights */}
         <aside className="space-y-6 md:col-span-4 md:sticky md:top-[88px] md:self-start min-w-0">
           {/* Friends Activity Rail */}
-          <div className="rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 shadow-sm">
+          <div className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 shadow-xs">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold tracking-tight text-[var(--mv-text)] sm:text-base">
                 Friends Activity
@@ -914,10 +895,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               <button
                 type="button"
                 onClick={() => onNavigate?.("Friends")}
-                className="flex items-center gap-1.5 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-2.5 py-1 text-xs font-semibold text-[var(--mv-text)] shadow-2xs transition-all hover:border-[var(--mv-accent)]/50 hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] active:scale-95"
+                className="flex items-center gap-1.5 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-2.5 py-1 text-xs font-medium text-[var(--mv-text)] shadow-2xs transition-colors hover:border-[var(--mv-accent)]/50 hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] active:scale-95 cursor-pointer"
               >
                 <UserPlus className="h-3 w-3 text-[var(--mv-accent-deep)]" />
-                <span>+ Find</span>
+                <span>Find friends</span>
               </button>
             </div>
 
@@ -931,7 +912,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   <img
                     src={friend.avatar}
                     alt={friend.name}
-                    className="h-8.5 w-8.5 shrink-0 rounded-full border border-[var(--mv-border)] object-cover shadow-2xs"
+                    className="h-8 w-8 shrink-0 rounded-full border border-[var(--mv-border)] object-cover shadow-2xs"
                   />
                   <div className="min-w-0 flex-1">
                     {/* Line 1: Name + Compact Match Pill */}
@@ -939,7 +920,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       <h4 className="truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] group-hover:underline">
                         {friend.name}
                       </h4>
-                      <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-extrabold tracking-tight text-[var(--mv-accent-deep)]">
+                      <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--mv-accent-deep)]">
                         {friend.tasteMatch}%
                       </span>
                     </div>
@@ -947,7 +928,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     {/* Line 2: Activity + Timestamp */}
                     <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-[var(--mv-muted)]">
                       <span className="truncate">{friend.recentActivity}</span>
-                      <span className="shrink-0 text-[10px] opacity-75">
+                      <span className="shrink-0 text-[10px] opacity-75 tabular-nums">
                         {friend.activityTime?.replace(" hours ago", "h ago").replace(" hour ago", "h ago") || "2h ago"}
                       </span>
                     </div>
@@ -958,16 +939,16 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           </div>
 
           {/* Taste Fusion CTA Card */}
-          <div className="relative overflow-hidden rounded-3xl border border-[var(--mv-border)] bg-gradient-to-br from-[var(--mv-card)] via-[var(--mv-card)] to-[var(--mv-accent-bg)] p-5 shadow-sm">
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--mv-accent-deep)]">
-              <Flame className="h-4 w-4" />
+          <div className="relative overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 shadow-xs">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--mv-accent-deep)]">
+              <Flame className="h-4 w-4 fill-current" />
               <span>Taste Fusion</span>
             </div>
             <h4 className="mt-2 text-sm font-bold text-[var(--mv-text)] sm:text-base">
-              Compare your taste with Elena Rostova
+              Compare taste with Elena Rostova
             </h4>
-            <p className="mt-1 text-xs text-[var(--mv-muted)]">
-              Elena is <strong>{friendsList[0].archetype}</strong>. You both share 94% compatibility in Science Fiction and Thrillers.
+            <p className="mt-1 text-xs text-[var(--mv-muted)] leading-relaxed">
+              Elena is <strong className="font-semibold text-[var(--mv-text)]">{friendsList[0].archetype}</strong>. You both share <span className="tabular-nums font-semibold text-[var(--mv-text)]">94%</span> compatibility in Science Fiction and Thrillers
             </p>
 
             {/* Dedicated Taste Match Bar Capsule */}
@@ -987,7 +968,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     e.currentTarget.src =
                       "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
                   }}
-                  className="h-14 w-10 rounded-lg border-2 border-[var(--mv-card)] bg-stone-800 object-cover shadow-md"
+                  className="h-14 w-10 rounded-lg border-2 border-[var(--mv-card)] bg-black/40 object-cover shadow-xs"
                 />
               ))}
             </div>
@@ -995,9 +976,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             <button
               type="button"
               onClick={() => (onOpenFusion ? onOpenFusion("f1") : onNavigate?.("Taste Fusion"))}
-              className="mt-4 w-full rounded-xl bg-[var(--mv-accent)] py-2.5 text-center text-xs font-bold text-[var(--mv-active-text)] shadow-md transition-all hover:scale-[1.02] active:scale-95"
+              className="mt-4 w-full h-8 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer hover:opacity-90 flex items-center justify-center gap-1.5"
             >
-              Open Taste Fusion
+              <span>Compare taste</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </aside>
