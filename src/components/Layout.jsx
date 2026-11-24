@@ -78,17 +78,19 @@ export default function Layout({
       <main className="relative ml-0 min-w-0 md:ml-24">
         {/* Floating Header across full width */}
         <header
-          className={`mv-floating-header sticky top-0 z-30 w-full bg-gradient-to-b from-[var(--mv-bg)] via-[var(--mv-bg)]/65 to-transparent dark:from-[#0d0a0c]/90 dark:via-[#0d0a0c]/65 dark:to-transparent border-none transition-all ${
+          className={`mv-floating-header sticky top-0 z-30 w-full border-none transition-all ${
             isGalaxy
               ? "!bg-transparent !bg-none text-white pointer-events-none z-30 [&_.mv-glass]:!bg-black/45 [&_.mv-glass]:!border-white/10 [&_.mv-glass]:!text-white [&_input]:!text-white [&_input::placeholder]:!text-white/40"
               : ""
           }`}
         >
-          {/* Masked blur layer: soft gradual blur fade with zero sharp cutoff line */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)]"
-          />
+          {/* Masked blur & gradient layer: spans full viewport width from edge to edge (x=0 to 100vw) */}
+          {!isGalaxy && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 md:-left-24 right-0 bg-gradient-to-b from-[var(--mv-bg)] via-[var(--mv-bg)]/65 to-transparent dark:from-[#0d0a0c]/90 dark:via-[#0d0a0c]/65 dark:to-transparent backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)]"
+            />
+          )}
 
           <div className="relative pointer-events-none px-4 py-2.5 flex items-center justify-between gap-3 w-full md:px-8 lg:px-10 md:py-3 lg:py-4">
             {/* 35mm Logo Wordmark on left */}

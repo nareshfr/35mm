@@ -474,6 +474,11 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
     runCommandPreview();
   };
 
+  const isDropdownOpen =
+    (isPeopleMode && isFocused) ||
+    (!isCommandMode && !isPeopleMode && isFocused && value.trim().length >= 2) ||
+    (isCommandMode && dropdownMode !== "idle");
+
   return (
     <div ref={containerRef} className={`relative w-full max-w-[230px] md:max-w-md ${className}`}>
       <form
@@ -596,9 +601,17 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
         onConfirm={handleConfirm}
       />
 
+      {/* Mobile Backdrop Dim */}
+      {isDropdownOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs md:hidden"
+          onPointerDown={() => setIsFocused(false)}
+        />
+      )}
+
       {/* @ People Search Dropdown */}
       {isPeopleMode && isFocused && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-[calc(100vw-2rem)] max-w-sm md:w-full md:left-0 md:max-w-none overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-full md:mt-2 md:max-h-80 md:w-full md:max-w-none rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
           <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)] border-b border-[var(--mv-border)]/50">
             <span>Community Members ({peopleResults.length})</span>
             <span>Taste Match</span>
@@ -666,19 +679,27 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
 
       {/* Normal Live Search Results Dropdown */}
       {!isCommandMode && !isPeopleMode && isFocused && value.trim().length >= 2 && (
-        <div className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-full md:mt-2 md:max-h-96 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
           <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)] border-b border-[var(--mv-border)]/50">
             <span>Global Search Matches</span>
             {isSearchingLive && <span>Searching...</span>}
           </div>
 
           {displayedLiveResults.length > 0 ? (
-            <div className="mt-1 divide-y divide-[var(--mv-border)]/30 max-h-96 overflow-y-auto">
+            <div className="mt-1 divide-y divide-[var(--mv-border)]/30 max-h-[calc(65dvh-40px)] md:max-h-96 overflow-y-auto">
               {displayedLiveResults.map((item) => {
                 const inLibrary =
                   (item.id && libraryIds.has(String(item.id))) ||
                   (item.traktId && libraryIds.has(String(item.traktId))) ||
                   (item.title && libraryIds.has(item.title.toLowerCase().trim()));
+
+                const meta = [
+                  item.year,
+                  item.category,
+                  item.genres?.slice(0, 2).join(", "),
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
 
                 return (
                   <div
@@ -688,7 +709,7 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
                     onClick={() => handleSelectLiveResult(item)}
                     className="flex items-center justify-between gap-3 p-2.5 rounded-xl transition-colors hover:bg-[var(--mv-accent-bg)]/40 cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <img
                         src={
                           item.poster ||
@@ -701,17 +722,12 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
                             "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
                         }}
                       />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h4 className="truncate text-xs font-bold text-[var(--mv-text)]">
-                            {item.title}
-                          </h4>
-                          <span className="rounded bg-[var(--mv-accent-bg)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent-crimson,var(--mv-accent-deep))] shrink-0">
-                            {item.category}
-                          </span>
-                        </div>
-                        <p className="truncate text-[10px] text-[var(--mv-muted)] mt-0.5">
-                          {item.year} {item.genres?.length ? `• ${item.genres.slice(0, 2).join(", ")}` : ""}
+                      <div className="min-w-0 flex-1">
+                        <h4 className="truncate text-xs sm:text-sm font-bold text-[var(--mv-text)] leading-snug">
+                          {item.title}
+                        </h4>
+                        <p className="truncate text-[10px] sm:text-[11px] text-[var(--mv-muted)] mt-0.5 tabular-nums">
+                          {meta}
                         </p>
                       </div>
                     </div>
@@ -721,20 +737,21 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
                       type="button"
                       onClick={(e) => handleQuickAdd(e, item)}
                       disabled={inLibrary}
-                      className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-all ${
+                      className={`shrink-0 flex items-center justify-center gap-1.5 h-7 px-2.5 sm:px-3 rounded-full text-xs font-semibold transition-all ${
                         inLibrary
                           ? "border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-white/[0.06] text-zinc-600 dark:text-zinc-400 cursor-default"
-                          : "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 border border-transparent shadow-xs active:scale-95"
+                          : "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 border border-transparent shadow-xs active:scale-95 cursor-pointer"
                       }`}
                     >
                       {inLibrary ? (
                         <>
-                          <Check className="h-3 w-3 text-[var(--accent-crimson,var(--mv-accent-deep))]" />
-                          <span>In Library</span>
+                          <Check className="h-3.5 w-3.5 text-[var(--accent-crimson,var(--mv-accent-deep))]" />
+                          <span className="hidden sm:inline">In Library</span>
+                          <span className="sm:hidden text-[11px]">Saved</span>
                         </>
                       ) : (
                         <>
-                          <Plus className="h-3 w-3" />
+                          <Plus className="h-3.5 w-3.5" />
                           <span>Add</span>
                         </>
                       )}

@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { Sparkles, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import GalaxyIcon from "./GalaxyIcon";
 
 /**
  * 35mm Film-Emulsion Palette for Chord Genres
@@ -144,7 +145,7 @@ function createRibbonPath(chord, r) {
   return `M ${s0.x} ${s0.y} A ${r} ${r} 0 ${sLarge} 1 ${s1.x} ${s1.y} Q 0 0 ${t0.x} ${t0.y} A ${r} ${r} 0 ${tLarge} 1 ${t1.x} ${t1.y} Q 0 0 ${s0.x} ${s0.y} Z`;
 }
 
-export default function TasteChordDiagram({ chordData, onExplore }) {
+export default function TasteChordDiagram({ chordData, onExplore, onSelectGenre }) {
   const [hoveredArc, setHoveredArc] = useState(null);
   const [hoveredChord, setHoveredChord] = useState(null);
 
@@ -178,7 +179,7 @@ export default function TasteChordDiagram({ chordData, onExplore }) {
     return (
       <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-bg)] p-10 text-center">
         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)]">
-          <Sparkles className="h-6 w-6" />
+          <GalaxyIcon className="h-6 w-6" />
         </div>
         <h4 className="mt-4 text-sm font-bold text-[var(--mv-text)]">
           Not Enough Taste Data Yet
@@ -438,20 +439,22 @@ export default function TasteChordDiagram({ chordData, onExplore }) {
             <button
               key={item.genre}
               type="button"
+              onClick={() => onSelectGenre?.(item.genre)}
               onMouseEnter={() => setHoveredArc(idx)}
               onMouseLeave={() => setHoveredArc(null)}
-              className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-semibold transition-all ${
+              className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-semibold transition-all cursor-pointer ${
                 isSelected
                   ? "border-white/40 bg-[var(--mv-accent-bg)] text-[var(--mv-text)] shadow-xs scale-105"
-                  : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                  : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-[var(--mv-accent)]/50"
               }`}
+              title={`Explore ${item.genre} in 3D Galaxy`}
             >
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: color.fill }}
               />
               <span>{item.genre}</span>
-              <span className="text-[9px] sm:text-[10px] opacity-60">{item.titlesCount}</span>
+              <span className="text-[9px] sm:text-[10px] opacity-60 tabular-nums">{item.titlesCount}</span>
             </button>
           );
         })}

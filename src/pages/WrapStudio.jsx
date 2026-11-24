@@ -627,7 +627,7 @@ export default function WrapStudio({
             {/* Header Titles */}
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
-                {periodType === "monthly" ? "Monthly Overview" : "Annual Milestone"}
+                {periodType === "monthly" ? "Monthly Overview" : "35MM Archive"}
               </span>
               <h1 className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight text-[var(--mv-text)]">
                 {wrapData.periodLabel}
@@ -640,32 +640,32 @@ export default function WrapStudio({
               </p>
             </div>
 
-            {/* Typographic 3-Column Swiss Stat Strip (hairline separated) */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-4 py-4 border-y border-black/10 dark:border-white/10 text-left">
+            {/* Typographic 3-Column Swiss Stat Strip (open canvas) */}
+            <div className="grid grid-cols-3 gap-3 sm:gap-6 py-4 text-left">
               <div className="space-y-1">
-                <span className="text-3xl sm:text-4xl font-bold tracking-tighter tabular-nums text-[var(--mv-text)]">
+                <span className="text-3xl sm:text-4xl font-bold tracking-[-0.04em] leading-[0.95] tabular-nums text-[var(--mv-text)]">
                   {wrapData.totalLogged}
                 </span>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                  Titles Logged
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)] whitespace-nowrap">
+                  Archived
                 </p>
               </div>
 
-              <div className="space-y-1 border-l border-black/10 dark:border-white/10 pl-2.5 sm:pl-6">
-                <span className="text-3xl sm:text-4xl font-bold tracking-tighter tabular-nums text-[var(--mv-text)]">
+              <div className="space-y-1 border-l border-black/10 dark:border-white/10 pl-3 sm:pl-6">
+                <span className="text-3xl sm:text-4xl font-bold tracking-[-0.04em] leading-[0.95] tabular-nums text-[var(--mv-text)]">
                   {wrapData.estimatedHours}h
                 </span>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                  Hours Logged
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)] whitespace-nowrap">
+                  Screen Time
                 </p>
               </div>
 
-              <div className="space-y-1 border-l border-black/10 dark:border-white/10 pl-2.5 sm:pl-6">
-                <span className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--mv-text)] truncate block">
+              <div className="space-y-1 border-l border-black/10 dark:border-white/10 pl-3 sm:pl-6">
+                <span className="text-2xl sm:text-3xl font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] truncate block">
                   {wrapData.topGenre}
                 </span>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                  Top Genre
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)] whitespace-nowrap">
+                  Signature
                 </p>
               </div>
             </div>

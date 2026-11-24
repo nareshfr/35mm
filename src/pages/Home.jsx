@@ -3,14 +3,14 @@ import {
   Star,
   Flame,
   ArrowRight,
-  Film,
   Bookmark,
   UserPlus,
   Check,
   CheckCircle2,
-  ChevronLeft,
   ChevronRight,
   Plus,
+  Film,
+  X,
 } from "lucide-react";
 import {
   currentUser,
@@ -43,8 +43,6 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   const [libraryItems, setLibraryItems] = useState([]);
   const [toast, setToast] = useState(null);
   const [showTrendingModal, setShowTrendingModal] = useState(false);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(true);
   const [socialDirectory, setSocialDirectory] = useState({ following: [], suggested: [], all: [] });
   const railRef = useRef(null);
 
@@ -114,6 +112,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     });
   }, []);
 
+  const visibleTrackingItems = useMemo(
+    () => trackingItems.slice(0, 4),
+    [trackingItems]
+  );
+
   const loadLibrary = useCallback(() => {
     getLibrary().then((items) => {
       if (Array.isArray(items)) {
@@ -171,24 +174,6 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
         subtitle: "Saved to your planned queue",
       });
     }
-  };
-
-  const updateScrollButtons = useCallback(() => {
-    const el = railRef.current;
-    if (!el) return;
-    const { scrollLeft, scrollWidth, clientWidth } = el;
-    setCanScrollLeft(scrollLeft > 4);
-    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 4);
-  }, []);
-
-  const scrollRail = (direction) => {
-    const el = railRef.current;
-    if (!el) return;
-    const distance = el.clientWidth;
-    el.scrollBy({
-      left: direction === "left" ? -distance : distance,
-      behavior: "smooth",
-    });
   };
 
   const handleTrendingTabChange = (tab) => {
@@ -254,78 +239,92 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     };
   }, []);
 
-  useEffect(() => {
-    const el = railRef.current;
-    if (!el) return;
-    updateScrollButtons();
-    el.addEventListener("scroll", updateScrollButtons, { passive: true });
-    window.addEventListener("resize", updateScrollButtons);
-    return () => {
-      el.removeEventListener("scroll", updateScrollButtons);
-      window.removeEventListener("resize", updateScrollButtons);
-    };
-  }, [updateScrollButtons, trendingTab, traktTrendingMovies, traktTrendingShows]);
+  const [isWrapDismissed, setIsWrapDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem("35mm_wrap_dismissed_2026") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const handleDismissWrap = (e) => {
+    e.stopPropagation();
+    setIsWrapDismissed(true);
+    try {
+      localStorage.setItem("35mm_wrap_dismissed_2026", "true");
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div className="space-y-10 pt-2 sm:pt-0 pb-32 md:pb-12">
-      {/* 1. Sleek 1-Row 2026 Wrap Bar & Swiss Flat Stats */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
-        <button
-          type="button"
-          onClick={() => (onOpenWrap ? onOpenWrap() : onNavigate?.("Wrap"))}
-          className="group inline-flex items-center gap-2.5 text-left cursor-pointer outline-none focus:outline-none"
-        >
-          <div className="h-7 w-7 rounded-md bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] flex items-center justify-center shrink-0">
-            <Film className="h-3.5 w-3.5" />
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-sm font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
-              2026 Wrap
-            </span>
-            <span className="text-xs text-[var(--mv-muted)]">
-              · <span className="tabular-nums font-medium">{currentUser.stats.total}</span> logged
-            </span>
-          </div>
-          <span className="text-xs font-medium text-[var(--mv-accent-deep)] group-hover:translate-x-0.5 transition-transform ml-1">
-            View reel →
-          </span>
-        </button>
+      {/* Unboxed Cinema 2026 Wrap Hero */}
+      {!isWrapDismissed && (
+        <div className="relative w-full pt-1 pb-2">
+          {/* Subtle × Dismiss button in top-right */}
+          <button
+            type="button"
+            onClick={handleDismissWrap}
+            aria-label="Dismiss 2026 Wrap"
+            title="Dismiss Wrap"
+            className="absolute top-0 right-0 p-1 text-[var(--mv-muted)] opacity-40 hover:opacity-100 transition-opacity duration-150 cursor-pointer outline-none z-20"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
 
-        {/* Flat borderless Swiss inline stat strip */}
-        <div className="flex items-center gap-2 text-xs text-[var(--mv-muted)] overflow-x-auto no-scrollbar whitespace-nowrap pr-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          <button
-            type="button"
-            onClick={() => onNavigate?.("My Library")}
-            className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => (onOpenWrap ? onOpenWrap() : onNavigate?.("Wrap"))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                if (onOpenWrap) onOpenWrap();
+                else onNavigate?.("Wrap");
+              }
+            }}
+            className="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer focus:outline-none"
           >
-            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.movies}</strong> Movies
-          </button>
-          <span className="shrink-0 text-[var(--mv-muted)]/50">·</span>
-          <button
-            type="button"
-            onClick={() => onNavigate?.("My Library")}
-            className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
-          >
-            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.shows}</strong> Shows
-          </button>
-          <span className="shrink-0 text-[var(--mv-muted)]/50">·</span>
-          <button
-            type="button"
-            onClick={() => onNavigate?.("My Library")}
-            className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
-          >
-            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.books}</strong> Books
-          </button>
-          <span className="shrink-0 text-[var(--mv-muted)]/50">·</span>
-          <button
-            type="button"
-            onClick={() => onNavigate?.("My Library")}
-            className="hover:text-[var(--mv-text)] transition-colors cursor-pointer outline-none focus:outline-none shrink-0"
-          >
-            <strong className="font-semibold tabular-nums text-[var(--mv-text)]">{currentUser.stats.manga}</strong> Manga
-          </button>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 min-w-0">
+              {/* Typography Collision: massive 2026 (Obviously Wide font) overlapped by calligraphic Wrap (Pinyon Script) */}
+              <div className="flex items-baseline shrink-0">
+                <span
+                  className="font-black italic tracking-tight leading-none text-5xl sm:text-7xl text-[var(--mv-text)] select-none"
+                  style={{
+                    fontFamily: '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
+                    fontWeight: 900,
+                    fontStyle: "italic",
+                    textShadow: "0 0 24px rgba(225,29,72,0.18)",
+                  }}
+                >
+                  2026
+                </span>
+                <span
+                  className="font-['Pinyon_Script'] italic text-3xl sm:text-5xl text-[#e11d48] -ml-3 sm:-ml-5 -mt-1 sm:-mt-2 inline-block drop-shadow-sm select-none"
+                  style={{ fontFamily: "'Pinyon Script', cursive" }}
+                >
+                  Wrap
+                </span>
+              </div>
+
+              {/* Tiny mono film-credit metadata */}
+              <div className="font-mono tabular-nums text-[10px] sm:text-[11px] tracking-wider text-[var(--mv-muted)]">
+                {currentUser.stats.movies} MOVIES · {currentUser.stats.shows} SHOWS · {currentUser.stats.books} BOOKS · {currentUser.stats.manga} MANGA
+              </div>
+            </div>
+
+            {/* Watch Reel Pill Button with diagonal light sheen sweep animation (No arrow) */}
+            <div className="shrink-0 flex items-center pr-6 sm:pr-8">
+              <span className="relative overflow-hidden inline-flex items-center gap-1.5 bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold px-4 py-2 rounded-full shadow-xs active:scale-95 transition-all duration-200 hover:shadow-[0_0_16px_rgba(225,29,72,0.35)] before:absolute before:inset-0 before:-translate-x-full hover:before:translate-x-full before:bg-gradient-to-r before:from-transparent before:via-white/30 before:to-transparent before:transition-transform before:duration-500">
+                <Film className="h-3.5 w-3.5 shrink-0" />
+                <span>Watch Reel</span>
+              </span>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 2. Main Two-Column Grid: Left Main Content + Right Social Rail */}
       <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:items-start">
@@ -335,7 +334,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold tracking-tight text-[var(--mv-text)] sm:text-xl">
+                <h3 className="text-lg font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-xl">
                   Continue Watching & Reading
                 </h3>
                 <p className="text-xs text-[var(--mv-muted)]">
@@ -345,14 +344,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               <button
                 type="button"
                 onClick={() => onNavigate?.("My Library")}
-                className="flex items-center gap-1 text-xs font-semibold text-[var(--mv-accent-deep)] hover:underline"
+                className="group inline-flex items-center gap-1 text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-accent-deep)] transition-colors cursor-pointer"
               >
                 <span>View all</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
               </button>
             </div>
 
-            {trackingItems.length === 0 ? (
+            {visibleTrackingItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-card)]/50 p-8 text-center">
                 <Bookmark className="h-8 w-8 text-[var(--mv-muted)] opacity-60" />
                 <h4 className="mt-2 text-sm font-bold text-[var(--mv-text)]">
@@ -370,7 +369,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               <>
                 {/* Desktop (md:) 2-Column Grid */}
                 <div className="hidden md:grid md:grid-cols-2 gap-4">
-                  {trackingItems.map((item) => {
+                  {visibleTrackingItems.map((item) => {
                     const genreDisplay =
                       Array.isArray(item.genres) && item.genres.length > 0
                         ? item.genres.join(" / ")
@@ -382,14 +381,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       <div
                         key={item.id}
                         onClick={() => openMediaDetail(item)}
-                        className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-xs transition-colors duration-150 hover:border-[var(--mv-accent)]/60 h-32"
+                        className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--mv-accent)]/60 h-32"
                       >
                         {/* Poster Thumbnail (No Video Player Overlay) */}
                         <div className="relative h-full w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
                           <img
                             src={item.poster}
                             alt={item.title}
-                            className="h-full w-full object-cover transition-opacity duration-150 group-hover:opacity-95"
+                            className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                             onError={(e) => {
                               e.target.src =
                                 "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -429,10 +428,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                   e.stopPropagation();
                                   handleComplete(item);
                                 }}
-                                className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer hover:opacity-90"
+                                className="flex items-center gap-1.5 h-6 px-2.5 text-[11px] font-medium rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer"
                                 title="Mark movie as watched"
                               >
-                                <Check className="h-3 w-3" />
+                                <Check className="h-3 w-3 text-[var(--mv-accent-deep)]" />
                                 <span>Watched</span>
                               </button>
                             </div>
@@ -451,10 +450,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                       e.stopPropagation();
                                       handleComplete(item);
                                     }}
-                                    className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-xs transition-all active:scale-95 cursor-pointer hover:opacity-90"
+                                    className="flex items-center gap-1.5 h-6 px-2.5 text-[11px] font-medium rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer"
                                     title="Finished! Mark as completed"
                                   >
-                                    <CheckCircle2 className="h-3 w-3" />
+                                    <CheckCircle2 className="h-3 w-3 text-[var(--mv-accent-deep)]" />
                                     <span>Complete</span>
                                   </button>
                                 ) : (
@@ -469,7 +468,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                         e.stopPropagation();
                                         handleQuickUpdate(item.id);
                                       }}
-                                      className="flex items-center justify-center h-6 px-2 rounded-full border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] text-[11px] font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                                      className="flex items-center justify-center h-6 px-2 rounded-md border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] text-[11px] font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                                       title={`Increment: ${getQuickUpdateLabel(item)}`}
                                     >
                                       <span>{getQuickUpdateLabel(item)}</span>
@@ -481,10 +480,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                         e.stopPropagation();
                                         handleComplete(item);
                                       }}
-                                      className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap hover:opacity-90"
+                                      className="flex items-center gap-1.5 h-6 px-2.5 text-[11px] font-medium rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                                       title="Mark title as completed"
                                     >
-                                      <Check className="h-3 w-3" />
+                                      <Check className="h-3 w-3 text-[var(--mv-accent-deep)]" />
                                       <span>Complete</span>
                                     </button>
                                   </div>
@@ -508,7 +507,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                 {/* Mobile (< md) Swipeable React Bits Carousel */}
                 <div className="md:hidden -mx-4 overflow-hidden">
                   <Carousel
-                    items={trackingItems.map((item) => {
+                    items={visibleTrackingItems.map((item) => {
                       const genreDisplay =
                         Array.isArray(item.genres) && item.genres.length > 0
                           ? item.genres.join(" / ")
@@ -520,14 +519,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         <div
                           key={`carousel-${item.id}`}
                           onClick={() => openMediaDetail(item)}
-                          className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-xs transition-colors duration-150 w-full h-32 select-none"
+                          className="group relative flex cursor-pointer overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--mv-accent)]/60 w-full h-32 select-none"
                         >
                           {/* Poster Thumbnail */}
                           <div className="relative h-full w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
                             <img
                               src={item.poster}
                               alt={item.title}
-                              className="h-full w-full object-cover pointer-events-none transition-opacity duration-150 group-hover:opacity-95"
+                              className="h-full w-full object-cover pointer-events-none transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                               onError={(e) => {
                                 e.target.src =
                                   "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -567,10 +566,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                     e.stopPropagation();
                                     handleComplete(item);
                                   }}
-                                  className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 hover:opacity-90"
+                                  className="flex items-center gap-1.5 h-6 px-2.5 text-[11px] font-medium rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
                                   title="Mark movie as watched"
                                 >
-                                  <Check className="h-3 w-3" />
+                                  <Check className="h-3 w-3 text-[var(--mv-accent-deep)]" />
                                   <span>Watched</span>
                                 </button>
                               </div>
@@ -589,10 +588,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                         e.stopPropagation();
                                         handleComplete(item);
                                       }}
-                                      className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 hover:opacity-90"
+                                      className="flex items-center gap-1.5 h-6 px-2.5 text-[11px] font-medium rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
                                       title="Finished! Mark as completed"
                                     >
-                                      <CheckCircle2 className="h-3 w-3" />
+                                      <CheckCircle2 className="h-3 w-3 text-[var(--mv-accent-deep)]" />
                                       <span>Complete</span>
                                     </button>
                                   ) : (
@@ -607,7 +606,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                           e.stopPropagation();
                                           handleQuickUpdate(item.id);
                                         }}
-                                        className="flex items-center justify-center h-6 px-2 rounded-full border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] text-[11px] font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                                        className="flex items-center justify-center h-6 px-2 rounded-md border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] text-[11px] font-semibold shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                                         title={`Increment: ${getQuickUpdateLabel(item)}`}
                                       >
                                         <span>{getQuickUpdateLabel(item)}</span>
@@ -619,10 +618,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                                           e.stopPropagation();
                                           handleComplete(item);
                                         }}
-                                        className="flex items-center gap-1 h-6 px-2.5 text-[11px] font-medium rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap hover:opacity-90"
+                                        className="flex items-center gap-1.5 h-6 px-2.5 text-[11px] font-medium rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] shadow-2xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                                         title="Mark title as completed"
                                       >
-                                        <Check className="h-3 w-3" />
+                                        <Check className="h-3 w-3 text-[var(--mv-accent-deep)]" />
                                         <span>Complete</span>
                                       </button>
                                     </div>
@@ -662,7 +661,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             <section className="space-y-4">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="text-lg font-bold tracking-tight text-[var(--mv-text)] sm:text-xl">
+                  <h3 className="text-lg font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-xl">
                     Global Trending Now
                   </h3>
                   <p className="text-xs text-[var(--mv-muted)]">
@@ -682,38 +681,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     size="sm"
                   />
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {/* Compact circular ‹ and › scroll buttons */}
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => scrollRail("left")}
-                        disabled={!canScrollLeft}
-                        aria-label="Scroll trending left"
-                        className="grid h-7 w-7 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-xs transition-colors hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:pointer-events-none disabled:opacity-30"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => scrollRail("right")}
-                        disabled={!canScrollRight}
-                        aria-label="Scroll trending right"
-                        className="grid h-7 w-7 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-xs transition-colors hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:pointer-events-none disabled:opacity-30"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    {/* View All button -> opens Global Trending Modal (no redirect to library!) */}
-                    <button
-                      type="button"
-                      onClick={() => setShowTrendingModal(true)}
-                      className="shrink-0 text-xs font-semibold text-[var(--mv-accent-deep)] hover:underline"
-                    >
-                      View all →
-                    </button>
-                  </div>
+                  {/* View All button -> opens Global Trending Modal (no redirect to library!) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowTrendingModal(true)}
+                    className="group inline-flex items-center gap-1 text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-accent-deep)] transition-colors shrink-0 cursor-pointer"
+                  >
+                    <span>View all</span>
+                    <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
+                  </button>
                 </div>
               </div>
 
@@ -734,14 +710,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       <article
                         key={item.id || item.slug || index}
                         onClick={() => openMediaDetail(itemWithCategory)}
-                        className="group relative flex w-[calc((100%-0.75rem)/2)] shrink-0 cursor-pointer snap-start flex-col overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] shadow-xs transition-colors duration-150 hover:border-[var(--mv-accent)]/60 sm:w-[calc((100%-3*1rem)/4)] lg:w-[calc((100%-5*1rem)/6)]"
+                        className="group relative flex w-[calc((100%-0.75rem)/2)] shrink-0 cursor-pointer snap-start flex-col overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--mv-accent)]/60 sm:w-[calc((100%-3*1rem)/4)] lg:w-[calc((100%-5*1rem)/6)]"
                       >
                         <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/40">
                           <img
                             src={item.poster}
                             alt={item.title}
                             loading="lazy"
-                            className="h-full w-full object-cover transition-opacity duration-150 group-hover:opacity-95"
+                            className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                             onError={(e) => {
                               e.currentTarget.src =
                                 "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -799,19 +775,6 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     );
                   })}
                 </div>
-
-                {/* Subtle right-edge gradient fade hinting more scrollable content */}
-                <div
-                  className={`pointer-events-none absolute right-0 top-0 bottom-2 w-12 bg-gradient-to-l from-[var(--mv-bg)] to-transparent transition-opacity duration-300 ${
-                    canScrollRight ? "opacity-100" : "opacity-0"
-                  }`}
-                />
-                {/* Subtle left-edge gradient fade when scrolled */}
-                <div
-                  className={`pointer-events-none absolute left-0 top-0 bottom-2 w-12 bg-gradient-to-r from-[var(--mv-bg)] to-transparent transition-opacity duration-300 ${
-                    canScrollLeft ? "opacity-100" : "opacity-0"
-                  }`}
-                />
               </div>
             </section>
           )}
@@ -820,7 +783,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold tracking-tight text-[var(--mv-text)] sm:text-xl">
+                <h3 className="text-lg font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-xl">
                   From Your Circle
                 </h3>
                 <p className="text-xs text-[var(--mv-muted)]">
@@ -830,9 +793,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               <button
                 type="button"
                 onClick={() => onNavigate?.("Friends")}
-                className="shrink-0 text-xs font-semibold text-[var(--mv-accent-deep)] hover:underline"
+                className="group inline-flex items-center gap-1 text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-accent-deep)] transition-colors shrink-0 cursor-pointer"
               >
-                View circle →
+                <span>View circle</span>
+                <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
               </button>
             </div>
 
@@ -842,9 +806,9 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   <article
                     key={`circle-${item.id || item.title}`}
                     onClick={() => openMediaDetail(item)}
-                    className="group relative flex w-[calc((100%-0.75rem)/2)] shrink-0 cursor-pointer snap-start flex-col sm:w-auto"
+                    className="group relative flex w-[calc((100%-0.75rem)/2)] shrink-0 cursor-pointer snap-start flex-col sm:w-auto transition-all duration-200 hover:-translate-y-0.5"
                   >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs">
+                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs border border-[var(--mv-border)]/60 transition-colors duration-200 group-hover:border-[var(--mv-accent)]/60">
                       <img
                         src={item.poster}
                         alt={item.title}
@@ -853,7 +817,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                           e.currentTarget.src =
                             "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
                         }}
-                        className="h-full w-full object-cover transition-opacity duration-150 group-hover:opacity-95"
+                        className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                       />
                     </div>
 
@@ -877,9 +841,6 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   </article>
                 ))}
               </div>
-
-              {/* Edge fade on mobile */}
-              <div className="pointer-events-none absolute right-0 top-0 bottom-2 w-10 bg-gradient-to-l from-[var(--mv-bg)] to-transparent sm:hidden" />
             </div>
           </section>
         </div>
@@ -889,7 +850,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           {/* Friends Activity Rail */}
           <div className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 shadow-xs">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold tracking-tight text-[var(--mv-text)] sm:text-base">
+              <h3 className="text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-base">
                 Friends Activity
               </h3>
               <button
@@ -917,7 +878,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   <div className="min-w-0 flex-1">
                     {/* Line 1: Name + Compact Match Pill */}
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] group-hover:underline">
+                      <h4 className="truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
                         {friend.name}
                       </h4>
                       <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--mv-accent-deep)]">
@@ -939,12 +900,12 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           </div>
 
           {/* Taste Fusion CTA Card */}
-          <div className="relative overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 shadow-xs">
+          <div className="relative overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 shadow-xs transition-all duration-200 hover:border-[var(--mv-accent)]/50">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--mv-accent-deep)]">
               <Flame className="h-4 w-4 fill-current" />
               <span>Taste Fusion</span>
             </div>
-            <h4 className="mt-2 text-sm font-bold text-[var(--mv-text)] sm:text-base">
+            <h4 className="mt-2 text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-base">
               Compare taste with Elena Rostova
             </h4>
             <p className="mt-1 text-xs text-[var(--mv-muted)] leading-relaxed">
@@ -968,7 +929,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     e.currentTarget.src =
                       "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
                   }}
-                  className="h-14 w-10 rounded-lg border-2 border-[var(--mv-card)] bg-black/40 object-cover shadow-xs"
+                  className="h-14 w-10 rounded-lg border-2 border-[var(--mv-card)] bg-black/40 object-cover shadow-xs transition-transform duration-200 hover:scale-105"
                 />
               ))}
             </div>

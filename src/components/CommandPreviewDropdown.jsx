@@ -250,7 +250,7 @@ export default function CommandPreviewDropdown({
     <div
       role="region"
       aria-label="Spotlight command panel"
-      className="mv-glass absolute left-0 right-0 top-[calc(100%+0.5rem)] z-50 overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 shadow-2xl backdrop-blur-2xl"
+      className="mv-glass fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-[calc(100%+0.5rem)] md:max-h-none md:overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 shadow-2xl backdrop-blur-2xl"
     >
       {mode === "autocomplete" && (
         <div className="p-2">

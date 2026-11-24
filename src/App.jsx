@@ -22,6 +22,7 @@ export default function App() {
   const [viewedFriendId, setViewedFriendId] = useState(null);
   const [fusionFriendId, setFusionFriendId] = useState("f1");
   const [wrapUserId, setWrapUserId] = useState(null);
+  const [galaxyGenre, setGalaxyGenre] = useState(null);
 
   const handleLogin = () => {
     setIsAuthenticated(true);
@@ -80,9 +81,12 @@ export default function App() {
     setActivePage("Wrap");
   };
 
-  const handlePageChange = (page) => {
+  const handlePageChange = (page, params = {}) => {
     if (page === "Profile") {
       setViewedFriendId(null);
+    }
+    if (page === "Galaxy") {
+      setGalaxyGenre(params?.genre || null);
     }
     setActivePage(page);
   };
@@ -110,7 +114,7 @@ export default function App() {
         onOpenFusion={handleOpenFusion}
       />
     ),
-    Galaxy: <Galaxy />,
+    Galaxy: <Galaxy initialGenre={galaxyGenre} />,
     Profile: (
       <Profile
         friendId={viewedFriendId}

@@ -1,29 +1,314 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import Navbar from "../components/Navbar";
 import SegmentedTabs from "../components/SegmentedTabs";
 import {
   Star,
   Heart,
-  Plus,
   Check,
   Film,
   LayoutGrid,
   Maximize2,
   Minimize2,
+  ChevronRight,
 } from "lucide-react";
 import {
   getLibrary,
   subscribeLibrary,
   addWatchlistItems,
   hydrateLibraryPosters,
+  markItemComplete,
 } from "../services/libraryStore";
 import { searchMedia } from "../services/mediaSearch";
 import { openMediaDetail } from "../services/mediaDetails";
 import { isInvalidPoster } from "../services/posterHydration";
 import FlexCarousel from "../components/FlexCarousel";
 
-const statuses = ["All Status", "Completed", "In Progress", "Planned"];
+const FORMATS = ["All", "Movies", "Shows", "Books", "Manga"];
+
+const classicStatuses = [
+  { id: "All Status", label: "All status" },
+  { id: "Completed", label: "Completed" },
+  { id: "In Progress", label: "In progress" },
+  { id: "Planned", label: "Planned" },
+];
+
+/**
+ * Clean borderless horizontal underline tab bar with sliding 2px pink underline
+ */
+function FormatUnderlineTabs({ active, onChange, options = FORMATS }) {
+  const containerRef = useRef(null);
+  const itemRefs = useRef({});
+  const [indicator, setIndicator] = useState(null);
+
+  const update = useCallback(() => {
+    const container = containerRef.current;
+    const activeEl = itemRefs.current[active];
+    if (!container || !activeEl) {
+      setIndicator(null);
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const activeRect = activeEl.getBoundingClientRect();
+    setIndicator({
+      left: activeRect.left - containerRect.left + container.scrollLeft,
+      width: activeRect.width,
+    });
+  }, [active]);
+
+  useLayoutEffect(() => {
+    update();
+  }, [update, options]);
+
+  useEffect(() => {
+    const handleResize = () => update();
+    window.addEventListener("resize", handleResize);
+    const container = containerRef.current;
+    if (container) {
+      container.addEventListener("scroll", handleResize, { passive: true });
+    }
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      if (container) {
+        container.removeEventListener("scroll", handleResize);
+      }
+    };
+  }, [update]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex items-center gap-6 overflow-x-auto no-scrollbar whitespace-nowrap scroll-smooth py-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {options.map((opt) => {
+        const isActive = opt === active;
+        return (
+          <button
+            key={opt}
+            ref={(el) => {
+              itemRefs.current[opt] = el;
+            }}
+            type="button"
+            onClick={() => onChange(opt)}
+            className={`relative pb-2.5 text-sm sm:text-base font-bold tracking-tight transition-colors cursor-pointer select-none ${
+              isActive
+                ? "text-[var(--mv-text)]"
+                : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+            }`}
+          >
+            {opt}
+          </button>
+        );
+      })}
+
+      {indicator && (
+        <span
+          className="absolute bottom-0 h-[2px] bg-[var(--accent-crimson,#f43f5e)] rounded-full transition-all duration-300 ease-out pointer-events-none"
+          style={{
+            transform: `translateX(${indicator.left}px)`,
+            width: `${indicator.width}px`,
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Frameless 2:3 poster card for shelves and grid
+ */
+function FramelessPosterCard({
+  media,
+  type = "standard", // 'inProgress' | 'planned' | 'completed' | 'trakt'
+  isFavorite = false,
+  onToggleFavorite,
+  onOpenDetail,
+  onMarkComplete,
+  inLibrary = false,
+  onAdd,
+}) {
+  const isPlanned = type === "planned" || media.status === "Planned";
+  const isInProgress =
+    type === "inProgress" ||
+    media.status === "Currently Watching" ||
+    media.status === "Currently Reading";
+
+  const progressPct =
+    media.progressPct ??
+    (media.totalEpisodes && media.currentEpisode
+      ? Math.round((media.currentEpisode / media.totalEpisodes) * 100)
+      : media.totalPages && media.currentPage
+      ? Math.round((media.currentPage / media.totalPages) * 100)
+      : 0);
+
+  const progressText = useMemo(() => {
+    if (media.category === "Shows") {
+      if (media.season && media.currentEpisode) return `S${media.season}:E${media.currentEpisode}`;
+      if (progressPct) return `${progressPct}%`;
+      return "Watching";
+    }
+    if (media.category === "Books" || media.category === "Manga") {
+      if (media.currentPage) return `p. ${media.currentPage}`;
+      if (progressPct) return `${progressPct}%`;
+      return "Reading";
+    }
+    if (progressPct) return `${progressPct}%`;
+    return "Watching";
+  }, [media, progressPct]);
+
+  return (
+    <article
+      onClick={onOpenDetail}
+      className="group relative flex flex-col cursor-pointer transition-all duration-200 select-none"
+    >
+      {/* Poster Image Container */}
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs">
+        <img
+          src={
+            media.poster && !isInvalidPoster(media.poster)
+              ? media.poster
+              : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E"
+          }
+          alt={media.title}
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+          onError={(e) => {
+            e.target.src =
+              "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E";
+          }}
+        />
+
+        {/* Rating Badge Top-Left */}
+        {media.rating && (
+          <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-amber-400/30 bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 backdrop-blur-md">
+            <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+            <span className="tabular-nums">{media.rating}</span>
+          </div>
+        )}
+
+        {/* Planned Shelf: Mark Complete Checkmark Icon */}
+        {isPlanned && onMarkComplete && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onMarkComplete();
+            }}
+            aria-label="Mark as complete"
+            title="Mark as complete"
+            className="absolute right-8 top-2 grid h-6 w-6 place-items-center rounded-full border border-white/20 bg-black/50 text-white hover:text-emerald-400 hover:border-emerald-400/50 hover:bg-black/75 backdrop-blur-md transition-all duration-150 active:scale-90 cursor-pointer"
+          >
+            <Check className="h-3 w-3" />
+          </button>
+        )}
+
+        {/* Favorite Heart Top-Right */}
+        {onToggleFavorite && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite();
+            }}
+            aria-label={isFavorite ? "Remove favorite" : "Mark as favorite"}
+            title={isFavorite ? "Favorite" : "Mark as favorite"}
+            className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md transition-colors duration-150 hover:bg-black/75 cursor-pointer"
+          >
+            <Heart
+              className={`h-3 w-3 transition-colors duration-150 ${
+                isFavorite
+                  ? "fill-[var(--accent-crimson,#f43f5e)] text-[var(--accent-crimson,#f43f5e)]"
+                  : "text-white"
+              }`}
+            />
+          </button>
+        )}
+
+        {/* Shelf 1 — In Progress: Thin subtle progress bar directly along bottom edge */}
+        {isInProgress && (
+          <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50 overflow-hidden">
+            <div
+              className="h-full bg-[var(--accent-crimson,#f43f5e)] transition-all duration-300"
+              style={{ width: `${Math.min(100, progressPct || 25)}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Meta Content Underneath Poster */}
+      <div className="pt-2">
+        <h4
+          className="line-clamp-1 text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150"
+          title={media.title}
+        >
+          {media.title}
+        </h4>
+
+        <div className="mt-0.5 flex items-center justify-between text-[11px] text-[var(--mv-muted)]">
+          {isInProgress ? (
+            <>
+              <span>{media.category}</span>
+              <span className="font-semibold text-[var(--accent-crimson,#f43f5e)] tabular-nums">
+                {progressText}
+              </span>
+            </>
+          ) : isPlanned ? (
+            <>
+              <span className="tabular-nums">
+                {media.year ? `${media.year} · ` : ""}
+                {media.category}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMarkComplete?.();
+                }}
+                className="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 transition-colors"
+              >
+                Complete
+              </button>
+            </>
+          ) : type === "trakt" ? (
+            <>
+              <span className="tabular-nums">
+                {media.year ? `${media.year} · ` : ""}
+                {media.category}
+              </span>
+              {onAdd && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!inLibrary) onAdd();
+                  }}
+                  disabled={inLibrary}
+                  className={`text-[10px] font-semibold transition-colors ${
+                    inLibrary
+                      ? "text-[var(--mv-muted)] cursor-default"
+                      : "text-[var(--accent-crimson,#f43f5e)] hover:underline cursor-pointer"
+                  }`}
+                >
+                  {inLibrary ? "In library" : "+ Add"}
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <span className="tabular-nums">
+                {media.year ? `${media.year} · ` : ""}
+                {media.category}
+              </span>
+              {media.rating && (
+                <span className="tabular-nums text-amber-400 font-medium">★ {media.rating}</span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
 
 export default function Library({ searchQuery = "" }) {
   const [libraryItems, setLibraryItems] = useState([]);
@@ -37,6 +322,26 @@ export default function Library({ searchQuery = "" }) {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 768 : false
   );
+
+  // Layout mode: 'shelves' (default) | 'classic'
+  const [layoutMode, setLayoutMode] = useState(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("35mm_library_layout") || "shelves";
+    }
+    return "shelves";
+  });
+
+  useEffect(() => {
+    const handleLayoutChange = () => {
+      setLayoutMode(localStorage.getItem("35mm_library_layout") || "shelves");
+    };
+    window.addEventListener("35mm_layout_change", handleLayoutChange);
+    window.addEventListener("storage", handleLayoutChange);
+    return () => {
+      window.removeEventListener("35mm_layout_change", handleLayoutChange);
+      window.removeEventListener("storage", handleLayoutChange);
+    };
+  }, []);
 
   useEffect(() => {
     const handleResize = () => {
@@ -136,30 +441,73 @@ export default function Library({ searchQuery = "" }) {
     });
   };
 
-  const filteredMedia = libraryItems.filter((media) => {
-    const matchesCategory =
-      category === "All" ||
-      (category === "Movies" && media.category === "Movies") ||
-      (category === "Shows" && media.category === "Shows") ||
-      (category === "Books" && media.category === "Books") ||
-      (category === "Manga" && media.category === "Manga");
+  // Filtered by Category + Search (used for Grouped Shelves)
+  const itemsForFormat = useMemo(() => {
+    return libraryItems.filter((media) => {
+      const matchesCategory =
+        category === "All" ||
+        (category === "Movies" && media.category === "Movies") ||
+        (category === "Shows" && media.category === "Shows") ||
+        (category === "Books" && media.category === "Books") ||
+        (category === "Manga" && media.category === "Manga");
 
-    const matchesStatus =
-      statusFilter === "All Status" ||
-      (statusFilter === "Completed" && media.status === "Completed") ||
-      (statusFilter === "In Progress" &&
-        (media.status === "Currently Watching" || media.status === "Currently Reading")) ||
-      (statusFilter === "Planned" && media.status === "Planned");
+      const matchesSearch =
+        !effectiveSearchQuery ||
+        media.title.toLowerCase().includes(effectiveSearchQuery.trim().toLowerCase());
 
-    const matchesSearch = media.title
-      .toLowerCase()
-      .includes(effectiveSearchQuery.trim().toLowerCase());
+      return matchesCategory && matchesSearch;
+    });
+  }, [libraryItems, category, effectiveSearchQuery]);
 
-    return matchesCategory && matchesStatus && matchesSearch;
-  });
+  // Grouped Shelves partition
+  const inProgressItems = useMemo(() => {
+    return itemsForFormat.filter(
+      (m) =>
+        m.status === "Currently Watching" ||
+        m.status === "Currently Reading" ||
+        m.status === "In Progress"
+    );
+  }, [itemsForFormat]);
 
-  const carouselItems = useMemo(() => {
-    return filteredMedia.map((item) => ({
+  const plannedItems = useMemo(() => {
+    return itemsForFormat.filter(
+      (m) => m.status === "Planned" || m.status === "Watchlist"
+    );
+  }, [itemsForFormat]);
+
+  const completedItems = useMemo(() => {
+    return itemsForFormat.filter((m) => m.status === "Completed");
+  }, [itemsForFormat]);
+
+  // Classic mode filtering (includes statusFilter)
+  const classicFilteredMedia = useMemo(() => {
+    return libraryItems.filter((media) => {
+      const matchesCategory =
+        category === "All" ||
+        (category === "Movies" && media.category === "Movies") ||
+        (category === "Shows" && media.category === "Shows") ||
+        (category === "Books" && media.category === "Books") ||
+        (category === "Manga" && media.category === "Manga");
+
+      const matchesStatus =
+        statusFilter === "All Status" ||
+        (statusFilter === "Completed" && media.status === "Completed") ||
+        (statusFilter === "In Progress" &&
+          (media.status === "Currently Watching" || media.status === "Currently Reading")) ||
+        (statusFilter === "Planned" && media.status === "Planned");
+
+      const matchesSearch = media.title
+        .toLowerCase()
+        .includes(effectiveSearchQuery.trim().toLowerCase());
+
+      return matchesCategory && matchesStatus && matchesSearch;
+    });
+  }, [libraryItems, category, statusFilter, effectiveSearchQuery]);
+
+  // Carousel items for Completed reel
+  const completedCarouselItems = useMemo(() => {
+    const sourceList = layoutMode === "shelves" ? completedItems : classicFilteredMedia;
+    return sourceList.map((item) => ({
       src: isInvalidPoster(item.poster) ? "" : item.poster,
       alt: item.title,
       title: item.title,
@@ -168,216 +516,502 @@ export default function Library({ searchQuery = "" }) {
       }`,
       media: item,
     }));
-  }, [filteredMedia]);
+  }, [layoutMode, completedItems, classicFilteredMedia]);
 
   return (
-    <section className="space-y-5 pb-32 md:pb-12">
-      {/* Category Pills & Status Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-nowrap max-w-full py-0.5">
-          <Navbar active={category} onChange={setCategory} />
-        </div>
+    <section className="space-y-6 pb-32 md:pb-12">
+      {/* ============================================================== */}
+      {/* 1. TOP FORMAT BAR                                              */}
+      {/* ============================================================== */}
+      {layoutMode === "shelves" ? (
+        /* Single quiet borderless underline tab bar + right count (Zero status pills) */
+        <div className="flex items-center justify-between border-b border-[var(--mv-border)]/60 pb-1.5 pt-0.5">
+          <FormatUnderlineTabs active={category} onChange={setCategory} />
 
-        {/* Status Pills */}
-        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap scroll-smooth py-1 pr-4 max-w-full [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {statuses.map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setStatusFilter(status)}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap transition-all ${
-                statusFilter === status
-                  ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                  : "border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-              }`}
-            >
-              {status}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Count Indicator & View Toggle */}
-      <div className="flex items-center justify-between border-b border-[var(--mv-border)] pb-2.5">
-        <h2 className="text-sm font-bold text-[var(--mv-text)]">
-          {category === "All" ? "All Media" : category}
-          {statusFilter !== "All Status" ? ` · ${statusFilter}` : ""}
-        </h2>
-
-        <div className="flex items-center gap-3">
-          {statusFilter === "Completed" && filteredMedia.length > 0 && (
-            <div className="flex items-center gap-2">
-              <SegmentedTabs
-                options={[
-                  { id: "reel", label: "Reel", icon: Film },
-                  { id: "grid", label: "Grid", icon: LayoutGrid },
-                ]}
-                value={completedViewMode}
-                onChange={setCompletedViewMode}
-                size="xs"
-                ariaLabel="View mode"
-              />
-
-              {completedViewMode === "reel" && (
-                <button
-                  type="button"
-                  onClick={() => setIsFullscreen(true)}
-                  aria-label="Enter fullscreen cinema mode"
-                  title="Fullscreen Cinema Mode"
-                  className="hidden md:flex items-center gap-1.5 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-2.5 py-1 text-xs font-semibold text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-[var(--mv-accent)] transition-all cursor-pointer"
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  <span>Fullscreen</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          <span className="text-xs text-[var(--mv-muted)]" aria-live="polite">
-            {filteredMedia.length}{" "}
-            {filteredMedia.length === 1 ? "title" : "titles"}
+          <span className="text-xs text-[var(--mv-muted)] tabular-nums shrink-0 ml-4 select-none">
+            <span className="tabular-nums font-semibold tracking-[-0.04em] text-[var(--mv-text)]">
+              {itemsForFormat.length}
+            </span>{" "}
+            {itemsForFormat.length === 1 ? "title" : "titles"}
           </span>
         </div>
-      </div>
+      ) : (
+        /* Classic mode: Category pills + Status filter pills */
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-nowrap max-w-full py-0.5">
+            <Navbar active={category} onChange={setCategory} />
+          </div>
 
-      {/* Media Posters Content (Reel for Completed or Well-Sized Grid) */}
+          <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap scroll-smooth py-1 pr-4 max-w-full [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            {classicStatuses.map((status) => (
+              <button
+                key={status.id}
+                type="button"
+                onClick={() => setStatusFilter(status.id)}
+                className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                  statusFilter === status.id
+                    ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
+                    : "border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-[var(--mv-accent)]/50"
+                }`}
+              >
+                {status.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* 2. MAIN CONTENT                                                */}
+      {/* ============================================================== */}
       {isLoadingLibrary ? (
         <div className="rounded-2xl border border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
           Loading your library...
         </div>
-      ) : filteredMedia.length ? (
-        statusFilter === "Completed" && completedViewMode === "reel" ? (
-          <div className="relative left-1/2 -translate-x-1/2 w-screen max-w-[100vw] overflow-hidden">
-            <div className="relative h-[calc(100dvh-200px)] min-h-[460px] max-h-[580px] md:h-[calc(100dvh-165px)] md:min-h-[540px] md:max-h-none w-full">
-              {!isFullscreen ? (
-                <FlexCarousel
-                  key={`reel-${category}-${isMobile ? "m" : "d"}`}
-                  items={carouselItems}
-                  preset="liquid"
-                  intro="none"
-                  fit="portrait"
-                  cardHeight={isMobile ? 0.44 : 0.62}
-                  gap={isMobile ? 12 : 18}
-                  radius={isMobile ? 10 : 12}
-                  squeeze={isMobile ? 0.12 : 0.18}
-                  focusOnClick={false}
-                  captions
-                  captureWheel={false}
-                  onSelect={(_idx, item) => openMediaDetail(item?.media || item)}
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-xs text-[var(--mv-muted)]">
-                  Playing in Fullscreen Cinema Mode...
+      ) : layoutMode === "shelves" ? (
+        /* ------------------------------------------------------------ */
+        /* GROUPED SHELVES LAYOUT                                       */
+        /* ------------------------------------------------------------ */
+        <div className="space-y-10">
+          {/* Shelf 1 — In Progress */}
+          {inProgressItems.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)]">
+                    In Progress
+                  </h3>
+                  <span className="text-xs text-[var(--mv-muted)] tabular-nums">
+                    ({inProgressItems.length})
+                  </span>
                 </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {filteredMedia.map((media) => (
-              <article
-                key={media.id}
-                onClick={() => openMediaDetail(media)}
-                className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-2 shadow-xs transition-all duration-200 hover:-translate-y-1 hover:border-[var(--mv-accent)] hover:shadow-md"
-              >
-                {/* Media Poster Cover */}
-                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-black/40">
-                  <img
-                    src={
-                      media.poster && !isInvalidPoster(media.poster)
-                        ? media.poster
-                        : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E"
-                    }
-                    alt={media.title}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    onError={(e) => {
-                      e.target.src =
-                        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E";
-                    }}
+              </div>
+
+              {/* Horizontal Scrollable Poster Rail */}
+              <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                {inProgressItems.map((media) => (
+                  <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
+                    <FramelessPosterCard
+                      media={media}
+                      type="inProgress"
+                      isFavorite={favorites.has(media.id) || media.favorite}
+                      onToggleFavorite={() => toggleFavorite(media.id)}
+                      onOpenDetail={() => openMediaDetail(media)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Shelf 2 — Planned */}
+          {plannedItems.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)]">
+                    Planned
+                  </h3>
+                  <span className="text-xs text-[var(--mv-muted)] tabular-nums">
+                    ({plannedItems.length})
+                  </span>
+                </div>
+              </div>
+
+              {/* Horizontal Scrollable Poster Rail */}
+              <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                {plannedItems.map((media) => (
+                  <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
+                    <FramelessPosterCard
+                      media={media}
+                      type="planned"
+                      isFavorite={favorites.has(media.id) || media.favorite}
+                      onToggleFavorite={() => toggleFavorite(media.id)}
+                      onOpenDetail={() => openMediaDetail(media)}
+                      onMarkComplete={async () => {
+                        await markItemComplete(media.id);
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Shelf 3 — Completed */}
+          {completedItems.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)]">
+                    Completed
+                  </h3>
+                  <span className="text-xs text-[var(--mv-muted)] tabular-nums">
+                    ({completedItems.length})
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <SegmentedTabs
+                    options={[
+                      { id: "reel", label: "Reel", icon: Film },
+                      { id: "grid", label: "Grid", icon: LayoutGrid },
+                    ]}
+                    value={completedViewMode}
+                    onChange={setCompletedViewMode}
+                    size="xs"
+                    ariaLabel="Completed view mode"
                   />
 
-                  {/* Rating Badge Top-Left */}
-                  <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded-md border border-amber-400/30 bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-md">
-                    <Star className="h-2.5 w-2.5 fill-amber-300" />
-                    <span>{media.rating}</span>
-                  </div>
+                  {completedViewMode === "reel" && (
+                    <button
+                      type="button"
+                      onClick={() => setIsFullscreen(true)}
+                      aria-label="Enter fullscreen cinema mode"
+                      title="Fullscreen cinema mode"
+                      className="hidden md:flex items-center gap-1.5 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 text-xs font-semibold text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-[var(--mv-accent)] transition-colors duration-150 cursor-pointer"
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      <span>Fullscreen</span>
+                    </button>
+                  )}
+                </div>
+              </div>
 
-                  {/* Favorite Heart Top-Right */}
+              {completedViewMode === "reel" ? (
+                <div className="relative left-1/2 -translate-x-1/2 w-screen max-w-[100vw] overflow-hidden">
+                  <div className="relative h-[calc(100dvh-200px)] min-h-[460px] max-h-[580px] md:h-[calc(100dvh-165px)] md:min-h-[540px] md:max-h-none w-full">
+                    {!isFullscreen ? (
+                      <FlexCarousel
+                        key={`reel-${category}-${isMobile ? "m" : "d"}`}
+                        items={completedCarouselItems}
+                        preset="liquid"
+                        intro="none"
+                        fit="portrait"
+                        cardHeight={isMobile ? 0.44 : 0.62}
+                        gap={isMobile ? 12 : 18}
+                        radius={isMobile ? 10 : 12}
+                        squeeze={isMobile ? 0.12 : 0.18}
+                        focusOnClick={false}
+                        captions
+                        captureWheel={false}
+                        onSelect={(_idx, item) => openMediaDetail(item?.media || item)}
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-[var(--mv-muted)]">
+                        Playing in fullscreen cinema mode...
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                  {completedItems.map((media) => (
+                    <FramelessPosterCard
+                      key={media.id}
+                      media={media}
+                      type="completed"
+                      isFavorite={favorites.has(media.id) || media.favorite}
+                      onToggleFavorite={() => toggleFavorite(media.id)}
+                      onOpenDetail={() => openMediaDetail(media)}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Empty State when 0 items in all shelves for this format */}
+          {inProgressItems.length === 0 &&
+            plannedItems.length === 0 &&
+            completedItems.length === 0 && (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
+                <p>No titles found in {category === "All" ? "your library" : category}.</p>
+                {category !== "All" && (
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFavorite(media.id);
-                    }}
-                    aria-label="Bookmark"
-                    className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md transition-colors hover:bg-black/75"
+                    onClick={() => setCategory("All")}
+                    className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-crimson,#f43f5e)] hover:underline cursor-pointer"
                   >
-                    <Heart
-                      className={`h-3 w-3 ${
-                        favorites.has(media.id) || media.favorite ? "fill-rose-400 text-rose-400" : ""
-                      }`}
-                    />
+                    <span>View all formats</span>
                   </button>
+                )}
+              </div>
+            )}
+        </div>
+      ) : (
+        /* ------------------------------------------------------------ */
+        /* CLASSIC FILTER GRID LAYOUT                                   */
+        /* ------------------------------------------------------------ */
+        <div className="space-y-6">
+          <div className="flex items-center justify-between border-b border-[var(--mv-border)] pb-3">
+            <h2 className="text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)]">
+              {category === "All" ? "Library" : category}
+              {statusFilter !== "All Status"
+                ? ` · ${classicStatuses.find((s) => s.id === statusFilter)?.label || statusFilter}`
+                : ""}
+            </h2>
 
-                  <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[var(--mv-card)]/80 to-transparent" />
+            <div className="flex items-center gap-3">
+              {statusFilter === "Completed" && classicFilteredMedia.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <SegmentedTabs
+                    options={[
+                      { id: "reel", label: "Reel", icon: Film },
+                      { id: "grid", label: "Grid", icon: LayoutGrid },
+                    ]}
+                    value={completedViewMode}
+                    onChange={setCompletedViewMode}
+                    size="xs"
+                    ariaLabel="View mode"
+                  />
+
+                  {completedViewMode === "reel" && (
+                    <button
+                      type="button"
+                      onClick={() => setIsFullscreen(true)}
+                      aria-label="Enter fullscreen cinema mode"
+                      title="Fullscreen cinema mode"
+                      className="hidden md:flex items-center gap-1.5 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 text-xs font-semibold text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-[var(--mv-accent)] transition-colors duration-150 cursor-pointer"
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      <span>Fullscreen</span>
+                    </button>
+                  )}
                 </div>
+              )}
 
-                {/* Card Meta Content */}
-                <div className="flex flex-1 flex-col justify-between pt-2">
-                  <div>
-                    <div className="flex items-center justify-between gap-1 text-[9px]">
-                      <div className="flex items-center gap-1">
-                        <span className="rounded bg-[var(--mv-accent-bg)] px-1.5 py-0.5 font-bold text-[var(--mv-accent-deep)]">
-                          {media.category}
-                        </span>
-                        {media.season && (
-                          <span className="rounded border border-[var(--mv-border)] px-1 py-0.5 font-semibold text-[var(--mv-text)]">
-                            S{media.season}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[var(--mv-muted)]">
-                        {media.year}
-                      </span>
+              {(category !== "All" || statusFilter !== "All Status") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategory("All");
+                    setStatusFilter("All Status");
+                  }}
+                  className="group inline-flex items-center gap-1 text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-accent-deep)] transition-colors cursor-pointer"
+                >
+                  <span>View all</span>
+                  <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform duration-150" />
+                </button>
+              )}
+
+              <span className="text-xs text-[var(--mv-muted)] tabular-nums" aria-live="polite">
+                <span className="tabular-nums font-semibold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)]">
+                  {classicFilteredMedia.length}
+                </span>{" "}
+                {classicFilteredMedia.length === 1 ? "title" : "titles"}
+              </span>
+            </div>
+          </div>
+
+          {classicFilteredMedia.length ? (
+            statusFilter === "Completed" && completedViewMode === "reel" ? (
+              <div className="relative left-1/2 -translate-x-1/2 w-screen max-w-[100vw] overflow-hidden">
+                <div className="relative h-[calc(100dvh-200px)] min-h-[460px] max-h-[580px] md:h-[calc(100dvh-165px)] md:min-h-[540px] md:max-h-none w-full">
+                  {!isFullscreen ? (
+                    <FlexCarousel
+                      key={`reel-${category}-${isMobile ? "m" : "d"}`}
+                      items={completedCarouselItems}
+                      preset="liquid"
+                      intro="none"
+                      fit="portrait"
+                      cardHeight={isMobile ? 0.44 : 0.62}
+                      gap={isMobile ? 12 : 18}
+                      radius={isMobile ? 10 : 12}
+                      squeeze={isMobile ? 0.12 : 0.18}
+                      focusOnClick={false}
+                      captions
+                      captureWheel={false}
+                      onSelect={(_idx, item) => openMediaDetail(item?.media || item)}
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-xs text-[var(--mv-muted)]">
+                      Playing in fullscreen cinema mode...
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                {classicFilteredMedia.map((media) => (
+                  <article
+                    key={media.id}
+                    onClick={() => openMediaDetail(media)}
+                    className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-2 shadow-xs hover:-translate-y-0.5 hover:border-[var(--mv-accent)]/80 transition-all duration-200"
+                  >
+                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40">
+                      <img
+                        src={
+                          media.poster && !isInvalidPoster(media.poster)
+                            ? media.poster
+                            : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E"
+                        }
+                        alt={media.title}
+                        className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+                        onError={(e) => {
+                          e.target.src =
+                            "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E";
+                        }}
+                      />
+
+                      {media.rating && (
+                        <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full border border-amber-400/30 bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-amber-300 backdrop-blur-md">
+                          <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+                          <span className="tabular-nums">{media.rating}</span>
+                        </div>
+                      )}
+
+                      {(media.status === "Planned" || statusFilter === "Planned") && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            await markItemComplete(media.id);
+                          }}
+                          aria-label="Mark as complete"
+                          title="Mark as complete"
+                          className="absolute right-9 top-2 grid h-6 w-6 place-items-center rounded-full border border-white/20 bg-black/50 text-white hover:text-emerald-400 hover:border-emerald-400/50 hover:bg-black/75 backdrop-blur-md transition-all duration-150 active:scale-90 cursor-pointer"
+                        >
+                          <Check className="h-3 w-3" />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleFavorite(media.id);
+                        }}
+                        aria-label={
+                          favorites.has(media.id) || media.favorite
+                            ? "Remove favorite"
+                            : "Mark as favorite"
+                        }
+                        title={
+                          favorites.has(media.id) || media.favorite
+                            ? "Favorite"
+                            : "Mark as favorite"
+                        }
+                        className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md transition-colors duration-150 hover:bg-black/75 cursor-pointer"
+                      >
+                        <Heart
+                          className={`h-3 w-3 transition-colors duration-150 ${
+                            favorites.has(media.id) || media.favorite
+                              ? "fill-[var(--accent-crimson,#f43f5e)] text-[var(--accent-crimson,#f43f5e)]"
+                              : "text-white"
+                          }`}
+                        />
+                      </button>
                     </div>
 
-                    <h3 className="mt-1 line-clamp-1 text-xs font-bold text-[var(--mv-text)]" title={media.title}>
-                      {media.title}
-                    </h3>
-                  </div>
+                    <div className="flex flex-1 flex-col justify-between pt-2">
+                      <div>
+                        <div className="flex items-center justify-between gap-1 text-[9px]">
+                          <div className="flex items-center gap-1">
+                            <span className="rounded-md bg-[var(--mv-accent-bg)] px-1.5 py-0.5 font-semibold text-[var(--mv-accent-deep)]">
+                              {media.category}
+                            </span>
+                            {media.season && (
+                              <span className="rounded-md border border-[var(--mv-border)] px-1 py-0.5 font-semibold text-[var(--mv-text)] tabular-nums">
+                                S{media.season}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[var(--mv-muted)] tabular-nums">
+                            {media.year}
+                          </span>
+                        </div>
 
-                  <p className="mt-0.5 line-clamp-1 text-[10px] text-[var(--mv-muted)]">
-                    {media.genres.join(", ")}
-                  </p>
-                </div>
-              </article>
-            ))}
-          </div>
-        )
-      ) : (
-        <p className="rounded-2xl border border-dashed border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
-          No titles found matching your search and filter criteria.
-        </p>
+                        <h3
+                          className="mt-1 line-clamp-1 text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150"
+                          title={media.title}
+                        >
+                          {media.title}
+                        </h3>
+                      </div>
+
+                      <div className="mt-1 flex items-center justify-between gap-1">
+                        <p className="line-clamp-1 text-[10px] text-[var(--mv-muted)]">
+                          {Array.isArray(media.genres) ? media.genres.join(", ") : ""}
+                        </p>
+                        {(media.status === "Planned" || statusFilter === "Planned") && (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              await markItemComplete(media.id);
+                            }}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-400 transition-colors duration-150 active:scale-95 cursor-pointer"
+                            title="Mark as complete"
+                          >
+                            <Check className="h-2.5 w-2.5" />
+                            <span>Complete</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
+              <p>No titles found matching your search and filter criteria.</p>
+              {(category !== "All" || statusFilter !== "All Status") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategory("All");
+                    setStatusFilter("All Status");
+                  }}
+                  className="mt-3 group inline-flex items-center gap-1 text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-accent-deep)] transition-colors cursor-pointer"
+                >
+                  <span>View all titles</span>
+                  <ChevronRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform duration-150" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Trakt Global Catalog Results (When searching) */}
+      {/* ============================================================== */}
+      {/* 3. GLOBAL CATALOG RESULTS (When searching)                     */}
+      {/* ============================================================== */}
       {activeTraktResults.length > 0 && (
-        <div className="space-y-3 border-t border-[var(--mv-border)] pt-6">
+        <div className="space-y-4 border-t border-[var(--mv-border)] pt-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="rounded-md bg-[#ED1C24]/15 px-2 py-0.5 text-[10px] font-bold text-[#ED1C24] uppercase">
-                Trakt API v2
+              <span className="rounded-md bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--mv-accent-deep)] uppercase tracking-wider">
+                More to Add
               </span>
-              <h3 className="text-xs font-bold text-[var(--mv-text)] sm:text-sm">
-                Trakt Global Catalog Results
+              <h3 className="text-xs font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-sm">
+                Global catalog results
               </h3>
             </div>
-            <span className="text-[11px] text-[var(--mv-muted)]">
-              {activeTraktResults.length} matches
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] text-[var(--mv-muted)] tabular-nums">
+                <span className="tabular-nums font-semibold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)]">
+                  {activeTraktResults.length}
+                </span>{" "}
+                {activeTraktResults.length === 1 ? "match" : "matches"}
+              </span>
+              <a
+                href={`https://trakt.tv/search?query=${encodeURIComponent(
+                  effectiveSearchQuery.trim()
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group inline-flex items-center gap-1 text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-accent-deep)] transition-colors"
+                title="View on Trakt"
+              >
+                <span>Global</span>
+                <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform duration-150" />
+              </a>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {activeTraktResults.map((media) => {
               const inLib =
                 (media.id && libraryKeys.has(String(media.id))) ||
@@ -385,88 +1019,25 @@ export default function Library({ searchQuery = "" }) {
                 (media.title && libraryKeys.has(media.title.toLowerCase().trim()));
 
               return (
-                <article
+                <FramelessPosterCard
                   key={media.id}
-                  onClick={() => openMediaDetail(media)}
-                  className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-2 shadow-xs transition-all duration-200 hover:-translate-y-1 hover:border-[var(--mv-accent)] hover:shadow-md"
-                >
-                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-black/40">
-                    <img
-                      src={
-                        media.poster && !isInvalidPoster(media.poster)
-                          ? media.poster
-                          : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E"
-                      }
-                      alt={media.title}
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      onError={(e) => {
-                        e.target.src =
-                          "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E";
-                      }}
-                    />
-                    {media.rating && (
-                      <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded-md border border-amber-400/30 bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-md">
-                        <Star className="h-2.5 w-2.5 fill-amber-300" />
-                        <span>{media.rating}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-1 flex-col justify-between pt-2">
-                    <div>
-                      <div className="flex items-center justify-between gap-1 text-[9px]">
-                        <span className="rounded bg-[var(--mv-accent-bg)] px-1.5 py-0.5 font-bold text-[var(--mv-accent-deep)]">
-                          {media.category}
-                        </span>
-                        <span className="text-[var(--mv-muted)]">{media.year}</span>
-                      </div>
-                      <h3
-                        className="mt-1 line-clamp-1 text-xs font-bold text-[var(--mv-text)]"
-                        title={media.title}
-                      >
-                        {media.title}
-                      </h3>
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between pt-1 border-t border-[var(--mv-border)]/50 gap-1">
-                      <p className="line-clamp-1 text-[10px] text-[var(--mv-muted)] min-w-0">
-                        {media.genres.join(", ") || "Global title"}
-                      </p>
-
-                      <button
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          await addWatchlistItems([media]);
-                        }}
-                        disabled={inLib}
-                        className={`shrink-0 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold transition-all ${
-                          inLib
-                            ? "border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] cursor-default"
-                            : "border border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)]"
-                        }`}
-                      >
-                        {inLib ? (
-                          <>
-                            <Check className="h-2.5 w-2.5" />
-                            <span>In Library</span>
-                          </>
-                        ) : (
-                          <>
-                            <Plus className="h-2.5 w-2.5" />
-                            <span>Add</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </article>
+                  media={media}
+                  type="trakt"
+                  inLibrary={inLib}
+                  onOpenDetail={() => openMediaDetail(media)}
+                  onAdd={async () => {
+                    await addWatchlistItems([media]);
+                  }}
+                />
               );
             })}
           </div>
         </div>
       )}
-      {/* Fullscreen Cinema Reel Portal */}
+
+      {/* ============================================================== */}
+      {/* 4. FULLSCREEN CINEMA REEL PORTAL                               */}
+      {/* ============================================================== */}
       {isFullscreen &&
         typeof document !== "undefined" &&
         createPortal(
@@ -474,18 +1045,18 @@ export default function Library({ searchQuery = "" }) {
             className="fixed inset-0 z-40 flex flex-col bg-black/95 text-white backdrop-blur-md overflow-hidden select-none"
             role="dialog"
             aria-modal="true"
-            aria-label="Completed Titles Cinema Reel"
+            aria-label="Completed titles cinema reel"
           >
             {/* Minimal Floating Top Bar */}
             <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-6 py-4 bg-gradient-to-b from-black/90 via-black/40 to-transparent">
               {/* Category Pills */}
               <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap scroll-smooth py-1 px-1 -mx-1 max-w-full [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                {["All", "Movies", "Shows", "Books", "Manga"].map((cat) => (
+                {FORMATS.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setCategory(cat)}
-                    className={`shrink-0 rounded-full px-3.5 py-1 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                       category === cat
                         ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
                         : "bg-white/10 text-white/70 hover:bg-white/20 hover:text-white"
@@ -498,13 +1069,16 @@ export default function Library({ searchQuery = "" }) {
 
               {/* Right Controls: Count + Exit Button */}
               <div className="flex items-center gap-3">
-                <span className="text-xs text-white/50">
-                  {filteredMedia.length} {filteredMedia.length === 1 ? "title" : "titles"}
+                <span className="text-xs text-white/50 tabular-nums">
+                  <span className="tabular-nums font-semibold tracking-[-0.04em] leading-[0.95] text-white">
+                    {completedCarouselItems.length}
+                  </span>{" "}
+                  {completedCarouselItems.length === 1 ? "title" : "titles"}
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsFullscreen(false)}
-                  className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition-all cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition-colors duration-150 cursor-pointer"
                 >
                   <Minimize2 className="h-3.5 w-3.5" />
                   <span>Exit (Esc)</span>
@@ -516,7 +1090,7 @@ export default function Library({ searchQuery = "" }) {
             <div className="relative h-full w-full">
               <FlexCarousel
                 key={`fullscreen-${category}`}
-                items={carouselItems}
+                items={completedCarouselItems}
                 preset="liquid"
                 intro="none"
                 fit="portrait"

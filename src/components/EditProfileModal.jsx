@@ -1,13 +1,22 @@
 import { useState } from "react";
-import { X, Check, Lock, AlertTriangle } from "lucide-react";
+import { X, Check, Lock, AlertTriangle, Upload } from "lucide-react";
 import { updateProfile } from "../services/socialService";
 import { deleteAccount } from "../services/authService";
+
+const BANNER_PRESETS = [
+  { id: "blade-runner", label: "Blade Runner", url: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80" },
+  { id: "nocturne", label: "Nocturne Fog", url: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200&auto=format&fit=crop&q=80" },
+  { id: "solaris", label: "Solaris Orbit", url: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=1200&auto=format&fit=crop&q=80" },
+  { id: "cinema-red", label: "Cinema Red", url: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1200&auto=format&fit=crop&q=80" },
+  { id: "obsidian", label: "Obsidian Wave", url: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80" },
+];
 
 export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogout }) {
   const [name, setName] = useState(user?.name || "");
   const [bio, setBio] = useState(user?.bio || "");
   const [archetype, setArchetype] = useState(user?.archetype || "");
   const [primaryMedium, setPrimaryMedium] = useState(user?.primaryMedium || "");
+  const [banner, setBanner] = useState(user?.banner || BANNER_PRESETS[0].url);
   const [isPrivate, setIsPrivate] = useState(() => Boolean(user?.isPrivate));
   const [isSaving, setIsSaving] = useState(false);
 
@@ -33,10 +42,24 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
       archetype,
       primaryMedium,
       isPrivate,
+      banner,
     });
     setIsSaving(false);
     onSave?.(updated);
     onClose();
+  };
+
+  const handleBannerUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === "string") {
+          setBanner(reader.result);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleExecuteDelete = async () => {
@@ -123,6 +146,74 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                 onChange={(e) => setBio(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-3 py-2 text-sm text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)] transition-colors resize-none"
               />
+            </div>
+
+            {/* Cover Banner Section */}
+            <div className="pt-4 border-t border-[var(--mv-border)] space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="block font-bold text-[var(--mv-text)]">
+                  Cover Banner
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--mv-accent-deep)] hover:opacity-80 cursor-pointer transition-opacity">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Upload local</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleBannerUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {/* Banner Live Preview */}
+              <div className="relative h-24 w-full rounded-xl overflow-hidden border border-[var(--mv-border)] bg-black/40">
+                <img
+                  src={banner}
+                  alt="Banner preview"
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent flex items-end p-2.5">
+                  <span className="text-[10px] text-white/80 font-medium">Preview</span>
+                </div>
+              </div>
+
+              {/* Preset Thumbnails */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] text-[var(--mv-muted)]">Presets:</span>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {BANNER_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setBanner(preset.url)}
+                      title={preset.label}
+                      className={`relative h-10 rounded-lg overflow-hidden border transition-all cursor-pointer ${
+                        banner === preset.url
+                          ? "border-[var(--mv-accent)] ring-2 ring-[var(--mv-accent)]/30"
+                          : "border-[var(--mv-border)] hover:border-[var(--mv-text)]/40"
+                      }`}
+                    >
+                      <img
+                        src={preset.url}
+                        alt={preset.label}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Custom URL Input */}
+              <div>
+                <input
+                  type="url"
+                  placeholder="Or paste custom image URL..."
+                  value={banner}
+                  onChange={(e) => setBanner(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-3 py-2 text-xs text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)] transition-colors"
+                />
+              </div>
             </div>
 
             {/* Account & Privacy Section */}

@@ -267,17 +267,6 @@ button:focus-visible {
   pointer-events: none;
 }
 
-@media (min-width: 768px) {
-  .mv-floating-header {
-    background: linear-gradient(
-      to bottom,
-      var(--mv-bg) 0%,
-      var(--mv-bg) 60%,
-      transparent 100%
-    );
-  }
-}
-
 .mv-floating-header > *:not(.pointer-events-none) {
   pointer-events: auto;
 }

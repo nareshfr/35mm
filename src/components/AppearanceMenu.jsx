@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Sun, Moon, Type, SlidersHorizontal, Check, LogOut } from "lucide-react";
+import { Sun, Moon, Type, SlidersHorizontal, Check, LogOut, LayoutList, LayoutGrid } from "lucide-react";
 
 const FONT_OPTIONS = [
   { id: "helvetica", label: "Helvetica Neue" },
@@ -13,6 +13,32 @@ export default function AppearanceMenu({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef(null);
+
+  // Library layout state
+  const [libraryLayout, setLibraryLayout] = useState(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("35mm_library_layout") || "shelves";
+    }
+    return "shelves";
+  });
+
+  useEffect(() => {
+    const handleLayoutSync = () => {
+      setLibraryLayout(localStorage.getItem("35mm_library_layout") || "shelves");
+    };
+    window.addEventListener("35mm_layout_change", handleLayoutSync);
+    window.addEventListener("storage", handleLayoutSync);
+    return () => {
+      window.removeEventListener("35mm_layout_change", handleLayoutSync);
+      window.removeEventListener("storage", handleLayoutSync);
+    };
+  }, []);
+
+  const handleLayoutChange = (mode) => {
+    setLibraryLayout(mode);
+    localStorage.setItem("35mm_library_layout", mode);
+    window.dispatchEvent(new Event("35mm_layout_change"));
+  };
 
   // Theme state
   const [theme, setTheme] = useState(() => {
@@ -184,7 +210,40 @@ export default function AppearanceMenu({
             </div>
           </div>
 
-          {/* 3. Session */}
+          {/* 3. Library Layout Mode */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-bold text-[var(--mv-muted)]">
+              Library Layout
+            </label>
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-1">
+              <button
+                type="button"
+                onClick={() => handleLayoutChange("shelves")}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all ${
+                  libraryLayout === "shelves"
+                    ? "bg-[var(--mv-accent)] text-white shadow-xs"
+                    : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                }`}
+              >
+                <LayoutList className="h-3.5 w-3.5" />
+                <span>Shelves</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLayoutChange("classic")}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all ${
+                  libraryLayout === "classic"
+                    ? "bg-[var(--mv-accent)] text-white shadow-xs"
+                    : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Classic</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 4. Session */}
           <div className="space-y-1.5 border-t border-[var(--mv-border)] pt-2.5">
             <label className="text-[11px] font-bold text-[var(--mv-muted)]">
               Session

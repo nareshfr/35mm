@@ -50,7 +50,7 @@ function getRadialGlowTexture(colorHex) {
   return texture;
 }
 
-export default function Galaxy() {
+export default function Galaxy({ initialGenre = null }) {
   const fgRef = useRef();
   const containerRef = useRef();
 
@@ -84,7 +84,8 @@ export default function Galaxy() {
   const [libraryItems, setLibraryItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterMedium, setFilterMedium] = useState("all"); // 'all' | 'movies' | 'shows'
-  const [selectedGenre, setSelectedGenre] = useState(null);
+  const [selectedGenre, setSelectedGenre] = useState(initialGenre);
+  const [prevInitialGenre, setPrevInitialGenre] = useState(initialGenre);
   const [hoveredLegendGenre, setHoveredLegendGenre] = useState(null);
   const [hoveredNode, setHoveredNode] = useState(null);
   const [mobileLegendOpen, setMobileLegendOpen] = useState(false);
@@ -92,6 +93,11 @@ export default function Galaxy() {
     width: typeof window !== "undefined" ? window.innerWidth : 1200,
     height: typeof window !== "undefined" ? window.innerHeight : 800,
   });
+
+  if (initialGenre !== prevInitialGenre) {
+    setPrevInitialGenre(initialGenre);
+    setSelectedGenre(initialGenre);
+  }
 
   const activeGenre = selectedGenre || hoveredLegendGenre;
 

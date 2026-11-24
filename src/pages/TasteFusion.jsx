@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowLeft,
   ChevronDown,
@@ -15,7 +15,6 @@ import { getLibrary, addWatchlistItems, subscribeLibrary } from "../services/lib
 import { computeTasteFusion } from "../services/tasteFusionEngine";
 import { openMediaDetail } from "../services/mediaDetails";
 import { resolveMediaPoster, isInvalidPoster } from "../services/posterHydration";
-import SegmentedTabs from "../components/SegmentedTabs";
 
 /**
  * Poster Thumbnail with Lightweight Dynamic Hydration
@@ -53,10 +52,10 @@ function PosterThumbnail({ src, alt, title, item, className = "" }) {
   if (hasError || !displaySrc) {
     return (
       <div
-        className={`flex flex-col items-center justify-center p-3 text-center bg-[#181619] text-[var(--mv-text)] border border-black/10 dark:border-white/10 select-none shadow-xs shrink-0 ${className}`}
+        className={`flex flex-col items-center justify-center p-3 text-center bg-black/40 text-[var(--mv-text)] border border-black/10 dark:border-white/10 select-none shadow-xs shrink-0 ${className}`}
         title={title}
       >
-        <span className="text-xl font-bold text-[#E58498] mb-1">{initial}</span>
+        <span className="text-xl font-bold text-[var(--mv-accent-deep)] mb-1">{initial}</span>
         <span className="line-clamp-2 text-[10px] font-sans font-medium text-[var(--mv-muted)] leading-tight">
           {title}
         </span>
@@ -70,7 +69,7 @@ function PosterThumbnail({ src, alt, title, item, className = "" }) {
       alt={alt || title}
       loading="lazy"
       onError={handleError}
-      className={`object-cover bg-[#181619] select-none shadow-xs shrink-0 ${className}`}
+      className={`object-cover bg-black/40 select-none shadow-xs shrink-0 ${className}`}
     />
   );
 }
@@ -106,6 +105,9 @@ export default function TasteFusion({
   });
   const [tableSortKey, setTableSortKey] = useState("title");
   const [tableSortAsc, setTableSortAsc] = useState(true);
+  const [tabIndicatorStyle, setTabIndicatorStyle] = useState({ left: 0, width: 0 });
+  const tabRefs = useRef({});
+  const tabsContainerRef = useRef(null);
 
   // Load directory & initial library
   useEffect(() => {
@@ -398,8 +400,31 @@ export default function TasteFusion({
     }
   };
 
+  // Sliding underline tab indicator measurement
+  useEffect(() => {
+    const updateIndicator = () => {
+      const currentTab = tabRefs.current[viewMode];
+      const container = tabsContainerRef.current;
+      if (currentTab && container) {
+        const containerRect = container.getBoundingClientRect();
+        const tabRect = currentTab.getBoundingClientRect();
+        setTabIndicatorStyle({
+          left: tabRect.left - containerRect.left,
+          width: tabRect.width,
+        });
+      }
+    };
+    updateIndicator();
+    const timer = setTimeout(updateIndicator, 50);
+    window.addEventListener("resize", updateIndicator);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", updateIndicator);
+    };
+  }, [viewMode, allMixItems.length]);
+
   return (
-    <div className="space-y-6 sm:space-y-7 font-sans text-[var(--mv-text)] select-none px-4 pb-32 md:pb-12 w-full max-w-full overflow-hidden">
+    <div className="space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none px-4 pb-32 md:pb-12 w-full max-w-full overflow-hidden">
       {/* Top Micro-Row */}
       <div className="flex items-center justify-between gap-2">
         <button
@@ -407,13 +432,13 @@ export default function TasteFusion({
           onClick={onBack || (() => onNavigate?.("Friends"))}
           aria-label="Go back"
           title="Back"
-          className="h-[34px] w-[34px] rounded-full border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] hover:text-[var(--mv-text)] flex items-center justify-center transition-all active:scale-95 outline-none focus:outline-none cursor-pointer"
+          className="h-8 w-8 rounded-full border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center transition-colors duration-150 active:scale-95 outline-none focus:outline-none cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
 
         <span className="text-[11px] font-sans uppercase tracking-widest text-[var(--mv-muted)] opacity-75 truncate">
-          35MM · TASTE FUSION
+          35mm · Taste fusion
         </span>
       </div>
 
@@ -421,40 +446,40 @@ export default function TasteFusion({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-4">
         {/* Left Column (lg:col-span-7) */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Row 1: Overlapping Avatars (36px) + Nrs × Friend ▾ */}
+          {/* Row 1: Overlapping Avatars (36px) + User × Friend */}
           <div className="flex items-center gap-3">
             <div className="relative inline-flex items-center shrink-0">
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
-                className="h-9 w-9 rounded-full border-2 border-[#E58498] object-cover shadow-xs ring-2 ring-[var(--mv-bg)]"
+                className="h-9 w-9 rounded-full border-2 border-[var(--mv-accent-deep)] object-cover shadow-xs ring-2 ring-[var(--mv-bg)]"
               />
               <button
                 type="button"
                 onClick={() => onViewFriend?.(currentFriend.id)}
                 title={`View ${currentFriend.name}'s Profile`}
-                className="-ml-2.5 focus-visible:ring-2 focus-visible:ring-[var(--mv-accent)] rounded-full focus:outline-none"
+                className="-ml-2 focus-visible:ring-2 focus-visible:ring-cyan-500 rounded-full focus:outline-none"
               >
                 <img
                   src={currentFriend.avatar}
                   alt={currentFriend.name}
-                  className="h-9 w-9 rounded-full border-2 border-[#38BDF8] object-cover shadow-xs ring-2 ring-[var(--mv-bg)] hover:scale-105 transition-transform"
+                  className="h-9 w-9 rounded-full border-2 border-cyan-500 dark:border-cyan-400 object-cover shadow-xs ring-2 ring-[var(--mv-bg)] hover:opacity-90 transition-opacity duration-150"
                 />
               </button>
             </div>
 
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[var(--mv-text)] inline-flex flex-wrap items-center gap-1.5">
+            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[var(--mv-text)] inline-flex flex-wrap items-center gap-2">
               <span>{currentUser.name}</span>
-              <span className="text-[var(--mv-muted)] font-normal mx-0.5">×</span>
+              <span className="text-[var(--mv-muted)] font-normal">×</span>
               <div className="relative inline-flex items-center group cursor-pointer">
-                <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-[var(--mv-text)] group-hover:text-[#38BDF8]">
+                <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 text-[var(--mv-text)] group-hover:text-cyan-600 dark:group-hover:text-cyan-400">
                   {currentFriend.name}
-                  <ChevronDown className="h-4 w-4 text-[var(--mv-muted)] group-hover:text-[#38BDF8] transition-colors" />
+                  <ChevronDown className="h-4 w-4 text-[var(--mv-muted)] group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors duration-150" />
                 </span>
                 <select
                   value={selectedFriendId}
                   onChange={(e) => setSelectedFriendId(e.target.value)}
-                  aria-label="Switch Friend"
+                  aria-label="Switch friend"
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
                 >
                   {allFriends.map((f) => (
@@ -467,21 +492,21 @@ export default function TasteFusion({
             </h1>
           </div>
 
-          {/* Row 2: Large 74% MATCH */}
+          {/* Row 2: Large Match Percentage */}
           <div className="flex items-baseline gap-2 pt-1">
             <span className="text-5xl font-bold tracking-tighter tabular-nums leading-none text-[var(--mv-text)]">
               {overallMatchPct}%
             </span>
-            <span className="text-xs font-bold uppercase tracking-widest text-[var(--mv-muted)]">
-              MATCH
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--mv-muted)]">
+              Match
             </span>
           </div>
 
           {/* Row 3: Dynamic Verdict + 4-Format Strip */}
-          <div className="space-y-1.5 pt-0.5">
+          <div className="space-y-1.5 pt-1">
             <p className="text-xs sm:text-sm text-[var(--mv-muted)] leading-relaxed">
               <span className="font-semibold text-[var(--mv-text)]">{fusionArchetype}</span>
-              <span className="mx-1.5 opacity-40">—</span>
+              <span className="mx-2 opacity-40">—</span>
               <span>{plainLanguageSummary}</span>
             </p>
 
@@ -497,79 +522,91 @@ export default function TasteFusion({
           </div>
         </div>
 
-        {/* Right Column (lg:col-span-5) — Unboxed Tonight's Pick Editorial Feature */}
+        {/* Right Column (lg:col-span-5) — Cinematic Tonight's Pick Feature */}
         <div className="lg:col-span-5 flex justify-center lg:justify-end w-full">
           {tonightPick && (
-            <div className="w-full max-w-sm flex items-start gap-4 mx-auto lg:mx-0">
+            <div className="relative w-full max-w-md rounded-2xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] p-4 sm:p-5 mx-auto lg:mx-0 shadow-xs">
+              {/* Subtle blurred atmospheric tint pulled from active pick poster */}
               <div
-                onClick={() => openMediaDetail(tonightPick)}
-                className="w-24 shrink-0 aspect-[2/3] rounded-xl overflow-hidden cursor-pointer shadow-xs hover:opacity-90 transition-opacity bg-[#181619]"
-              >
-                <PosterThumbnail
-                  src={posterOverrides[tonightPickTitleKey] || tonightPick.poster}
-                  alt={tonightPick.title}
-                  title={tonightPick.title}
-                  item={tonightPick}
-                  className="h-full w-full"
-                />
-              </div>
+                className="absolute inset-0 bg-cover bg-center blur-2xl opacity-15 pointer-events-none transition-all duration-700 ease-out scale-110"
+                style={{
+                  backgroundImage: (posterOverrides[tonightPickTitleKey] || tonightPick.poster)
+                    ? `url(${posterOverrides[tonightPickTitleKey] || tonightPick.poster})`
+                    : undefined,
+                }}
+              />
 
-              <div className="min-w-0 flex-1 flex flex-col justify-between self-stretch py-0.5">
-                <div>
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
-                    <Film className="h-3 w-3" />
-                    <span>TONIGHT'S PICK · {((tonightPickIdx % tonightCandidates.length) + 1)}/{tonightCandidates.length}</span>
-                  </div>
-
-                  <h2
-                    onClick={() => openMediaDetail(tonightPick)}
-                    className="mt-1 text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)] line-clamp-1 hover:text-[var(--mv-accent)] cursor-pointer transition-colors"
-                  >
-                    {tonightPick.title}
-                  </h2>
-
-                  <p className="mt-0.5 text-xs text-[var(--mv-muted)] truncate tabular-nums">
-                    {tonightPick.year} · {tonightPick.category || "Cinema"} · {tonightPick.genres?.slice(0, 2).join(", ") || "Drama"}
-                  </p>
-
-                  <div className="mt-2">
-                    <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-[var(--mv-accent)]/15 text-[var(--mv-accent-deep)] tabular-nums">
-                      {tonightPick.fusionFitPct || 89}% Fit
-                    </span>
-                  </div>
+              <div className="relative z-10 flex items-start gap-4">
+                <div
+                  onClick={() => openMediaDetail(tonightPick)}
+                  className="w-24 shrink-0 aspect-[2/3] rounded-xl overflow-hidden cursor-pointer shadow-xs border border-black/10 dark:border-white/10 hover:opacity-90 transition-opacity duration-150 bg-black/40"
+                >
+                  <PosterThumbnail
+                    src={posterOverrides[tonightPickTitleKey] || tonightPick.poster}
+                    alt={tonightPick.title}
+                    title={tonightPick.title}
+                    item={tonightPick}
+                    className="h-full w-full"
+                  />
                 </div>
 
-                <div className="mt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => handleAddWatchlist(e, tonightPick)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all outline-none focus:outline-none focus:ring-0 focus-visible:outline-none cursor-pointer ${
-                      isTonightPickInWatchlist
-                        ? "border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] cursor-default"
-                        : "bg-[var(--mv-accent)] text-[var(--mv-active-text)] hover:opacity-90 active:scale-95 shadow-xs"
-                    }`}
-                  >
-                    {isTonightPickInWatchlist ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" />
-                        <span>In Watchlist</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Watchlist</span>
-                      </>
-                    )}
-                  </button>
+                <div className="min-w-0 flex-1 flex flex-col justify-between self-stretch py-0.5">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--mv-accent-deep)]">
+                      <Film className="h-3 w-3" />
+                      <span>Tonight's pick · <span className="tabular-nums">{((tonightPickIdx % tonightCandidates.length) + 1)}/{tonightCandidates.length}</span></span>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setTonightPickIdx((prev) => prev + 1)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 dark:border-white/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:bg-black/5 dark:hover:bg-white/5 transition-all outline-none focus:outline-none focus:ring-0 focus-visible:outline-none cursor-pointer"
-                  >
-                    <RotateCw className="h-3 w-3" />
-                    <span>Next</span>
-                  </button>
+                    <h2
+                      onClick={() => openMediaDetail(tonightPick)}
+                      className="mt-1 text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)] line-clamp-1 hover:text-[var(--mv-accent-deep)] cursor-pointer transition-colors duration-150"
+                    >
+                      {tonightPick.title}
+                    </h2>
+
+                    <p className="mt-1 text-xs text-[var(--mv-muted)] truncate tabular-nums">
+                      {tonightPick.year} · {tonightPick.category || "Cinema"} · {tonightPick.genres?.slice(0, 2).join(", ") || "Drama"}
+                    </p>
+
+                    <div className="mt-2">
+                      <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-[var(--mv-accent)]/15 text-[var(--mv-accent-deep)] tabular-nums">
+                        {tonightPick.fusionFitPct || 89}% fit
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => handleAddWatchlist(e, tonightPick)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors duration-150 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none cursor-pointer ${
+                        isTonightPickInWatchlist
+                          ? "border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] cursor-default"
+                          : "bg-[var(--mv-accent)] text-[var(--mv-active-text)] hover:opacity-90 active:scale-[0.98] shadow-xs"
+                      }`}
+                    >
+                      {isTonightPickInWatchlist ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>In watchlist</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Watchlist</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTonightPickIdx((prev) => prev + 1)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 dark:border-white/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 active:scale-[0.98] outline-none focus:outline-none focus:ring-0 focus-visible:outline-none cursor-pointer"
+                    >
+                      <RotateCw className="h-3 w-3" />
+                      <span>Next</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -577,45 +614,88 @@ export default function TasteFusion({
         </div>
       </section>
 
-      {/* 2. TAB BAR (Highlights | All Titles) */}
-      <div className="space-y-6 pt-1">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
-          {/* Segmented Switcher Tabs */}
-          <SegmentedTabs
-            options={[
-              { id: "shelves", label: "Highlights" },
-              { id: "ledger", label: `All Titles (${allMixItems.length})` },
-            ]}
-            value={viewMode}
-            onChange={setViewMode}
-            size="md"
-            ariaLabel="Taste Fusion view mode"
-          />
+      {/* 2. TAB BAR (Highlights | All Titles) with Sleek Flush Underline Tabs */}
+      <div className="space-y-6 pt-2">
+        <div>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
+            {/* Clean, flush editorial underline tabs */}
+            <div
+              ref={tabsContainerRef}
+              role="tablist"
+              aria-label="Taste Fusion view mode"
+              className="relative flex items-center gap-6 sm:gap-8 -mb-[1px]"
+            >
+              <button
+                ref={(el) => {
+                  if (el) tabRefs.current["shelves"] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "shelves"}
+                onClick={() => setViewMode("shelves")}
+                className={`relative pb-3 text-sm font-semibold transition-colors duration-150 cursor-pointer ${
+                  viewMode === "shelves"
+                    ? "text-[var(--mv-text)]"
+                    : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                }`}
+              >
+                Highlights
+              </button>
 
-          {/* Search Input: ONLY shown on All Titles */}
-          {viewMode === "ledger" && (
-            <div className="relative w-full sm:w-56">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--mv-muted)]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter titles..."
-                className="w-full rounded-full border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 py-1.5 pl-8 pr-3 text-xs text-[var(--mv-text)] placeholder-[var(--mv-muted)]/60 outline-none focus:border-[var(--mv-accent)] transition-colors"
+              <button
+                ref={(el) => {
+                  if (el) tabRefs.current["ledger"] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "ledger"}
+                onClick={() => setViewMode("ledger")}
+                className={`relative pb-3 text-sm font-semibold transition-colors duration-150 cursor-pointer ${
+                  viewMode === "ledger"
+                    ? "text-[var(--mv-text)]"
+                    : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                }`}
+              >
+                All Titles · <span className="tabular-nums font-normal">{allMixItems.length}</span>
+              </button>
+
+              {/* Smooth sliding 2px pink bottom indicator */}
+              <div
+                className="absolute bottom-0 left-0 h-[2px] bg-[var(--mv-accent)] pointer-events-none"
+                style={{
+                  transform: `translateX(${tabIndicatorStyle.left}px)`,
+                  width: `${tabIndicatorStyle.width}px`,
+                  transition:
+                    "transform 250ms cubic-bezier(0.34, 1.35, 0.64, 1), width 250ms cubic-bezier(0.34, 1.35, 0.64, 1)",
+                }}
               />
             </div>
-          )}
+
+            {/* Search Input: ONLY shown on All Titles */}
+            {viewMode === "ledger" && (
+              <div className="relative w-full sm:w-56 mb-2">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--mv-muted)]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter titles..."
+                  className="w-full rounded-lg border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 py-1.5 pl-8 pr-3 text-xs text-[var(--mv-text)] placeholder-[var(--mv-muted)]/60 outline-none focus:border-[var(--mv-accent)] transition-colors duration-150"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* TAB 1: HIGHLIGHTS (Frameless Posters Sleek Fixed-Width Grid) */}
         {viewMode === "shelves" && (
-          <div className="space-y-10">
-            {/* Shelf 1: Watch Together (On top in highlights) */}
+          <div className="space-y-8 sm:space-y-10">
+            {/* Shelf 1: Watch together */}
             {(otherWatchTogether.length > 0 ? otherWatchTogether : watchTogether).length > 0 && (
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between">
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--mv-text)]">
-                    Watch Together <span className="font-normal text-xs text-[var(--mv-muted)]">({(otherWatchTogether.length > 0 ? otherWatchTogether : watchTogether).length})</span>
+                  <h3 className="text-sm font-semibold tracking-tight text-[var(--mv-text)]">
+                    Watch together <span className="font-normal text-xs text-[var(--mv-muted)] tabular-nums">({(otherWatchTogether.length > 0 ? otherWatchTogether : watchTogether).length})</span>
                   </h3>
                 </div>
 
@@ -629,21 +709,21 @@ export default function TasteFusion({
                       <div
                         key={`watch-${item.id || item.title}`}
                         onClick={() => openMediaDetail(item)}
-                        className="group cursor-pointer flex flex-col"
+                        className="group cursor-pointer flex flex-col hover:-translate-y-0.5 transition-all duration-200"
                       >
-                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#181619] shadow-xs">
+                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-black/40 shadow-xs border border-black/10 dark:border-white/10 group-hover:border-black/25 dark:group-hover:border-white/25 transition-all duration-200">
                           <PosterThumbnail
                             src={posterSrc}
                             alt={item.title}
                             title={item.title}
                             item={item}
-                            className="h-full w-full group-hover:scale-[1.03] transition-transform duration-200"
+                            className="h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                           />
                           <button
                             type="button"
                             onClick={(e) => handleAddWatchlist(e, item)}
                             title={inWatchlist ? "In your watchlist" : "Add to watchlist"}
-                            className={`absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 rounded-full p-1 sm:p-1.5 backdrop-blur-md transition-all ${
+                            className={`absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 rounded-md p-1 sm:p-1.5 backdrop-blur-md transition-colors duration-150 ${
                               inWatchlist
                                 ? "bg-zinc-900/90 text-white dark:bg-white/90 dark:text-zinc-900"
                                 : "bg-black/60 text-white/80 hover:bg-[var(--mv-accent)] hover:text-white opacity-0 group-hover:opacity-100"
@@ -653,11 +733,11 @@ export default function TasteFusion({
                           </button>
                         </div>
                         <div className="mt-1.5 sm:mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150">
                             {item.title}
                           </h4>
-                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-accent-deep)] font-medium">
-                            {item.fusionFitPct || 89}% Fusion Fit
+                          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-accent-deep)] font-medium">
+                            {item.fusionFitPct || 89}% fit
                           </p>
                         </div>
                       </div>
@@ -667,12 +747,12 @@ export default function TasteFusion({
               </section>
             )}
 
-            {/* Shelf 2: Both Loved */}
+            {/* Shelf 2: Both loved */}
             {mutualFavorites.length > 0 && (
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between">
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--mv-text)]">
-                    Both Loved <span className="font-normal text-xs text-[var(--mv-muted)]">({mutualFavorites.length})</span>
+                  <h3 className="text-sm font-semibold tracking-tight text-[var(--mv-text)]">
+                    Both loved <span className="font-normal text-xs text-[var(--mv-muted)] tabular-nums">({mutualFavorites.length})</span>
                   </h3>
                 </div>
 
@@ -685,25 +765,25 @@ export default function TasteFusion({
                       <div
                         key={`both-${item.id || item.title}`}
                         onClick={() => openMediaDetail(item)}
-                        className="group cursor-pointer flex flex-col"
+                        className="group cursor-pointer flex flex-col hover:-translate-y-0.5 transition-all duration-200"
                       >
-                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#181619] shadow-xs">
+                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-black/40 shadow-xs border border-black/10 dark:border-white/10 group-hover:border-black/25 dark:group-hover:border-white/25 transition-all duration-200">
                           <PosterThumbnail
                             src={posterSrc}
                             alt={item.title}
                             title={item.title}
                             item={item}
-                            className="h-full w-full group-hover:scale-[1.03] transition-transform duration-200"
+                            className="h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                           />
                         </div>
                         <div className="mt-1.5 sm:mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150">
                             {item.title}
                           </h4>
-                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-muted)]">
-                            <span className="text-[#E58498]">You {Number(item.userRating).toFixed(1)}</span>
-                            <span className="mx-0.5 sm:mx-1 text-[var(--mv-muted)]/40">·</span>
-                            <span className="text-[#38BDF8]">{friendFirstName} {Number(item.friendRating).toFixed(1)}</span>
+                          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-muted)]">
+                            <span className="text-[var(--mv-accent-deep)] font-medium">You {Number(item.userRating).toFixed(1)}★</span>
+                            <span className="mx-1 text-[var(--mv-muted)]/40">·</span>
+                            <span className="text-cyan-600 dark:text-cyan-400 font-medium">{friendFirstName} {Number(item.friendRating).toFixed(1)}★</span>
                           </p>
                         </div>
                       </div>
@@ -713,12 +793,12 @@ export default function TasteFusion({
               </section>
             )}
 
-            {/* Shelf 3: Steal from Friend */}
+            {/* Shelf 3: Steal from {friendFirstName} */}
             {stealFromFriend.length > 0 && (
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between">
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--mv-text)]">
-                    Steal from {friendFirstName} <span className="font-normal text-xs text-[var(--mv-muted)]">({stealFromFriend.length})</span>
+                  <h3 className="text-sm font-semibold tracking-tight text-[var(--mv-text)]">
+                    Steal from {friendFirstName} <span className="font-normal text-xs text-[var(--mv-muted)] tabular-nums">({stealFromFriend.length})</span>
                   </h3>
                 </div>
 
@@ -732,21 +812,21 @@ export default function TasteFusion({
                       <div
                         key={`steal-${item.id || item.title}`}
                         onClick={() => openMediaDetail(item)}
-                        className="group cursor-pointer flex flex-col"
+                        className="group cursor-pointer flex flex-col hover:-translate-y-0.5 transition-all duration-200"
                       >
-                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#181619] shadow-xs">
+                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-black/40 shadow-xs border border-black/10 dark:border-white/10 group-hover:border-black/25 dark:group-hover:border-white/25 transition-all duration-200">
                           <PosterThumbnail
                             src={posterSrc}
                             alt={item.title}
                             title={item.title}
                             item={item}
-                            className="h-full w-full group-hover:scale-[1.03] transition-transform duration-200"
+                            className="h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                           />
                           <button
                             type="button"
                             onClick={(e) => handleAddWatchlist(e, item)}
                             title={inWatchlist ? "In your watchlist" : "Add to watchlist"}
-                            className={`absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 rounded-full p-1 sm:p-1.5 backdrop-blur-md transition-all ${
+                            className={`absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 rounded-md p-1 sm:p-1.5 backdrop-blur-md transition-colors duration-150 ${
                               inWatchlist
                                 ? "bg-zinc-900/90 text-white dark:bg-white/90 dark:text-zinc-900"
                                 : "bg-black/60 text-white/80 hover:bg-[var(--mv-accent)] hover:text-white opacity-0 group-hover:opacity-100"
@@ -756,10 +836,10 @@ export default function TasteFusion({
                           </button>
                         </div>
                         <div className="mt-1.5 sm:mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150">
                             {item.title}
                           </h4>
-                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[#38BDF8]">
+                          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] tabular-nums text-cyan-600 dark:text-cyan-400 font-medium">
                             {friendFirstName} ★ {Number(item.friendRating).toFixed(1)}
                           </p>
                         </div>
@@ -770,12 +850,12 @@ export default function TasteFusion({
               </section>
             )}
 
-            {/* Shelf 4: Biggest Debates (Strictly delta >= 0.5★) */}
+            {/* Shelf 4: Biggest debates */}
             {biggestDisagreements.length > 0 && (
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between">
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--mv-text)]">
-                    Biggest Debates <span className="font-normal text-xs text-[var(--mv-muted)]">({biggestDisagreements.length})</span>
+                  <h3 className="text-sm font-semibold tracking-tight text-[var(--mv-text)]">
+                    Biggest debates <span className="font-normal text-xs text-[var(--mv-muted)] tabular-nums">({biggestDisagreements.length})</span>
                   </h3>
                 </div>
 
@@ -783,30 +863,40 @@ export default function TasteFusion({
                   {biggestDisagreements.map((item) => {
                     const titleKey = (item.title || "").toLowerCase().trim();
                     const posterSrc = posterOverrides[titleKey] || item.poster;
+                    const gap = item.delta !== undefined
+                      ? item.delta
+                      : Math.abs(Number(item.userRating || 0) - Number(item.friendRating || 0));
 
                     return (
                       <div
                         key={`debates-${item.id || item.title}`}
                         onClick={() => openMediaDetail(item)}
-                        className="group cursor-pointer flex flex-col"
+                        className="group cursor-pointer flex flex-col hover:-translate-y-0.5 transition-all duration-200"
                       >
-                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#181619] shadow-xs">
+                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-black/40 shadow-xs border border-black/10 dark:border-white/10 group-hover:border-black/25 dark:group-hover:border-white/25 transition-all duration-200">
                           <PosterThumbnail
                             src={posterSrc}
                             alt={item.title}
                             title={item.title}
                             item={item}
-                            className="h-full w-full group-hover:scale-[1.03] transition-transform duration-200"
+                            className="h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                           />
                         </div>
                         <div className="mt-1.5 sm:mt-2 flex flex-col">
-                          <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
-                            {item.title}
-                          </h4>
-                          <p className="mt-0.5 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-muted)]">
-                            <span className="text-[#E58498] font-medium">{Number(item.userRating).toFixed(1)}★</span>
-                            <span className="mx-0.5 sm:mx-1 text-[var(--mv-muted)]/40">vs</span>
-                            <span className="text-[#38BDF8] font-medium">{Number(item.friendRating).toFixed(1)}★</span>
+                          <div className="flex items-center justify-between gap-1">
+                            <h4 className="line-clamp-1 text-[11px] sm:text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150">
+                              {item.title}
+                            </h4>
+                            {gap >= 0.5 && (
+                              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[#e11d48] bg-[#e11d48]/10 px-1.5 py-0.5 rounded">
+                                Hot Take
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-muted)]">
+                            <span className="text-[var(--mv-accent-deep)] font-medium">You {Number(item.userRating).toFixed(1)}★</span>
+                            <span className="mx-1 text-[var(--mv-muted)]/40">vs</span>
+                            <span className="text-cyan-600 dark:text-cyan-400 font-medium">{friendFirstName} {Number(item.friendRating).toFixed(1)}★</span>
                           </p>
                         </div>
                       </div>
@@ -828,18 +918,18 @@ export default function TasteFusion({
                     <tr className="border-b border-black/10 dark:border-white/10 text-[11px] font-semibold text-[var(--mv-muted)]">
                       <th className="py-2.5 px-1.5 sm:py-3 sm:px-3 w-8 sm:w-10 text-center">#</th>
                       <th
-                        className="py-2.5 px-1.5 sm:py-3 sm:px-3 cursor-pointer hover:text-[var(--mv-text)]"
+                        className="py-2.5 px-1.5 sm:py-3 sm:px-3 cursor-pointer hover:text-[var(--mv-text)] transition-colors duration-150"
                         onClick={() => toggleSort("title")}
                       >
-                        TITLE {tableSortKey === "title" ? (tableSortAsc ? "↑" : "↓") : ""}
+                        Title {tableSortKey === "title" ? (tableSortAsc ? "↑" : "↓") : ""}
                       </th>
                       <th
-                        className="py-2.5 px-1.5 sm:py-3 sm:px-3 hidden sm:table-cell cursor-pointer hover:text-[var(--mv-text)]"
+                        className="py-2.5 px-1.5 sm:py-3 sm:px-3 hidden sm:table-cell cursor-pointer hover:text-[var(--mv-text)] transition-colors duration-150"
                         onClick={() => toggleSort("category")}
                       >
-                        FORMAT {tableSortKey === "category" ? (tableSortAsc ? "↑" : "↓") : ""}
+                        Format {tableSortKey === "category" ? (tableSortAsc ? "↑" : "↓") : ""}
                       </th>
-                      <th className="py-2.5 px-1.5 sm:py-3 sm:px-3 hidden md:table-cell">MATCH</th>
+                      <th className="py-2.5 px-1.5 sm:py-3 sm:px-3 hidden md:table-cell">Match</th>
                       <th className="py-2.5 px-1.5 sm:py-3 sm:px-3 w-10 sm:w-12 text-center"></th>
                     </tr>
                   </thead>
@@ -853,7 +943,7 @@ export default function TasteFusion({
                         <tr
                           key={`ledger-${item.id || item.title}-${index}`}
                           onClick={() => openMediaDetail(item)}
-                          className="hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors group"
+                          className="hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors duration-150 group"
                         >
                           <td className="py-2 px-1.5 sm:py-3 sm:px-3 w-8 sm:w-10 text-center tabular-nums text-xs font-semibold text-[var(--mv-muted)] group-hover:text-[var(--mv-text)]">
                             {index + 1}
@@ -869,7 +959,7 @@ export default function TasteFusion({
                                 className="h-12 w-8 sm:h-14 sm:w-10 rounded-md"
                               />
                               <div className="min-w-0">
-                                <h4 className="line-clamp-1 text-sm font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent)] transition-colors">
+                                <h4 className="line-clamp-1 text-sm font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150">
                                   {item.title}
                                 </h4>
                                 <p className="mt-0.5 text-xs text-[var(--mv-muted)] truncate tabular-nums">
@@ -884,7 +974,7 @@ export default function TasteFusion({
                           </td>
 
                           <td className="py-3 px-3 hidden md:table-cell text-[var(--mv-muted)]">
-                            <span className="inline-block px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/5 text-[11px]">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/5 text-[11px] tabular-nums">
                               {item.vibe}
                             </span>
                           </td>
@@ -901,8 +991,8 @@ export default function TasteFusion({
                               <button
                                 type="button"
                                 onClick={(e) => handleAddWatchlist(e, item)}
-                                title="Add to Watchlist"
-                                className="h-7 w-7 rounded-full inline-flex items-center justify-center text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 transition-all"
+                                title="Add to watchlist"
+                                className="h-7 w-7 rounded-md inline-flex items-center justify-center text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 transition-colors duration-150"
                               >
                                 <Plus className="h-3.5 w-3.5" />
                               </button>
