@@ -5,9 +5,11 @@
  */
 
 import { getLibrary } from "./libraryStore";
-import { getSocialDirectory } from "./socialService";
+import { getProfile } from "./socialService";
+import { isRealSupabaseUser, getSession } from "./authService";
 import { currentUser, friendsList, allMedia } from "../data/mockData";
 import { resolveMediaPoster, isInvalidPoster } from "./posterHydration";
+import { parseDateParts } from "../utils/completionDate";
 
 /** @migration → `user_settings.wrap_public` column */
 const WRAP_PRIVACY_KEY = "35mm_wrap_privacy";
@@ -48,11 +50,32 @@ export function isFriendWrapPublic(friendId) {
  * Guarantees rich entries for November 2026 and throughout 2026.
  */
 function enrichWithDate(item, index) {
-  if (item.completedAt && !isNaN(new Date(item.completedAt).getTime())) {
-    return { ...item, completedAtDate: new Date(item.completedAt) };
+  // Respect explicit "No date" cleared state when signed in or explicitly null
+  if (item.completedAt === null && item.completedPrecision === null && item.status === "Completed") {
+    return {
+      ...item,
+      completedAtDate: null,
+      completedYear: null,
+      completedMonth: null,
+      effectivePrecision: null,
+    };
   }
 
-  // Deterministic hash based on title + index
+  if (item.completedAt) {
+    const parts = parseDateParts(item.completedAt);
+    if (parts) {
+      return {
+        ...item,
+        completedAtDate: new Date(parts.year, parts.month - 1, parts.day, 12, 0, 0),
+        completedYear: parts.year,
+        completedMonth: parts.month, // 1-12
+        effectivePrecision: item.completedPrecision || "day",
+        hasExplicitDate: true,
+      };
+    }
+  }
+
+  // Deterministic hash based on title + index (for legacy mock/un-dated items)
   let hash = 0;
   const str = (item.title || "") + String(index);
   for (let i = 0; i < str.length; i++) {
@@ -70,6 +93,10 @@ function enrichWithDate(item, index) {
   return {
     ...item,
     completedAtDate: date,
+    completedYear: 2026,
+    completedMonth: month + 1,
+    effectivePrecision: "day",
+    hasExplicitDate: false,
   };
 }
 
@@ -104,31 +131,48 @@ export async function getWrapData({
   year = 2026,
   month = 11,
 } = {}) {
-  const isOwn = !userId || userId === currentUser.id;
+  const sessionUser = getSession()?.user;
+  const isOwn =
+    !userId ||
+    userId === currentUser.id ||
+    Boolean(sessionUser && !sessionUser.isGuest && userId === sessionUser.id);
 
   // Resolve target user profile
   let targetUser = currentUser;
   let rawItems = [];
 
+  const realSupabase = isRealSupabaseUser();
   if (isOwn) {
     try {
       const lib = await getLibrary();
-      rawItems = Array.isArray(lib) && lib.length > 0 ? lib : allMedia;
+      rawItems = realSupabase
+        ? Array.isArray(lib)
+          ? lib
+          : []
+        : Array.isArray(lib) && lib.length > 0
+        ? lib
+        : allMedia;
     } catch {
-      rawItems = allMedia;
+      rawItems = realSupabase ? [] : allMedia;
     }
   } else {
     try {
-      const dir = await getSocialDirectory();
-      const allMembers = dir?.all || friendsList;
-      const found = allMembers.find((u) => u.id === userId) || friendsList.find((f) => f.id === userId);
+      const found = await getProfile(userId);
       if (found) {
         targetUser = found;
-        rawItems = [
-          ...(Array.isArray(found.library) ? found.library : []),
-          ...(Array.isArray(found.favorites) ? found.favorites : []),
-          ...(Array.isArray(found.sharedFavorites) ? found.sharedFavorites : []),
-        ];
+        const isLockedPrivate = Boolean(found.isPrivate && !found.isFollowing);
+        const isHiddenWrap = found.wrapPublic === false;
+        if (isLockedPrivate || isHiddenWrap) {
+          rawItems = [];
+        } else if (found.isRealUser) {
+          rawItems = Array.isArray(found.library) ? found.library : [];
+        } else {
+          rawItems = [
+            ...(Array.isArray(found.library) ? found.library : []),
+            ...(Array.isArray(found.favorites) ? found.favorites : []),
+            ...(Array.isArray(found.sharedFavorites) ? found.sharedFavorites : []),
+          ];
+        }
       }
     } catch {
       const found = friendsList.find((f) => f.id === userId);
@@ -138,7 +182,7 @@ export async function getWrapData({
       }
     }
 
-    if (rawItems.length === 0) {
+    if (rawItems.length === 0 && !realSupabase && !targetUser?.isRealUser) {
       rawItems = allMedia.slice(0, 8);
     }
   }
@@ -146,35 +190,53 @@ export async function getWrapData({
   // Enrich items with deterministic completed dates
   const enriched = rawItems.map((item, idx) => enrichWithDate(item, idx));
 
-  // Filter by period
+  // Filter by period respecting completion precision ('day' | 'month' | 'year')
   const targetYear = Number(year) || 2026;
   const targetMonthIndex = (Number(month) || 11) - 1; // 0-indexed
+  const targetMonth = targetMonthIndex + 1; // 1-indexed
 
   let periodItems = [];
   if (periodType === "monthly") {
+    // Monthly Wrap includes 'day' and 'month' items matching that month/year (excludes 'year'-only items)
     periodItems = enriched.filter((item) => {
-      const d = item.completedAtDate;
-      return d.getFullYear() === targetYear && d.getMonth() === targetMonthIndex;
+      if (!item.completedAtDate || !item.effectivePrecision) return false;
+      if (item.effectivePrecision === "year") return false;
+      return item.completedYear === targetYear && item.completedMonth === targetMonth;
     });
 
-    // Safeguard: ensure at least 9-12 items for 2x2, 3x2, and 3x3 grids
-    if (periodItems.length < 9) {
+    // Demo-only safeguard for mock guest mode (never inject 'year'-only items or out-of-period explicit dates)
+    if (!realSupabase && !targetUser?.isRealUser && periodItems.length < 9) {
       const existingIds = new Set(periodItems.map((i) => i.id || i.title));
       const needed = 12 - periodItems.length;
-      const additional = enriched.filter((i) => !existingIds.has(i.id || i.title)).slice(0, needed);
+      const additional = enriched
+        .filter(
+          (i) =>
+            !existingIds.has(i.id || i.title) &&
+            !i.hasExplicitDate &&
+            i.effectivePrecision !== "year" &&
+            i.completedAtDate !== null
+        )
+        .slice(0, needed);
       periodItems = [...periodItems, ...additional];
     }
   } else {
-    // Yearly: all 2026 items
+    // Yearly Wrap includes 'day', 'month', and 'year' items matching that year
     periodItems = enriched.filter((item) => {
-      const d = item.completedAtDate;
-      return d.getFullYear() === targetYear;
+      if (!item.completedAtDate || !item.effectivePrecision) return false;
+      return item.completedYear === targetYear;
     });
 
-    if (periodItems.length < 9) {
+    if (!realSupabase && !targetUser?.isRealUser && periodItems.length < 9) {
       const existingIds = new Set(periodItems.map((i) => i.id || i.title));
       const needed = 12 - periodItems.length;
-      const additional = enriched.filter((i) => !existingIds.has(i.id || i.title)).slice(0, needed);
+      const additional = enriched
+        .filter(
+          (i) =>
+            !existingIds.has(i.id || i.title) &&
+            !i.hasExplicitDate &&
+            i.completedAtDate !== null
+        )
+        .slice(0, needed);
       periodItems = [...periodItems, ...additional];
     }
   }
@@ -190,7 +252,9 @@ export async function getWrapData({
   const avgRatingNum =
     ratedItems.length > 0
       ? ratedItems.reduce((acc, i) => acc + Number(i.rating), 0) / ratedItems.length
-      : 4.7;
+      : totalLogged > 0
+      ? 4.7
+      : 0;
   const avgRating = avgRatingNum.toFixed(1);
 
   // 3. Genre frequency & Top Genre
@@ -212,9 +276,9 @@ export async function getWrapData({
   });
 
   const sortedGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]);
-  const topGenre = sortedGenres[0]?.[0] || "Sci-Fi";
-  const topGenreCount = sortedGenres[0]?.[1] || Math.max(1, Math.round(totalLogged * 0.4));
-  const topGenrePct = totalLogged > 0 ? Math.round((topGenreCount / totalLogged) * 100) : 40;
+  const topGenre = sortedGenres[0]?.[0] || (totalLogged > 0 ? "Sci-Fi" : "Cinema");
+  const topGenreCount = sortedGenres[0]?.[1] || (totalLogged > 0 ? Math.max(1, Math.round(totalLogged * 0.4)) : 0);
+  const topGenrePct = totalLogged > 0 ? Math.round((topGenreCount / totalLogged) * 100) : 0;
 
   // 4. Format breakdown
   const formatCounts = { Movies: 0, Shows: 0, Books: 0, Manga: 0 };

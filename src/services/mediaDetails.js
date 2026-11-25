@@ -561,6 +561,8 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
     userProgressPct,
     userNote,
     isFavorite,
+    completedAt: userItem?.completedAt !== undefined ? userItem.completedAt : null,
+    completedPrecision: userItem?.completedPrecision !== undefined ? userItem.completedPrecision : null,
     libraryItem: userItem,
   };
 }

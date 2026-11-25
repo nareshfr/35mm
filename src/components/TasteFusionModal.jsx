@@ -1,9 +1,38 @@
+import { useState, useEffect } from "react";
 import { Flame, X } from "lucide-react";
 import { currentUser } from "../data/mockData";
+import { getProfile } from "../services/socialService";
+import { computeTasteFusion } from "../services/tasteFusionEngine";
 import TasteMatchBar from "./TasteMatchBar";
 
 export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
+  const [viewerName, setViewerName] = useState(currentUser.name);
+  const [fusion, setFusion] = useState(null);
+
+  useEffect(() => {
+    if (!friend) return undefined;
+    let active = true;
+    Promise.all([getProfile().catch(() => null), computeTasteFusion(null, friend).catch(() => null)]).then(
+      ([prof, res]) => {
+        if (!active) return;
+        if (prof?.name) setViewerName(prof.name);
+        if (res) setFusion(res);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [friend]);
+
   if (!friend) return null;
+
+  const matchScore = fusion?.overallMatchPct ?? friend.tasteMatch ?? 78;
+  const sharedGenres = fusion?.alignmentBreakdown?.topSharedGenres || [];
+  const divergent = fusion?.alignmentBreakdown?.topDivergentGenre;
+  const mutualList =
+    fusion?.shelves?.mutualFavorites?.length > 0
+      ? fusion.shelves.mutualFavorites
+      : friend.sharedFavorites || [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
@@ -25,22 +54,25 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
 
         <div className="mt-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="text-xl font-bold text-[var(--mv-text)] sm:text-2xl">
-            {currentUser.name} & {friend.name}
+            {viewerName} & {friend.name}
           </h2>
-          <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--mv-accent-deep)]">
-            {friend.archetype}
-          </span>
+          {friend.archetype && (
+            <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--mv-accent-deep)]">
+              {friend.archetype}
+            </span>
+          )}
         </div>
 
         {/* Dedicated Taste Match Bar Banner */}
         <div className="mt-5 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-4 shadow-sm">
           <TasteMatchBar
-            score={friend.tasteMatch}
+            score={matchScore}
             size="lg"
             affinity="Normalized Cosine Similarity Vector"
           />
           <p className="mt-2 text-xs text-[var(--mv-muted)]">
-            Calculated across 4 media categories using rating frequency and genre enjoyment scores.
+            {fusion?.plainLanguageSummary ||
+              "Calculated across 4 media categories using rating frequency and genre enjoyment scores."}
           </p>
         </div>
 
@@ -51,64 +83,63 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
           </h3>
 
           <div className="space-y-2.5">
-            <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3">
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-[var(--mv-text)]">Science Fiction</span>
-                <span className="font-bold text-[var(--mv-accent-deep)]">
-                  96% Mutual Love (High Alignment)
-                </span>
+            {(sharedGenres.length > 0
+              ? sharedGenres.slice(0, 2)
+              : [
+                  { genre: "Science Fiction", matchPct: 96 },
+                  { genre: "Psychological Thriller", matchPct: 89 },
+                ]
+            ).map((g) => (
+              <div
+                key={g.genre}
+                className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3"
+              >
+                <div className="flex justify-between text-xs font-semibold">
+                  <span className="text-[var(--mv-text)]">{g.genre}</span>
+                  <span className="font-bold text-[var(--mv-accent-deep)]">
+                    {g.matchPct}% Mutual Love (High Alignment)
+                  </span>
+                </div>
+                <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)]"
+                    style={{ width: `${g.matchPct}%` }}
+                  />
+                </div>
               </div>
-              <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)]"
-                  style={{ width: "96%" }}
-                />
-              </div>
-            </div>
+            ))}
 
             <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3">
               <div className="flex justify-between text-xs font-semibold">
-                <span className="text-[var(--mv-text)]">Psychological Thriller</span>
-                <span className="font-bold text-[var(--mv-accent-deep)]">
-                  89% Mutual Love (High Alignment)
+                <span className="text-[var(--mv-text)]">
+                  {divergent?.genre || "Historical Drama"}
                 </span>
-              </div>
-              <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)]"
-                  style={{ width: "89%" }}
-                />
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3">
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-[var(--mv-text)]">Historical Drama</span>
                 <span className="font-bold text-[var(--mv-muted)]">
-                  54% Divergent (Contrasting Taste)
+                  {divergent?.divergencePct ?? 54}% Divergent (Contrasting Taste)
                 </span>
               </div>
               <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
                 <div
                   className="h-full rounded-full bg-[var(--mv-muted)] opacity-60"
-                  style={{ width: "54%" }}
+                  style={{ width: `${divergent?.divergencePct ?? 54}%` }}
                 />
               </div>
               <p className="mt-1 text-[11px] text-[var(--mv-muted)]">
-                {friend.name} rates historical dramas much higher than you do.
+                {divergent?.insight ||
+                  `${friend.name} rates historical dramas much higher than you do.`}
               </p>
             </div>
           </div>
         </div>
 
         {/* Shared Favourites */}
-        {Array.isArray(friend.sharedFavorites) && friend.sharedFavorites.length > 0 && (
+        {Array.isArray(mutualList) && mutualList.length > 0 && (
           <div className="mt-6">
             <h3 className="text-sm font-bold text-[var(--mv-text)]">
               Mutual Top Titles
             </h3>
             <div className="mt-3 flex gap-3 overflow-x-auto pb-2">
-              {friend.sharedFavorites.map((fav) => (
+              {mutualList.map((fav) => (
                 <div key={fav.title} className="flex flex-col items-center text-center">
                   <img
                     src={fav.poster}

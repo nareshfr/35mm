@@ -18,10 +18,12 @@ import {
   addWatchlistItems,
   hydrateLibraryPosters,
   markItemComplete,
+  toggleFavoriteItem,
 } from "../services/libraryStore";
 import { searchMedia } from "../services/mediaSearch";
 import { openMediaDetail } from "../services/mediaDetails";
 import { isInvalidPoster } from "../services/posterHydration";
+import { formatCompletedDate } from "../utils/completionDate";
 import FlexCarousel from "../components/FlexCarousel";
 
 const FORMATS = ["All", "Movies", "Shows", "Books", "Manga"];
@@ -295,12 +297,16 @@ function FramelessPosterCard({
             </>
           ) : (
             <>
-              <span className="tabular-nums">
-                {media.year ? `${media.year} · ` : ""}
+              <span className="tabular-nums truncate">
+                {media.status === "Completed" && media.completedAt
+                  ? `${formatCompletedDate(media.completedAt, media.completedPrecision || "day")} · `
+                  : media.year
+                  ? `${media.year} · `
+                  : ""}
                 {media.category}
               </span>
               {media.rating && (
-                <span className="tabular-nums text-amber-400 font-medium">★ {media.rating}</span>
+                <span className="tabular-nums text-amber-400 font-medium shrink-0">★ {media.rating}</span>
               )}
             </>
           )}
@@ -317,7 +323,6 @@ export default function Library({ searchQuery = "" }) {
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [completedViewMode, setCompletedViewMode] = useState("reel");
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [favorites, setFavorites] = useState(() => new Set(["m1", "m4", "s1", "mg1"]));
   const [traktResults, setTraktResults] = useState([]);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 768 : false
@@ -432,13 +437,8 @@ export default function Library({ searchQuery = "" }) {
     return keys;
   }, [libraryItems]);
 
-  const toggleFavorite = (id) => {
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggleFavorite = async (id) => {
+    await toggleFavoriteItem(id);
   };
 
   // Filtered by Category + Search (used for Grouped Shelves)
@@ -507,15 +507,21 @@ export default function Library({ searchQuery = "" }) {
   // Carousel items for Completed reel
   const completedCarouselItems = useMemo(() => {
     const sourceList = layoutMode === "shelves" ? completedItems : classicFilteredMedia;
-    return sourceList.map((item) => ({
-      src: isInvalidPoster(item.poster) ? "" : item.poster,
-      alt: item.title,
-      title: item.title,
-      subtitle: `${item.year || ""} · ${item.category || item.type || ""}${
-        item.rating ? ` · ★ ${item.rating}` : ""
-      }`,
-      media: item,
-    }));
+    return sourceList.map((item) => {
+      const dateStr =
+        item.status === "Completed" && item.completedAt
+          ? formatCompletedDate(item.completedAt, item.completedPrecision || "day")
+          : item.year || "";
+      return {
+        src: isInvalidPoster(item.poster) ? "" : item.poster,
+        alt: item.title,
+        title: item.title,
+        subtitle: `${dateStr} · ${item.category || item.type || ""}${
+          item.rating ? ` · ★ ${item.rating}` : ""
+        }`,
+        media: item,
+      };
+    });
   }, [layoutMode, completedItems, classicFilteredMedia]);
 
   return (
@@ -594,7 +600,7 @@ export default function Library({ searchQuery = "" }) {
                     <FramelessPosterCard
                       media={media}
                       type="inProgress"
-                      isFavorite={favorites.has(media.id) || media.favorite}
+                      isFavorite={Boolean(media.favorite)}
                       onToggleFavorite={() => toggleFavorite(media.id)}
                       onOpenDetail={() => openMediaDetail(media)}
                     />
@@ -625,7 +631,7 @@ export default function Library({ searchQuery = "" }) {
                     <FramelessPosterCard
                       media={media}
                       type="planned"
-                      isFavorite={favorites.has(media.id) || media.favorite}
+                      isFavorite={Boolean(media.favorite)}
                       onToggleFavorite={() => toggleFavorite(media.id)}
                       onOpenDetail={() => openMediaDetail(media)}
                       onMarkComplete={async () => {
@@ -711,7 +717,7 @@ export default function Library({ searchQuery = "" }) {
                       key={media.id}
                       media={media}
                       type="completed"
-                      isFavorite={favorites.has(media.id) || media.favorite}
+                      isFavorite={Boolean(media.favorite)}
                       onToggleFavorite={() => toggleFavorite(media.id)}
                       onOpenDetail={() => openMediaDetail(media)}
                     />
@@ -883,12 +889,12 @@ export default function Library({ searchQuery = "" }) {
                           toggleFavorite(media.id);
                         }}
                         aria-label={
-                          favorites.has(media.id) || media.favorite
+                          media.favorite
                             ? "Remove favorite"
                             : "Mark as favorite"
                         }
                         title={
-                          favorites.has(media.id) || media.favorite
+                          media.favorite
                             ? "Favorite"
                             : "Mark as favorite"
                         }
@@ -896,7 +902,7 @@ export default function Library({ searchQuery = "" }) {
                       >
                         <Heart
                           className={`h-3 w-3 transition-colors duration-150 ${
-                            favorites.has(media.id) || media.favorite
+                            media.favorite
                               ? "fill-[var(--accent-crimson,#f43f5e)] text-[var(--accent-crimson,#f43f5e)]"
                               : "text-white"
                           }`}
@@ -918,7 +924,9 @@ export default function Library({ searchQuery = "" }) {
                             )}
                           </div>
                           <span className="text-[var(--mv-muted)] tabular-nums">
-                            {media.year}
+                            {media.status === "Completed" && media.completedAt
+                              ? formatCompletedDate(media.completedAt, media.completedPrecision || "day")
+                              : media.year}
                           </span>
                         </div>
 

@@ -17,6 +17,7 @@ import {
   getWrapPrivacy,
   setWrapPrivacy,
 } from "../services/wrapService";
+import { updateProfile } from "../services/socialService";
 import { exportWrapStory } from "../utils/exportWrapStory";
 import { openMediaDetail } from "../services/mediaDetails";
 import SegmentedTabs from "../components/SegmentedTabs";
@@ -363,6 +364,7 @@ export default function WrapStudio({
     const nextVal = e.target.checked;
     setIsPublic(nextVal);
     setWrapPrivacy(nextVal);
+    updateProfile({ wrapPublic: nextVal }).catch(() => {});
   };
 
   // Curated titles active in Story

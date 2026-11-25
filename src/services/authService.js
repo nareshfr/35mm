@@ -1,15 +1,17 @@
 /**
- * Auth Service Stub for 35mm
- * Manages user authentication, sessions, and guest mode.
- * Persists session state to localStorage.
- * Ready for REST API / Supabase / Firebase drop-in replacement.
+ * Auth Service for 35mm
+ * Manages real Supabase Email/Password & Google OAuth authentication,
+ * session persistence via onAuthStateChange, and local Guest demo mode.
  */
 
+import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { apiFetch, isBackendConfigured } from "./apiConfig";
 
 /** @migration → httpOnly JWT cookie (server-issued, never client-readable) */
 const AUTH_STORAGE_KEY = "35mm_auth_session";
 const AUTH_EVENT = "35mm:auth-changed";
+const PENDING_GOOGLE_HANDLE_KEY = "35mm_pending_google_handle";
+const PENDING_HANDLE_KEY = "35mm_pending_handle";
 
 const EXISTING_HANDLES = new Set([
   "nrs",
@@ -29,6 +31,32 @@ const EXISTING_EMAILS = new Set([
   "admin@35mm.app",
 ]);
 
+function normalizeHandle(raw) {
+  return (raw || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "");
+}
+
+function mapSupabaseSession(sbSession) {
+  if (!sbSession?.user) return null;
+  const u = sbSession.user;
+  const meta = u.user_metadata || {};
+  const emailName = u.email ? u.email.split("@")[0] : "explorer";
+  const handle = normalizeHandle(meta.handle || meta.preferred_username || emailName) || "explorer";
+
+  return {
+    user: {
+      id: u.id,
+      username: handle,
+      name: meta.full_name || meta.name || handle,
+      email: u.email || "",
+      avatar: meta.avatar_url || meta.picture || "",
+      isGuest: false,
+      provider: u.app_metadata?.provider || "email",
+    },
+    token: sbSession.access_token || "",
+    loggedInAt: new Date().toISOString(),
+  };
+}
+
 export function getSession() {
   if (typeof window === "undefined") return null;
   try {
@@ -37,6 +65,11 @@ export function getSession() {
   } catch {
     return null;
   }
+}
+
+export function isRealSupabaseUser() {
+  const session = getSession();
+  return Boolean(isSupabaseConfigured && session?.user?.id && !session.user.isGuest);
 }
 
 export function subscribeAuth(listener) {
@@ -50,13 +83,219 @@ function setSession(session) {
   if (typeof window === "undefined") return;
   if (session) {
     localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+    sessionStorage.setItem("35mm-auth", "true");
   } else {
     localStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem("35mm-auth");
   }
   window.dispatchEvent(new CustomEvent(AUTH_EVENT));
 }
 
+/**
+ * Ensures a row in public.profiles exists for a signed-in Supabase user
+ * and applies any chosen handle from signup/Google OAuth flow.
+ */
+async function syncSupabaseProfileRow(sbUser, explicitHandle = null) {
+  if (!isSupabaseConfigured || !sbUser?.id) return;
+
+  const meta = sbUser.user_metadata || {};
+  let pendingHandle = explicitHandle || null;
+
+  if (!pendingHandle && typeof window !== "undefined") {
+    try {
+      pendingHandle =
+        localStorage.getItem(PENDING_GOOGLE_HANDLE_KEY) ||
+        localStorage.getItem(PENDING_HANDLE_KEY) ||
+        null;
+    } catch {
+      pendingHandle = null;
+    }
+  }
+
+  const fallbackHandle = normalizeHandle(
+    pendingHandle || meta.handle || meta.preferred_username || (sbUser.email ? sbUser.email.split("@")[0] : "")
+  );
+  const safeHandle =
+    fallbackHandle.length >= 3
+      ? fallbackHandle
+      : `user_${sbUser.id.replace(/-/g, "").slice(0, 8)}`;
+
+  try {
+    const { data: existing } = await supabase
+      .from("profiles")
+      .select("id, handle")
+      .eq("id", sbUser.id)
+      .maybeSingle();
+
+    if (!existing) {
+      const payload = {
+        id: sbUser.id,
+        handle: safeHandle,
+        display_name: meta.full_name || meta.name || safeHandle,
+        avatar_url: meta.avatar_url || meta.picture || null,
+        email: sbUser.email || null,
+      };
+      let { error } = await supabase.from("profiles").insert(payload);
+      // Fallback if DB profiles table doesn't have an email column
+      if (error && (error.code === "42703" || String(error.message || "").includes("email"))) {
+        const { email: _ignored, ...withoutEmail } = payload;
+        ({ error } = await supabase.from("profiles").insert(withoutEmail));
+      }
+      // If handle collided on new OAuth/signup, retry with unique suffix
+      if (error?.code === "23505") {
+        const suffixHandle = `${safeHandle.slice(0, 18)}_${sbUser.id.slice(0, 4)}`;
+        const { email: _ignored, ...withoutEmail } = payload;
+        await supabase.from("profiles").insert({ ...withoutEmail, handle: suffixHandle });
+      }
+    } else if (pendingHandle && existing.handle !== safeHandle) {
+      await supabase
+        .from("profiles")
+        .update({ handle: safeHandle })
+        .eq("id", sbUser.id);
+    }
+
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(PENDING_GOOGLE_HANDLE_KEY);
+      localStorage.removeItem(PENDING_HANDLE_KEY);
+      window.dispatchEvent(new CustomEvent("35mm:social-updated"));
+    }
+  } catch (err) {
+    console.warn("[authService] syncSupabaseProfileRow skipped:", err?.message || err);
+  }
+}
+
+let authListenerInitialized = false;
+
+/**
+ * Initializes Supabase auth state listener on app boot so signed-in users stay logged in
+ * across refreshes while preserving Guest demo sessions in sessionStorage.
+ */
+export function initAuthListener() {
+  if (!isSupabaseConfigured || typeof window === "undefined") {
+    return () => {};
+  }
+
+  let active = true;
+
+  // Hydrate initial Supabase session on mount
+  supabase.auth
+    .getSession()
+    .then(async ({ data }) => {
+      if (!active) return;
+      if (data?.session?.user) {
+        const mapped = mapSupabaseSession(data.session);
+        setSession(mapped);
+        await syncSupabaseProfileRow(data.session.user);
+      } else {
+        const current = getSession();
+        if (current && !current.user?.isGuest) {
+          setSession(null);
+        }
+      }
+    })
+    .catch(() => {});
+
+  if (authListenerInitialized) {
+    return () => {
+      active = false;
+    };
+  }
+  authListenerInitialized = true;
+
+  const { data: subscription } = supabase.auth.onAuthStateChange(async (event, sbSession) => {
+    if (!active) return;
+
+    if (sbSession?.user) {
+      const mapped = mapSupabaseSession(sbSession);
+      setSession(mapped);
+      if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
+        await syncSupabaseProfileRow(sbSession.user);
+      }
+    } else if (event === "SIGNED_OUT") {
+      setSession(null);
+      window.dispatchEvent(new CustomEvent("35mm:logout"));
+    } else if (event === "INITIAL_SESSION") {
+      const current = getSession();
+      if (current && !current.user?.isGuest) {
+        setSession(null);
+      }
+    }
+  });
+
+  return () => {
+    active = false;
+    subscription?.subscription?.unsubscribe();
+    authListenerInitialized = false;
+  };
+}
+
+/**
+ * Look up email from handle on Supabase, then sign in with password.
+ */
 export async function login({ identifier, password }) {
+  if (isSupabaseConfigured) {
+    const raw = (identifier || "").trim();
+    if (!raw || !password) {
+      throw new Error("Incorrect email/username or password.");
+    }
+
+    let emailToUse = raw.toLowerCase();
+    const isHandle = raw.startsWith("@") || !raw.includes("@");
+
+    if (isHandle) {
+      const cleanHandle = normalizeHandle(raw);
+      if (!cleanHandle) {
+        throw new Error("Incorrect email/username or password.");
+      }
+
+      let resolvedEmail = null;
+      try {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("email")
+          .eq("handle", cleanHandle)
+          .maybeSingle();
+        if (prof?.email) {
+          resolvedEmail = prof.email;
+        }
+      } catch {
+        // Fallback to RPC
+      }
+
+      if (!resolvedEmail) {
+        try {
+          const { data: rpcEmail } = await supabase.rpc("get_email_by_handle", {
+            lookup_handle: cleanHandle,
+          });
+          if (typeof rpcEmail === "string" && rpcEmail.includes("@")) {
+            resolvedEmail = rpcEmail;
+          }
+        } catch {
+          // Ignore RPC absence
+        }
+      }
+
+      if (!resolvedEmail) {
+        throw new Error("Incorrect email/username or password.");
+      }
+      emailToUse = resolvedEmail;
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: emailToUse,
+      password,
+    });
+
+    if (error || !data?.session) {
+      throw new Error("Incorrect email/username or password.");
+    }
+
+    const mapped = mapSupabaseSession(data.session);
+    setSession(mapped);
+    await syncSupabaseProfileRow(data.session.user);
+    return mapped;
+  }
+
   if (isBackendConfigured) {
     const res = await apiFetch("/api/auth/login", {
       method: "POST",
@@ -91,7 +330,115 @@ export async function login({ identifier, password }) {
   return session;
 }
 
+/**
+ * Sign up with Email/Password + validated @handle, updating public.profiles.handle cleanly.
+ */
 export async function signup({ username, email, password }) {
+  const cleanHandle = normalizeHandle(username);
+  if (cleanHandle.length < 3) {
+    throw new Error("Handle must be at least 3 characters.");
+  }
+  if (!password || password.length < 8) {
+    throw new Error("Password must be at least 8 characters.");
+  }
+
+  if (isSupabaseConfigured) {
+    const cleanEmail = (email || "").trim().toLowerCase();
+
+    // Check if handle is already taken in public.profiles
+    try {
+      const { data: existingHandle } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("handle", cleanHandle)
+        .maybeSingle();
+
+      if (existingHandle?.id) {
+        throw new Error(`@${cleanHandle} is already taken.`);
+      }
+    } catch (checkErr) {
+      if (checkErr?.message?.includes("already taken")) throw checkErr;
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        data: {
+          handle: cleanHandle,
+          full_name: cleanHandle,
+        },
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message || "Unable to create account.");
+    }
+
+    if (data?.user?.id) {
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(PENDING_HANDLE_KEY, cleanHandle);
+        } catch {
+          // ignore
+        }
+      }
+
+      if (data.session) {
+        // Update/insert public.profiles.handle cleanly
+        const { error: upsertErr } = await supabase
+          .from("profiles")
+          .upsert(
+            {
+              id: data.user.id,
+              handle: cleanHandle,
+              display_name: cleanHandle,
+              email: cleanEmail,
+            },
+            { onConflict: "id" }
+          );
+
+        if (upsertErr) {
+          if (upsertErr.code === "23505") {
+            throw new Error(`@${cleanHandle} is already taken.`);
+          }
+          if (upsertErr.code === "42703" || String(upsertErr.message || "").includes("email")) {
+            const { error: retryErr } = await supabase
+              .from("profiles")
+              .upsert(
+                {
+                  id: data.user.id,
+                  handle: cleanHandle,
+                  display_name: cleanHandle,
+                },
+                { onConflict: "id" }
+              );
+            if (retryErr?.code === "23505") {
+              throw new Error(`@${cleanHandle} is already taken.`);
+            }
+          }
+        }
+
+        if (typeof window !== "undefined") {
+          localStorage.removeItem(PENDING_HANDLE_KEY);
+        }
+        const mapped = mapSupabaseSession(data.session);
+        setSession(mapped);
+        window.dispatchEvent(new CustomEvent("35mm:social-updated"));
+        return mapped;
+      }
+
+      // Email confirmation required before active session
+      return {
+        pendingConfirmation: true,
+        email: cleanEmail,
+        user: { id: data.user.id, username: cleanHandle, email: cleanEmail },
+      };
+    }
+
+    throw new Error("Unable to create account.");
+  }
+
   if (isBackendConfigured) {
     const res = await apiFetch("/api/auth/signup", {
       method: "POST",
@@ -107,15 +454,8 @@ export async function signup({ username, email, password }) {
   }
 
   await new Promise((r) => setTimeout(r, 400));
-  const cleanHandle = (username || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
-  if (cleanHandle.length < 3) {
-    throw new Error("Handle must be at least 3 characters.");
-  }
   if (EXISTING_HANDLES.has(cleanHandle)) {
     throw new Error(`@${cleanHandle} is already taken.`);
-  }
-  if (!password || password.length < 8) {
-    throw new Error("Password must be at least 8 characters.");
   }
   const session = {
     user: {
@@ -132,7 +472,47 @@ export async function signup({ username, email, password }) {
   return session;
 }
 
+/**
+ * Trigger Google OAuth login/signup via Supabase, or local mock fallback when unconfigured.
+ */
 export async function loginWithGoogle(chosenHandle = null) {
+  if (isSupabaseConfigured) {
+    if (chosenHandle) {
+      const cleaned = normalizeHandle(chosenHandle);
+      if (cleaned.length < 3) {
+        throw new Error("Handle must be at least 3 characters.");
+      }
+      // Verify handle availability before redirecting to Google
+      try {
+        const { data: existing } = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("handle", cleaned)
+          .maybeSingle();
+        if (existing?.id) {
+          throw new Error(`@${cleaned} is already taken.`);
+        }
+      } catch (err) {
+        if (err?.message?.includes("already taken")) throw err;
+      }
+      if (typeof window !== "undefined") {
+        localStorage.setItem(PENDING_GOOGLE_HANDLE_KEY, cleaned);
+      }
+    }
+
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message || "Unable to connect with Google.");
+    }
+    return { redirecting: true, url: data?.url };
+  }
+
   await new Promise((r) => setTimeout(r, 350));
   const handle = chosenHandle || "nrs";
   const session = {
@@ -142,7 +522,8 @@ export async function loginWithGoogle(chosenHandle = null) {
       name: "Naresh",
       email: "naresh@google.com",
       isGuest: false,
-      avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80",
+      avatar:
+        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80",
     },
     token: "__DEV_MOCK_GOOGLE_TOKEN_DO_NOT_SHIP__",
     loggedInAt: new Date().toISOString(),
@@ -151,6 +532,25 @@ export async function loginWithGoogle(chosenHandle = null) {
   return session;
 }
 
+/**
+ * Password recovery trigger
+ */
+export async function resetPassword(email) {
+  const cleanEmail = (email || "").trim().toLowerCase();
+  if (!cleanEmail) throw new Error("Enter your account email.");
+
+  if (isSupabaseConfigured) {
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
+    });
+    if (error) throw new Error(error.message || "Unable to send recovery email.");
+  }
+  return { success: true };
+}
+
+/**
+ * Guest Demo Mode (local mock user, no Supabase auth required)
+ */
 export async function continueAsGuest() {
   const session = {
     user: {
@@ -168,14 +568,40 @@ export async function continueAsGuest() {
 }
 
 export async function logout() {
-  if (isBackendConfigured) {
+  if (isSupabaseConfigured) {
+    await supabase.auth.signOut().catch(() => {});
+  } else if (isBackendConfigured) {
     await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   }
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(PENDING_GOOGLE_HANDLE_KEY);
+      localStorage.removeItem(PENDING_HANDLE_KEY);
+    } catch {
+      // ignore
+    }
+  }
   setSession(null);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("35mm:logout"));
+    window.dispatchEvent(new CustomEvent("35mm:social-updated"));
+  }
 }
 
 export async function deleteAccount() {
-  if (isBackendConfigured) {
+  const currentSession = getSession();
+
+  if (isSupabaseConfigured && currentSession?.user?.id && !currentSession.user.isGuest) {
+    // Delete user's profiles row first (cascades or cleans profile)
+    const { error: deleteErr } = await supabase
+      .from("profiles")
+      .delete()
+      .eq("id", currentSession.user.id);
+    if (deleteErr) {
+      console.warn("[authService] profile row delete warning:", deleteErr.message);
+    }
+    await supabase.auth.signOut().catch(() => {});
+  } else if (isBackendConfigured) {
     const res = await apiFetch("/api/auth/account", { method: "DELETE" });
     if (!res.ok) {
       throw new Error("Failed to delete account.");
@@ -183,6 +609,7 @@ export async function deleteAccount() {
   } else {
     await new Promise((r) => setTimeout(r, 400));
   }
+
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem("35mm-auth");
@@ -191,6 +618,8 @@ export async function deleteAccount() {
       localStorage.removeItem("35mm_library");
       localStorage.removeItem("35mm_wrap_state");
       localStorage.removeItem("35mm_wrap_customization");
+      localStorage.removeItem(PENDING_GOOGLE_HANDLE_KEY);
+      localStorage.removeItem(PENDING_HANDLE_KEY);
       const keysToRemove = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
@@ -211,11 +640,33 @@ export async function deleteAccount() {
 }
 
 export function checkHandleAvailable(handle) {
-  const clean = (handle || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
+  const clean = normalizeHandle(handle);
   if (!clean) return { valid: false, error: "" };
   if (clean.length < 3) return { valid: false, error: "Handle must be at least 3 characters" };
-  if (EXISTING_HANDLES.has(clean)) return { valid: false, error: `@${clean} is already taken` };
+  if (!isSupabaseConfigured && EXISTING_HANDLES.has(clean)) {
+    return { valid: false, error: `@${clean} is already taken` };
+  }
   return { valid: true, error: "" };
+}
+
+export async function checkHandleRemoteAvailable(handle) {
+  const clean = normalizeHandle(handle);
+  if (!clean || clean.length < 3) return { valid: false, error: "Handle must be at least 3 characters" };
+  if (!isSupabaseConfigured) return checkHandleAvailable(clean);
+
+  try {
+    const { data } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("handle", clean)
+      .maybeSingle();
+    if (data?.id) {
+      return { valid: false, error: `@${clean} is already taken` };
+    }
+    return { valid: true, error: "" };
+  } catch {
+    return { valid: true, error: "" };
+  }
 }
 
 export function checkEmailAvailable(email) {
@@ -224,7 +675,7 @@ export function checkEmailAvailable(email) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
     return { valid: false, error: "Enter a valid email address" };
   }
-  if (EXISTING_EMAILS.has(clean)) {
+  if (!isSupabaseConfigured && EXISTING_EMAILS.has(clean)) {
     return { valid: false, error: "Account already exists with this email" };
   }
   return { valid: true, error: "" };

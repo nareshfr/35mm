@@ -32,6 +32,7 @@ import {
   addWatchlistItems,
   removeLibraryItem,
 } from "../services/libraryStore";
+import { isRealSupabaseUser } from "../services/authService";
 import { openMediaDetail } from "../services/mediaDetails";
 import GlobalTrendingModal from "../components/GlobalTrendingModal";
 
@@ -67,9 +68,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   }, []);
 
   const circleItems = useMemo(() => {
+    const realFollowing = (socialDirectory.following || []).filter((u) => u.isRealUser);
+    const hasRealDirectory = (socialDirectory.all || []).some((u) => u.isRealUser);
     const followed =
-      socialDirectory.following && socialDirectory.following.length > 0
+      realFollowing.length > 0
+        ? realFollowing
+        : socialDirectory.following && socialDirectory.following.length > 0
         ? socialDirectory.following
+        : hasRealDirectory
+        ? []
         : friendsList;
 
     const list = [];
@@ -86,8 +93,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
       ];
 
       candidates.forEach((media) => {
-        const rating = Number(media.rating || 0);
-        if (rating < 4.5) return;
+        const rating =
+          media.rating !== null && media.rating !== undefined ? Number(media.rating) : 0;
+        const isCompleted = String(media.status || "").toLowerCase() === "completed";
+        if (friend.isRealUser) {
+          if (rating < 4.0 && !isCompleted) return;
+        } else if (rating < 4.5 && !isCompleted) {
+          return;
+        }
 
         const key = (media.title || "").toLowerCase().trim();
         if (!key || seenTitles.has(key)) return;
@@ -97,14 +110,19 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           ...media,
           friendName: friendFirstName,
           friendAvatar,
-          friendRating: rating,
+          friendRating: rating > 0 ? rating : null,
         });
       });
     });
 
-    list.sort((a, b) => b.friendRating - a.friendRating);
+    list.sort((a, b) => {
+      const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+      const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+      if (tB !== tA) return tB - tA;
+      return (b.friendRating || 0) - (a.friendRating || 0);
+    });
     return list.slice(0, 6);
-  }, [socialDirectory.following]);
+  }, [socialDirectory.following, socialDirectory.all]);
 
   const loadTrackingItems = useCallback(() => {
     getActiveTrackingItems().then((items) => {
@@ -259,6 +277,16 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     }
   };
 
+  const heroStats = useMemo(() => {
+    if (!isRealSupabaseUser()) return currentUser.stats;
+    return {
+      movies: libraryItems.filter((m) => m.category === "Movies").length,
+      shows: libraryItems.filter((m) => m.category === "Shows").length,
+      books: libraryItems.filter((m) => m.category === "Books").length,
+      manga: libraryItems.filter((m) => m.category === "Manga").length,
+    };
+  }, [libraryItems]);
+
   return (
     <div className="space-y-10 pt-2 sm:pt-0 pb-32 md:pb-12">
       {/* Unboxed Cinema 2026 Wrap Hero */}
@@ -312,7 +340,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
 
               {/* Tiny mono film-credit metadata */}
               <div className="font-mono tabular-nums text-[10px] sm:text-[11px] tracking-wider text-[var(--mv-muted)]">
-                {currentUser.stats.movies} MOVIES · {currentUser.stats.shows} SHOWS · {currentUser.stats.books} BOOKS · {currentUser.stats.manga} MANGA
+                {heroStats.movies} MOVIES · {heroStats.shows} SHOWS · {heroStats.books} BOOKS · {heroStats.manga} MANGA
               </div>
             </div>
 
@@ -781,6 +809,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           )}
 
           {/* 3. From Your Circle */}
+          {circleItems.length > 0 && (
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -833,10 +862,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                           className="h-3.5 w-3.5 rounded-full object-cover shrink-0 border border-black/10 dark:border-white/10"
                         />
                         <span className="truncate">{item.friendName}</span>
-                        <span className="text-[var(--mv-muted)]/40">·</span>
-                        <span className="font-medium text-amber-400">
-                          {Number(item.friendRating).toFixed(1)}★
-                        </span>
+                        {item.friendRating != null && (
+                          <>
+                            <span className="text-[var(--mv-muted)]/40">·</span>
+                            <span className="font-medium text-amber-400">
+                              {Number(item.friendRating).toFixed(1)}★
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -844,6 +877,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               </div>
             </div>
           </section>
+          )}
         </div>
 
         {/* Right 4 Cols: Social Activity & Friend Highlights */}

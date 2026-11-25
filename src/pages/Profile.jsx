@@ -20,17 +20,26 @@ import {
   ChevronDown,
   LayoutList,
   LayoutGrid,
+  LogOut,
 } from "lucide-react";
 import { currentUser, allMedia, friendsList } from "../data/mockData";
-import { getLibrary, subscribeLibrary, buildGenreChordMatrix } from "../services/libraryStore";
+import {
+  getLibrary,
+  subscribeLibrary,
+  buildGenreChordMatrix,
+  seedSampleLibrary,
+} from "../services/libraryStore";
+import { isRealSupabaseUser, getSession } from "../services/authService";
 import {
   getProfile,
   getMutualFollowers,
   followUser,
   unfollowUser,
   subscribeSocial,
+  updateProfile,
 } from "../services/socialService";
 import { isFriendWrapPublic } from "../services/wrapService";
+import { classifyArchetype } from "../services/tasteFusionEngine";
 import TasteChordDiagram from "../components/TasteChordDiagram";
 import TasteFusionModal from "../components/TasteFusionModal";
 import SocialFollowModal from "../components/SocialFollowModal";
@@ -38,12 +47,18 @@ import EditProfileModal from "../components/EditProfileModal";
 import { openMediaDetail } from "../services/mediaDetails";
 import GalaxyIcon from "../components/GalaxyIcon";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
+import { formatCompletedDate } from "../utils/completionDate";
 
 export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOpenFusion, onOpenWrap, onLogout }) {
   const [activeTab, setActiveTab] = useState("favorites"); // 'favorites' | 'dna' (for mobile tab switcher)
-  const [libraryItems, setLibraryItems] = useState(() => allMedia);
+  const [libraryItems, setLibraryItems] = useState(() =>
+    isRealSupabaseUser() ? [] : allMedia
+  );
+  const [isSeeding, setIsSeeding] = useState(false);
+  const [seedStatus, setSeedStatus] = useState("");
   const [showFusionModal, setShowFusionModal] = useState(false);
   const [socialProfile, setSocialProfile] = useState(null);
+  const [mlArchetype, setMlArchetype] = useState(null);
   const [mutualFollowers, setMutualFollowers] = useState([]);
   const [showSocialModal, setShowSocialModal] = useState(false);
   const [socialModalTab, setSocialModalTab] = useState("followers");
@@ -128,6 +143,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       } catch (err) {
         console.error(err);
       }
+      updateProfile({ pinnedMediaIds: next }).catch(() => {});
       return next;
     });
   };
@@ -152,24 +168,33 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     window.dispatchEvent(new CustomEvent("mv-font-changed", { detail: newFont }));
   };
 
-  const isOwnProfile = !friendId || friendId === currentUser.id;
-  const activeFriend = !isOwnProfile ? friendsList.find((f) => f.id === friendId) : null;
-  const isFriendView = Boolean(activeFriend);
-  const baseUser = activeFriend ?? currentUser;
-
-  const profileUser = useMemo(() => {
-    return {
-      ...baseUser,
-      ...(socialProfile || {}),
-      stats: {
-        ...baseUser.stats,
-        ...(socialProfile?.stats || {}),
-      },
-    };
-  }, [baseUser, socialProfile]);
+  const sessionUser = getSession()?.user;
+  const isOwnProfile =
+    !friendId ||
+    friendId === currentUser.id ||
+    Boolean(sessionUser && !sessionUser.isGuest && friendId === sessionUser.id);
+  const mockFriend = !isOwnProfile ? friendsList.find((f) => f.id === friendId) : null;
+  const activeFriend = !isOwnProfile ? (socialProfile || mockFriend) : null;
+  const isFriendView = !isOwnProfile;
+  const emptyFriendSkeleton = {
+    id: friendId || "",
+    name: "Explorer",
+    handle: "@...",
+    avatar: currentUser.avatar,
+    banner: currentUser.banner,
+    bio: "",
+    archetype: "",
+    stats: { movies: 0, shows: 0, books: 0, manga: 0 },
+    followersCount: 0,
+    followingCount: 0,
+    favorites: [],
+  };
+  const baseUser = isOwnProfile ? currentUser : (mockFriend ?? emptyFriendSkeleton);
 
   const isNonFollowerOfPrivate = Boolean(
-    profileUser.isPrivate && !isOwnProfile && !profileUser.isFollowing
+    (socialProfile?.isPrivate ?? baseUser.isPrivate) &&
+      !isOwnProfile &&
+      !(socialProfile?.isFollowing ?? baseUser.isFollowing)
   );
 
   useEffect(() => {
@@ -179,10 +204,13 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     getProfile(targetId).then((prof) => {
       if (active && prof) {
         setSocialProfile(prof);
+        if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
+          setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+        }
       }
     });
 
-    if (friendId && friendId !== currentUser.id) {
+    if (friendId && !isOwnProfile) {
       getMutualFollowers(targetId).then((mutuals) => {
         if (active) {
           setMutualFollowers(mutuals || []);
@@ -200,9 +228,12 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       getProfile(targetId).then((prof) => {
         if (active && prof) {
           setSocialProfile(prof);
+          if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
+            setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+          }
         }
       });
-      if (friendId && friendId !== currentUser.id) {
+      if (friendId && !isOwnProfile) {
         getMutualFollowers(targetId).then((mutuals) => {
           if (active) {
             setMutualFollowers(mutuals || []);
@@ -215,12 +246,12 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       active = false;
       unsubscribe();
     };
-  }, [friendId]);
+  }, [friendId, isOwnProfile]);
 
   useEffect(() => {
     let active = true;
     getLibrary().then((items) => {
-      if (active && Array.isArray(items) && items.length > 0) {
+      if (active && Array.isArray(items)) {
         setLibraryItems(items);
       }
     });
@@ -241,21 +272,83 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
   const watchedItems = useMemo(() => {
     if (isFriendView) {
-      return activeFriend?.favorites || allMedia;
+      if (isNonFollowerOfPrivate) return [];
+      if (socialProfile?.isRealUser) return socialProfile.library || [];
+      return activeFriend?.library || activeFriend?.favorites || allMedia;
     }
     return libraryItems;
-  }, [isFriendView, activeFriend, libraryItems]);
+  }, [isFriendView, isNonFollowerOfPrivate, socialProfile, activeFriend, libraryItems]);
 
   const chordData = useMemo(() => {
     return buildGenreChordMatrix(watchedItems, 7);
   }, [watchedItems]);
 
+  useEffect(() => {
+    if (isNonFollowerOfPrivate || watchedItems.length === 0) {
+      return undefined;
+    }
+    let active = true;
+    classifyArchetype(watchedItems)
+      .then((res) => {
+        if (active && res?.archetype) {
+          setMlArchetype(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [watchedItems, isNonFollowerOfPrivate]);
+
+  const effectiveMlArchetype =
+    isNonFollowerOfPrivate || watchedItems.length === 0 ? null : mlArchetype;
+
+  const profileUser = useMemo(() => {
+    const merged = {
+      ...baseUser,
+      ...(socialProfile || {}),
+      stats: {
+        ...baseUser.stats,
+        ...(socialProfile?.stats || {}),
+      },
+    };
+    const explicitArch = merged.archetype && merged.archetype.trim();
+    if ((!explicitArch || explicitArch === "Film Explorer") && effectiveMlArchetype?.archetype) {
+      merged.archetype = effectiveMlArchetype.archetype;
+    }
+    if (effectiveMlArchetype?.description) {
+      merged.archetypeDescription = effectiveMlArchetype.description;
+    }
+    return merged;
+  }, [baseUser, socialProfile, effectiveMlArchetype]);
+
+  // Live format counts for signed-in Supabase user or real friend view
+  const displayStats = useMemo(() => {
+    if (isOwnProfile && isRealSupabaseUser()) {
+      return {
+        movies: libraryItems.filter((m) => m.category === "Movies").length,
+        shows: libraryItems.filter((m) => m.category === "Shows").length,
+        books: libraryItems.filter((m) => m.category === "Books").length,
+        manga: libraryItems.filter((m) => m.category === "Manga").length,
+      };
+    }
+    if (isFriendView && isNonFollowerOfPrivate) {
+      return { movies: 0, shows: 0, books: 0, manga: 0 };
+    }
+    return profileUser.stats || { movies: 78, shows: 26, books: 22, manga: 16 };
+  }, [isOwnProfile, isFriendView, isNonFollowerOfPrivate, libraryItems, profileUser.stats]);
+
   // Favorites shelf
   const favorites = useMemo(() => {
-    return isFriendView
-      ? (activeFriend?.favorites ?? activeFriend?.sharedFavorites ?? [])
-      : allMedia.filter((m) => m.favorite);
-  }, [isFriendView, activeFriend]);
+    if (isFriendView) {
+      if (isNonFollowerOfPrivate) return [];
+      if (socialProfile?.isRealUser) {
+        return (socialProfile.library || []).filter((m) => m.favorite);
+      }
+      return activeFriend?.favorites ?? activeFriend?.sharedFavorites ?? [];
+    }
+    return libraryItems.filter((m) => m.favorite);
+  }, [isFriendView, isNonFollowerOfPrivate, socialProfile, activeFriend, libraryItems]);
 
   const { pinnedFavorites, remainingFavorites } = useMemo(() => {
     const pinnedMap = new Map();
@@ -381,8 +474,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[11px] text-[var(--mv-muted)] tabular-nums">
-            {media.year} · {media.category}
+          <p className="mt-0.5 text-[11px] text-[var(--mv-muted)] tabular-nums truncate">
+            {media.completedAt
+              ? formatCompletedDate(media.completedAt, media.completedPrecision || "day")
+              : media.year}{" "}
+            · {media.category}
           </p>
         </div>
       </article>
@@ -434,7 +530,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               {media.title}
             </p>
             <div className="flex items-center justify-between text-[9px] text-white/75 tabular-nums">
-              <span>{media.year}</span>
+              <span>
+                {media.completedAt
+                  ? formatCompletedDate(media.completedAt, media.completedPrecision || "day")
+                  : media.year}
+              </span>
               {isPinned && <span className="text-[#f43f5e] font-bold">Top 3</span>}
             </div>
           </div>
@@ -447,11 +547,13 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     <div className="relative space-y-6 pt-0 sm:pt-2 md:pt-4">
       {/* 1. True Full-Viewport Edge-to-Edge Atmospheric Background Banner */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 h-[360px] md:h-[420px] overflow-hidden z-0"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[380px] sm:h-[440px] md:h-[520px] w-screen overflow-hidden z-0"
         style={{
-          opacity: Math.max(0, 1 - scrollY / 320),
-          maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, transparent 100%)",
+          opacity: Math.max(0, 1 - scrollY / 400),
+          maskImage:
+            "linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.72) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)",
+          WebkitMaskImage:
+            "linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.72) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)",
         }}
       >
         <img
@@ -460,14 +562,15 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80"
           }
           alt=""
-          className="h-full w-full object-cover opacity-40 dark:opacity-35"
+          className="h-full w-full object-cover object-center opacity-65 dark:opacity-55"
           onError={(e) => {
             e.target.src =
               "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80";
           }}
         />
-        {/* Seamless bottom-to-top page-background gradient overlay dissolve */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[var(--mv-bg)] via-[var(--mv-bg)]/50 to-transparent pointer-events-none" />
+        {/* Subtle left-side readability cushion behind identity text + seamless bottom dissolve */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[var(--mv-bg)]/55 via-[var(--mv-bg)]/15 to-transparent pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--mv-bg)] via-[var(--mv-bg)]/25 to-transparent pointer-events-none" />
       </div>
 
       {/* Top Identity / Navigation Bar (< md on mobile) */}
@@ -576,7 +679,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   {profileUser.name}
                 </h1>
                 {profileUser.archetype && profileUser.archetype.trim() && profileUser.archetype.trim() !== "-" && (
-                  <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs">
+                  <span
+                    title={profileUser.archetypeDescription || undefined}
+                    className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs"
+                  >
                     {profileUser.archetype.trim()}
                   </span>
                 )}
@@ -709,7 +815,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     )}
                   </div>
 
-                  {!isNonFollowerOfPrivate && isFriendWrapPublic(profileUser.id) && (
+                  {!isNonFollowerOfPrivate && profileUser.wrapPublic !== false && isFriendWrapPublic(profileUser.id) && (
                     <button
                       type="button"
                       onClick={() => (onOpenWrap ? onOpenWrap(profileUser.id) : onNavigate?.("Wrap"))}
@@ -771,7 +877,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     {profileUser.name}
                   </h1>
                   {profileUser.archetype && profileUser.archetype.trim() && profileUser.archetype.trim() !== "-" && (
-                    <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs">
+                    <span
+                      title={profileUser.archetypeDescription || undefined}
+                      className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs"
+                    >
                       {profileUser.archetype.trim()}
                     </span>
                   )}
@@ -963,7 +1072,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     </button>
                   )}
 
-                  {!isNonFollowerOfPrivate && isFriendWrapPublic(profileUser.id) && (
+                  {!isNonFollowerOfPrivate && profileUser.wrapPublic !== false && isFriendWrapPublic(profileUser.id) && (
                     <button
                       type="button"
                       onClick={() => (onOpenWrap ? onOpenWrap(profileUser.id) : onNavigate?.("Wrap"))}
@@ -986,25 +1095,25 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
           <div className="mt-4 grid grid-cols-4 gap-2 text-center md:flex md:items-center md:gap-10 md:text-left py-2">
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.movies ?? 78}
+                {displayStats.movies ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Movies</div>
             </div>
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.shows ?? 26}
+                {displayStats.shows ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Series</div>
             </div>
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.books ?? 22}
+                {displayStats.books ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Books</div>
             </div>
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.manga ?? 16}
+                {displayStats.manga ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Manga</div>
             </div>
@@ -1071,39 +1180,51 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   </div>
                 </div>
 
-                <div className="relative">
-                  <div
-                    className={`grid lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-all duration-300 ${
-                      showAllFavs
-                        ? "max-h-none"
-                        : "max-h-[440px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)]"
-                    }`}
-                  >
-                    {orderedFavorites.map((media) => renderFavoriteCard(media))}
+                {orderedFavorites.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-bg)]/40 p-10 text-center">
+                    <Heart className="h-7 w-7 text-[var(--mv-muted)] opacity-50" />
+                    <p className="mt-3 text-xs font-medium text-[var(--mv-text)]">
+                      No favourites yet
+                    </p>
+                    <p className="mt-1 max-w-xs text-[11px] text-[var(--mv-muted)]">
+                      Tap the heart on any movie, show, book, or manga in your library to showcase it here.
+                    </p>
                   </div>
-
-                  {/* Understated Centered Expand / Collapse Button */}
-                  {orderedFavorites.length > 4 && (
-                    <div className={`flex justify-center ${showAllFavs ? "mt-4" : "-mt-6 relative z-10"}`}>
-                      <button
-                        type="button"
-                        onClick={() => setShowAllFavs(!showAllFavs)}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-[var(--mv-card)]/90 backdrop-blur-md px-4 py-1.5 text-xs font-medium text-[var(--mv-text)] shadow-xs hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-all duration-150 active:scale-95 cursor-pointer"
-                      >
-                        <span>
-                          {showAllFavs
-                            ? "Show less"
-                            : `Show all (${orderedFavorites.length})`}
-                        </span>
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                            showAllFavs ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
+                ) : (
+                  <div className="relative">
+                    <div
+                      className={`grid lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-all duration-300 ${
+                        showAllFavs
+                          ? "max-h-none"
+                          : "max-h-[440px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)]"
+                      }`}
+                    >
+                      {orderedFavorites.map((media) => renderFavoriteCard(media))}
                     </div>
-                  )}
-                </div>
+
+                    {/* Understated Centered Expand / Collapse Button */}
+                    {orderedFavorites.length > 4 && (
+                      <div className={`flex justify-center ${showAllFavs ? "mt-4" : "-mt-6 relative z-10"}`}>
+                        <button
+                          type="button"
+                          onClick={() => setShowAllFavs(!showAllFavs)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-[var(--mv-card)]/90 backdrop-blur-md px-4 py-1.5 text-xs font-medium text-[var(--mv-text)] shadow-xs hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-all duration-150 active:scale-95 cursor-pointer"
+                        >
+                          <span>
+                            {showAllFavs
+                              ? "Show less"
+                              : `Show all (${orderedFavorites.length})`}
+                          </span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                              showAllFavs ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </section>
             </div>
 
@@ -1196,18 +1317,30 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   )}
 
                   {/* Remaining / All Favourites 3-Col Grid */}
-                  <div className="space-y-2">
-                    {pinnedFavorites.length > 0 && remainingFavorites.length > 0 && (
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 pt-1">
-                        Favourites
-                      </div>
-                    )}
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {(pinnedFavorites.length > 0 ? remainingFavorites : favorites).map((media) =>
-                        renderMobilePosterCard(media)
-                      )}
+                  {favorites.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-bg)]/40 p-8 text-center">
+                      <Heart className="h-6 w-6 text-[var(--mv-muted)] opacity-50" />
+                      <p className="mt-2 text-xs font-medium text-[var(--mv-text)]">
+                        No favourites yet
+                      </p>
+                      <p className="mt-1 text-[11px] text-[var(--mv-muted)]">
+                        Tap the heart on any title in your library.
+                      </p>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {pinnedFavorites.length > 0 && remainingFavorites.length > 0 && (
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 pt-1">
+                          Favourites
+                        </div>
+                      )}
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {(pinnedFavorites.length > 0 ? remainingFavorites : favorites).map((media) =>
+                          renderMobilePosterCard(media)
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
             </div>
@@ -1371,6 +1504,62 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                 </button>
               </div>
             </div>
+
+            {/* Quick Testing Helper (Supabase Signed-In Users Only) */}
+            {isRealSupabaseUser() && (
+              <div className="space-y-1.5 pt-2 border-t border-[var(--mv-border)]/60">
+                <button
+                  type="button"
+                  disabled={isSeeding}
+                  onClick={async () => {
+                    setIsSeeding(true);
+                    setSeedStatus("");
+                    try {
+                      const count = await seedSampleLibrary();
+                      setSeedStatus(`Seeded ${count} starter titles`);
+                      window.dispatchEvent(
+                        new CustomEvent("35mm:toast", {
+                          detail: {
+                            title: `Seeded ${count} sample titles`,
+                            subtitle: "Saved to your cloud library",
+                          },
+                        })
+                      );
+                    } catch (err) {
+                      setSeedStatus(err?.message || "Failed to seed titles");
+                    } finally {
+                      setIsSeeding(false);
+                    }
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] py-2 text-xs font-semibold text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
+                  <span>{isSeeding ? "Seeding library..." : "Seed Sample Titles"}</span>
+                </button>
+                {seedStatus && (
+                  <p className="text-center text-[10px] text-[var(--mv-muted)]">
+                    {seedStatus}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Session Sign Out */}
+            {onLogout && (
+              <div className="pt-2 border-t border-[var(--mv-border)]/60">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAppearanceModal(false);
+                    onLogout();
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] py-2 text-xs font-semibold text-[var(--mv-muted)] hover:border-red-500/40 hover:text-red-400 transition-colors duration-150 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            )}
 
             {/* Done Button */}
             <div className="pt-2">

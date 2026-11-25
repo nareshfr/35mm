@@ -9,7 +9,9 @@ import {
   loginWithGoogle,
   continueAsGuest,
   checkHandleAvailable,
+  checkHandleRemoteAvailable,
   checkEmailAvailable,
+  resetPassword,
 } from "../services/authService";
 
 const TOP_RATED_ITEMS = [
@@ -138,6 +140,7 @@ export default function Login({ onLogin, onSkip }) {
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginGeneralError, setLoginGeneralError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
 
   // Modal states: Password Reset & Google Username step
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -210,17 +213,36 @@ export default function Login({ onLogin, onSkip }) {
     }
 
     setIsSubmitting(true);
+    setAuthNotice("");
     try {
+      const remoteCheck = await checkHandleRemoteAvailable(signupHandle);
+      if (!remoteCheck.valid) {
+        setIsSubmitting(false);
+        setHandleError(remoteCheck.error);
+        return;
+      }
+
       const session = await signup({
         username: signupHandle,
         email: signupEmail,
         password: signupPassword,
       });
       setIsSubmitting(false);
+      if (session?.pendingConfirmation) {
+        setAuthNotice(`Confirmation link sent to ${session.email}. Verify your email, then log in.`);
+        setLoginIdentifier(session.email);
+        setMode("login");
+        return;
+      }
       onLogin?.(session.user);
     } catch (err) {
       setIsSubmitting(false);
-      setHandleError(err.message || "Failed to create account");
+      const msg = err.message || "Failed to create account";
+      if (msg.toLowerCase().includes("handle") || msg.toLowerCase().includes("taken")) {
+        setHandleError(msg);
+      } else {
+        setEmailError(msg);
+      }
     }
   };
 
@@ -251,16 +273,19 @@ export default function Login({ onLogin, onSkip }) {
   // 3. Google OAuth Flow
   const handleGoogleOAuth = async () => {
     setIsSubmitting(true);
+    setLoginGeneralError("");
     if (mode === "signup") {
       setIsSubmitting(false);
       setShowGoogleHandleModal(true);
     } else {
       try {
         const session = await loginWithGoogle();
+        if (session?.redirecting) return;
         setIsSubmitting(false);
         onLogin?.(session.user);
-      } catch {
+      } catch (err) {
         setIsSubmitting(false);
+        setLoginGeneralError(err.message || "Google sign-in failed.");
       }
     }
   };
@@ -268,7 +293,7 @@ export default function Login({ onLogin, onSkip }) {
   const handleFinishGoogleSignUp = async (e) => {
     e.preventDefault();
     const cleaned = googleChosenHandle.toLowerCase().replace(/[^a-z0-9_]/g, "");
-    const res = checkHandleAvailable(cleaned);
+    const res = await checkHandleRemoteAvailable(cleaned);
     if (!res.valid) {
       setGoogleHandleError(res.error);
       return;
@@ -277,6 +302,7 @@ export default function Login({ onLogin, onSkip }) {
     setIsSubmitting(true);
     try {
       const session = await loginWithGoogle(cleaned);
+      if (session?.redirecting) return;
       setIsSubmitting(false);
       setShowGoogleHandleModal(false);
       onLogin?.(session.user);
@@ -448,6 +474,14 @@ export default function Login({ onLogin, onSkip }) {
             <div className="flex items-center gap-2 rounded-xl bg-rose-950/40 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
               <span>{loginGeneralError}</span>
+            </div>
+          )}
+
+          {/* Email confirmation notice */}
+          {authNotice && (
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-950/40 border border-emerald-500/30 px-3.5 py-2.5 text-xs text-emerald-300">
+              <Check className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span>{authNotice}</span>
             </div>
           )}
 
@@ -737,8 +771,13 @@ export default function Login({ onLogin, onSkip }) {
 
             {!forgotSubmitted ? (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
+                  try {
+                    await resetPassword(forgotEmail);
+                  } catch {
+                    // Preserve generic recovery confirmation for email privacy
+                  }
                   setForgotSubmitted(true);
                 }}
                 className="space-y-4"

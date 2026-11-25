@@ -10,7 +10,7 @@ import {
   Film,
 } from "lucide-react";
 import { currentUser, friendsList, allMedia } from "../data/mockData";
-import { getSocialDirectory } from "../services/socialService";
+import { getSocialDirectory, getProfile, subscribeSocial } from "../services/socialService";
 import { getLibrary, addWatchlistItems, subscribeLibrary } from "../services/libraryStore";
 import { computeTasteFusion } from "../services/tasteFusionEngine";
 import { openMediaDetail } from "../services/mediaDetails";
@@ -123,12 +123,17 @@ export default function TasteFusion({
 
         if (dir && Array.isArray(dir.all) && dir.all.length > 0) {
           setAllFriends(dir.all);
+          if (initialFriendId === "f1" && dir.all[0]?.isRealUser) {
+            setSelectedFriendId((prev) =>
+              prev === "f1" ? dir.all[0].id : prev
+            );
+          }
         }
         setUserLibrary(lib || []);
 
         const existingWatchlist = new Set(
           (lib || [])
-            .filter((m) => m.status === "Plan to Watch" || m.status === "Watchlist")
+            .filter((m) => m.status === "Plan to Watch" || m.status === "Watchlist" || m.status === "Planned")
             .map((m) => (m.title || "").toLowerCase().trim())
         );
         setAddedWatchlistIds(existingWatchlist);
@@ -139,11 +144,12 @@ export default function TasteFusion({
 
     loadData();
 
+    const unsubSocial = subscribeSocial(loadData);
     const unsub = subscribeLibrary((updatedLib) => {
       setUserLibrary(updatedLib || []);
       const existingWatchlist = new Set(
         (updatedLib || [])
-          .filter((m) => m.status === "Plan to Watch" || m.status === "Watchlist")
+          .filter((m) => m.status === "Plan to Watch" || m.status === "Watchlist" || m.status === "Planned")
           .map((m) => (m.title || "").toLowerCase().trim())
       );
       setAddedWatchlistIds(existingWatchlist);
@@ -152,17 +158,42 @@ export default function TasteFusion({
     return () => {
       active = false;
       unsub();
+      unsubSocial();
     };
-  }, []);
+  }, [initialFriendId]);
 
   const userLibraryTitles = useMemo(() => {
     return new Set(userLibrary.map((m) => (m.title || "").toLowerCase().trim()));
   }, [userLibrary]);
 
+  const [hydratedFriend, setHydratedFriend] = useState(null);
+
   const currentFriend = useMemo(() => {
     const found = allFriends.find((f) => f.id === selectedFriendId);
+    if (hydratedFriend && hydratedFriend.id === selectedFriendId) {
+      return hydratedFriend;
+    }
     return found || allFriends[0] || friendsList[0];
-  }, [allFriends, selectedFriendId]);
+  }, [allFriends, selectedFriendId, hydratedFriend]);
+
+  // Ensure real friend's full library_items are hydrated when selected directly (e.g. from profile/search)
+  useEffect(() => {
+    if (!selectedFriendId) return undefined;
+    let active = true;
+    const found = allFriends.find((f) => f.id === selectedFriendId);
+    if (!found || found.isRealUser) {
+      getProfile(selectedFriendId)
+        .then((prof) => {
+          if (active && prof && !prof.isOwnProfile) {
+            setHydratedFriend(prof);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [selectedFriendId, allFriends]);
 
   // Compute fusion metrics
   useEffect(() => {

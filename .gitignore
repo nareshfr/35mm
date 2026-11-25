@@ -32,3 +32,8 @@ dist-ssr
 .env.*.local
 
 .agents/
+
+# Python backend
+backend/.venv/
+backend/__pycache__/
+*.pyc

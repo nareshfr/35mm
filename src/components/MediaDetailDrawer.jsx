@@ -13,6 +13,7 @@ import {
   PenLine,
   Bookmark,
   BookOpen,
+  Calendar,
 } from "lucide-react";
 import { getMediaDetails, getSeasonEpisodes } from "../services/mediaDetails";
 import { getWatchedByFriends } from "../services/socialService";
@@ -21,6 +22,13 @@ import {
   removeLibraryItem,
   subscribeLibrary,
 } from "../services/libraryStore";
+import {
+  getTodayDateString,
+  formatCompletedDate,
+  normalizeCompletedDate,
+  parseDateParts,
+  MONTH_SHORT,
+} from "../utils/completionDate";
 
 const STATUS_MENU_OPTIONS = [
   { id: "Currently Watching", label: "Watching", readingLabel: "Reading", icon: Play, readingIcon: BookOpen },
@@ -56,6 +64,10 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
   const [isInLibrary, setIsInLibrary] = useState(false);
+  const [completedAt, setCompletedAt] = useState(null);
+  const [completedPrecision, setCompletedPrecision] = useState(null);
+  const [isDatePopoverOpen, setIsDatePopoverOpen] = useState(false);
+  const [dateMode, setDateMode] = useState("day");
   const [saveStatusMsg, setSaveStatusMsg] = useState("");
 
   // Watched by friends state
@@ -69,20 +81,24 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
 
   const drawerRef = useRef(null);
   const statusMenuRef = useRef(null);
+  const datePopoverRef = useRef(null);
   const seasonContainerRef = useRef(null);
   const [seasonIndicator, setSeasonIndicator] = useState({ left: 0, width: 0, ready: false });
 
-  // Close status popover when clicking outside
+  // Close status popover / date popover when clicking outside
   useEffect(() => {
-    if (!isStatusMenuOpen) return undefined;
+    if (!isStatusMenuOpen && !isDatePopoverOpen) return undefined;
     const handleClickOutside = (e) => {
-      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target)) {
+      if (isStatusMenuOpen && statusMenuRef.current && !statusMenuRef.current.contains(e.target)) {
         setIsStatusMenuOpen(false);
+      }
+      if (isDatePopoverOpen && datePopoverRef.current && !datePopoverRef.current.contains(e.target)) {
+        setIsDatePopoverOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isStatusMenuOpen]);
+  }, [isStatusMenuOpen, isDatePopoverOpen]);
 
   // Lock background scroll (documentElement + body) while drawer is open
   useEffect(() => {
@@ -111,7 +127,13 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       setCurrentRating(data.userRating || 0);
       setIsFavorite(data.isFavorite);
       setUserNote(data.userNote || "");
+      setCompletedAt(data.completedAt ?? null);
+      setCompletedPrecision(data.completedPrecision ?? null);
+      if (data.completedPrecision) {
+        setDateMode(data.completedPrecision);
+      }
       setIsStatusMenuOpen(false);
+      setIsDatePopoverOpen(false);
       setActiveSeason(1);
 
       if (data.userProgress) {
@@ -279,6 +301,20 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
     const nextFav = overrides.favorite !== undefined ? overrides.favorite : isFavorite;
     const nextNote = overrides.note !== undefined ? overrides.note : userNote;
     const nextUnit = overrides.unitProgress !== undefined ? overrides.unitProgress : currentUnitProgress;
+    const nextCompletedAt =
+      overrides.completedAt !== undefined
+        ? overrides.completedAt
+        : nextStatus === "Completed"
+        ? completedAt !== undefined
+          ? completedAt
+          : getTodayDateString()
+        : null;
+    const nextCompletedPrecision =
+      overrides.completedPrecision !== undefined
+        ? overrides.completedPrecision
+        : nextStatus === "Completed" && nextCompletedAt
+        ? completedPrecision || "day"
+        : null;
 
     const total = details.totalUnits || 10;
     const clampedUnit = Math.max(0, Math.min(total, nextUnit));
@@ -303,9 +339,13 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       rating: nextRating > 0 ? nextRating : details.rating,
       progress: progressStr,
       progressPct: nextPct,
+      progressCurrent: isMovie ? (nextStatus === "Completed" ? 1 : 0) : clampedUnit,
+      progressTotal: isMovie ? 1 : total,
       favorite: nextFav,
       note: nextNote,
       review: nextNote,
+      completedAt: nextCompletedAt,
+      completedPrecision: nextCompletedPrecision,
     };
 
     const saved = await saveLibraryItem(payload);
@@ -318,10 +358,45 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
 
   const handleStatusChange = async (newStatus) => {
     setCurrentStatus(newStatus);
-    await persistChanges({ status: newStatus });
+    let dateOverrides = {};
+    if (newStatus === "Completed" && (!isInLibrary || currentStatus !== "Completed")) {
+      const todayStr = getTodayDateString();
+      setCompletedAt(todayStr);
+      setCompletedPrecision("day");
+      setDateMode("day");
+      dateOverrides = { completedAt: todayStr, completedPrecision: "day" };
+    } else if (newStatus !== "Completed") {
+      setCompletedAt(null);
+      setCompletedPrecision(null);
+      setIsDatePopoverOpen(false);
+      dateOverrides = { completedAt: null, completedPrecision: null };
+    }
+    await persistChanges({ status: newStatus, ...dateOverrides });
     onToast?.({
       title: `Set to "${newStatus}"`,
       subtitle: details.title,
+    });
+  };
+
+  const handleDateCompletedChange = async (rawDate, precision) => {
+    if (!rawDate || !precision) {
+      setCompletedAt(null);
+      setCompletedPrecision(null);
+      await persistChanges({
+        status: "Completed",
+        completedAt: null,
+        completedPrecision: null,
+      });
+      return;
+    }
+
+    const normalized = normalizeCompletedDate(rawDate, precision);
+    setCompletedAt(normalized.completedAt);
+    setCompletedPrecision(normalized.completedPrecision);
+    await persistChanges({
+      status: "Completed",
+      completedAt: normalized.completedAt,
+      completedPrecision: normalized.completedPrecision,
     });
   };
 
@@ -412,6 +487,17 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
 
   if (!initialMedia) return null;
   if (typeof document === "undefined") return null;
+
+  const todayStr = getTodayDateString();
+  const todayParts = parseDateParts(todayStr);
+  const activeParts = parseDateParts(completedAt) || todayParts;
+  const activeDayValue = completedAt
+    ? `${String(activeParts.year).padStart(4, "0")}-${String(activeParts.month).padStart(2, "0")}-${String(activeParts.day).padStart(2, "0")}`
+    : todayStr;
+  const yearOptions = Array.from(
+    { length: todayParts.year - 1970 + 1 },
+    (_, i) => todayParts.year - i
+  );
 
   return createPortal(
     <div
@@ -670,8 +756,10 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
             {/* Editorial Action Bar & Progress Strip */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                {/* Status Trigger Button (Primary) with Floating Popover */}
-                <div className="relative" ref={statusMenuRef}>
+                {/* Left Cluster: Status Trigger Button + Date Completed Chip */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Status Trigger Button (Primary) with Floating Popover */}
+                  <div className="relative" ref={statusMenuRef}>
                   <button
                     type="button"
                     onClick={() => setIsStatusMenuOpen((v) => !v)}
@@ -773,6 +861,171 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                             <span>Remove from Library</span>
                           </button>
                         </>
+                      )}
+                    </div>
+                  )}
+                  </div>
+
+                  {/* Subtle Date Completed Chip & Compact Glass Popover */}
+                  {isInLibrary && currentStatus === "Completed" && (
+                    <div className="relative" ref={datePopoverRef}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDateMode(completedPrecision || "day");
+                          setIsDatePopoverOpen((v) => !v);
+                        }}
+                        aria-expanded={isDatePopoverOpen}
+                        aria-haspopup="true"
+                        title="Set date completed"
+                        className="flex items-center gap-1.5 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-card)] px-2.5 py-1.5 text-xs font-medium text-[var(--mv-text)] hover:border-[var(--mv-accent)]/40 hover:bg-[var(--mv-accent-bg)] transition-all shadow-xs cursor-pointer"
+                      >
+                        <Calendar className="h-3.5 w-3.5 text-[var(--mv-accent-deep)] shrink-0" />
+                        <span className="tabular-nums whitespace-nowrap">
+                          {completedAt
+                            ? formatCompletedDate(completedAt, completedPrecision || "day")
+                            : "Add date"}
+                        </span>
+                      </button>
+
+                      {isDatePopoverOpen && (
+                        <div className="absolute left-0 top-full mt-1.5 z-40 w-64 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-3 shadow-2xl backdrop-blur-xl space-y-3 animate-in fade-in zoom-in-95 duration-100">
+                          {/* 3-Mode Mini Switcher: Day | Month | Year */}
+                          <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-1">
+                            {[
+                              { id: "day", label: "Day" },
+                              { id: "month", label: "Month" },
+                              { id: "year", label: "Year" },
+                            ].map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setDateMode(m.id)}
+                                className={`rounded-lg py-1 text-[11px] font-bold transition-all cursor-pointer ${
+                                  dateMode === m.id
+                                    ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
+                                    : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* Precision Control */}
+                          {dateMode === "day" && (
+                            <input
+                              type="date"
+                              max={todayStr}
+                              value={activeDayValue}
+                              onChange={(e) => {
+                                if (!e.target.value) return;
+                                handleDateCompletedChange(e.target.value, "day");
+                              }}
+                              className="w-full rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2.5 py-1.5 text-xs text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)]"
+                            />
+                          )}
+
+                          {dateMode === "month" && (
+                            <div className="grid grid-cols-2 gap-2">
+                              <select
+                                aria-label="Completion month"
+                                value={activeParts.month}
+                                onChange={(e) => {
+                                  const m = Number(e.target.value);
+                                  const y = activeParts.year;
+                                  const clampedM =
+                                    y === todayParts.year ? Math.min(m, todayParts.month) : m;
+                                  const ymStr = `${y}-${String(clampedM).padStart(2, "0")}-01`;
+                                  handleDateCompletedChange(ymStr, "month");
+                                }}
+                                className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 py-1.5 text-xs text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)] cursor-pointer"
+                              >
+                                {MONTH_SHORT.map((label, idx) => {
+                                  const mNum = idx + 1;
+                                  const disabled =
+                                    activeParts.year === todayParts.year &&
+                                    mNum > todayParts.month;
+                                  return (
+                                    <option key={label} value={mNum} disabled={disabled}>
+                                      {label}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                              <select
+                                aria-label="Completion year"
+                                value={activeParts.year}
+                                onChange={(e) => {
+                                  const y = Number(e.target.value);
+                                  const clampedM =
+                                    y === todayParts.year
+                                      ? Math.min(activeParts.month, todayParts.month)
+                                      : activeParts.month;
+                                  const ymStr = `${y}-${String(clampedM).padStart(2, "0")}-01`;
+                                  handleDateCompletedChange(ymStr, "month");
+                                }}
+                                className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 py-1.5 text-xs text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)] cursor-pointer tabular-nums"
+                              >
+                                {yearOptions.map((y) => (
+                                  <option key={y} value={y}>
+                                    {y}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {dateMode === "year" && (
+                            <select
+                              aria-label="Completion year"
+                              value={activeParts.year}
+                              onChange={(e) => {
+                                const y = Number(e.target.value);
+                                handleDateCompletedChange(`${y}-01-01`, "year");
+                              }}
+                              className="w-full rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2.5 py-1.5 text-xs text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)] cursor-pointer tabular-nums"
+                            >
+                              {yearOptions.map((y) => (
+                                <option key={y} value={y}>
+                                  {y}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                          {/* Popover Footer */}
+                          <div className="flex items-center justify-between pt-1 border-t border-[var(--mv-border)]/60">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleDateCompletedChange(null, null);
+                                setIsDatePopoverOpen(false);
+                              }}
+                              className="text-[11px] font-medium text-[var(--mv-muted)] hover:text-rose-400 transition-colors cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!completedAt) {
+                                  const fallbackDate =
+                                    dateMode === "year"
+                                      ? `${activeParts.year}-01-01`
+                                      : dateMode === "month"
+                                      ? `${activeParts.year}-${String(activeParts.month).padStart(2, "0")}-01`
+                                      : activeDayValue;
+                                  handleDateCompletedChange(fallbackDate, dateMode);
+                                }
+                                setIsDatePopoverOpen(false);
+                              }}
+                              className="text-[11px] font-semibold text-[var(--mv-accent-deep)] hover:underline cursor-pointer"
+                            >
+                              Done
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}

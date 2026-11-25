@@ -8,11 +8,17 @@ import Profile from "./pages/Profile";
 import TasteFusion from "./pages/TasteFusion";
 import WrapStudio from "./pages/WrapStudio";
 import Login from "./pages/Login";
+import {
+  initAuthListener,
+  subscribeAuth,
+  getSession,
+  logout,
+} from "./services/authService";
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     if (typeof window !== "undefined") {
-      return sessionStorage.getItem("35mm-auth") === "true";
+      return Boolean(getSession()) || sessionStorage.getItem("35mm-auth") === "true";
     }
     return false;
   });
@@ -34,9 +40,11 @@ export default function App() {
     sessionStorage.setItem("35mm-auth", "true");
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logout();
     setIsAuthenticated(false);
-    sessionStorage.removeItem("35mm-auth");
+    setViewedFriendId(null);
+    setActivePage("Home");
   };
 
   const handleViewFriend = (id) => {
@@ -55,17 +63,27 @@ export default function App() {
     return () => window.removeEventListener("35mm:view-user", handleViewUserEvent);
   }, []);
 
-  // Listen for global auth / logout events (e.g. account deletion)
+  // Boot Supabase session persistence listener + global auth events
   useEffect(() => {
+    const cleanupSupabase = initAuthListener();
+    const unsubAuth = subscribeAuth((session) => {
+      const hasSession = Boolean(session) || sessionStorage.getItem("35mm-auth") === "true";
+      setIsAuthenticated(hasSession);
+    });
     const handleAuthEvent = () => {
-      const isAuth = sessionStorage.getItem("35mm-auth") === "true";
+      const isAuth = Boolean(getSession()) || sessionStorage.getItem("35mm-auth") === "true";
       setIsAuthenticated(isAuth);
     };
+    const handleLogoutEvent = () => {
+      setIsAuthenticated(false);
+    };
     window.addEventListener("35mm:auth-changed", handleAuthEvent);
-    window.addEventListener("35mm:logout", handleAuthEvent);
+    window.addEventListener("35mm:logout", handleLogoutEvent);
     return () => {
+      cleanupSupabase();
+      unsubAuth();
       window.removeEventListener("35mm:auth-changed", handleAuthEvent);
-      window.removeEventListener("35mm:logout", handleAuthEvent);
+      window.removeEventListener("35mm:logout", handleLogoutEvent);
     };
   }, []);
 

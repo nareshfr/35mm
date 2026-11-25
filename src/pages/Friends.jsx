@@ -104,8 +104,11 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   }, [directory.suggested, search]);
 
   const circleItems = useMemo(() => {
+    const realFollowing = (directory.following || []).filter((u) => u.isRealUser);
     const followed =
-      directory.following && directory.following.length > 0
+      realFollowing.length > 0
+        ? realFollowing
+        : directory.following && directory.following.length > 0
         ? directory.following
         : directory.all;
 
@@ -123,8 +126,18 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
       ];
 
       candidates.forEach((media) => {
-        const rating = Number(media.rating || media.userRating || media.friendRating || 4.5);
-        if (rating < 4.5) return;
+        const rawRating =
+          media.rating !== null && media.rating !== undefined
+            ? Number(media.rating)
+            : Number(media.userRating || media.friendRating || 0);
+        const isCompleted = String(media.status || "").toLowerCase() === "completed";
+
+        if (friend.isRealUser) {
+          if (rawRating < 4.0 && !isCompleted) return;
+        } else {
+          const fallbackRating = rawRating > 0 ? rawRating : 4.5;
+          if (fallbackRating < 4.5) return;
+        }
 
         const key = (media.title || "").toLowerCase().trim();
         if (!key || seenTitles.has(key)) return;
@@ -134,12 +147,17 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           ...media,
           friendName: friendFirstName,
           friendAvatar,
-          friendRating: rating,
+          friendRating: rawRating > 0 ? rawRating : friend.isRealUser ? null : 4.5,
         });
       });
     });
 
-    list.sort((a, b) => b.friendRating - a.friendRating);
+    list.sort((a, b) => {
+      const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+      const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+      if (tB !== tA) return tB - tA;
+      return (b.friendRating || 0) - (a.friendRating || 0);
+    });
     return list.slice(0, 10);
   }, [directory.following, directory.all]);
 
