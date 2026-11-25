@@ -239,6 +239,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     };
   }, []);
 
+  // @migration → `user_settings` table
   const [isWrapDismissed, setIsWrapDismissed] = useState(() => {
     if (typeof window === "undefined") return false;
     try {

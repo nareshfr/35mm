@@ -10,22 +10,7 @@ import { POSTER_MAP, TRAKT_CATALOG } from "../lib/trakt";
 import { fetchTmdbMediaImages } from "../lib/tmdb";
 import { allMedia } from "../data/mockData";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
-
-const TRAKT_SEARCH_BASE = "https://api.trakt.tv/search";
-const TRAKT_API_VERSION = "2";
-
-// Public Trakt Client ID only (NEVER include client secret in frontend code)
-const TRAKT_CLIENT_ID = import.meta.env?.VITE_TRAKT_CLIENT_ID || "";
-
-function isUsableClientId(clientId) {
-  if (!clientId) return false;
-  const trimmed = clientId.trim();
-  return (
-    trimmed.length > 0 &&
-    trimmed !== "your_trakt_client_id_here" &&
-    trimmed !== "35mm-public-client-id"
-  );
-}
+import { buildTraktRequest } from "./apiConfig";
 
 /**
  * Normalize strings for resilient local matching (handles e.g. "Dune 2" -> "Dune: Part Two")
@@ -235,20 +220,17 @@ export async function searchMedia(query, type) {
 
   const searchType = type === "movie" || type === "show" ? type : "movie,show";
 
-  if (isUsableClientId(TRAKT_CLIENT_ID)) {
-    const url = new URL(`${TRAKT_SEARCH_BASE}/${searchType}`);
-    url.searchParams.set("query", cleanQuery);
-    url.searchParams.set("extended", "full");
-    url.searchParams.set("limit", "8");
+  const reqConfig = buildTraktRequest(`/search/${searchType}`, {
+    query: cleanQuery,
+    extended: "full",
+    limit: 8,
+  });
 
+  if (reqConfig) {
     try {
-      const response = await fetch(url.toString(), {
+      const response = await fetch(reqConfig.url, {
         method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          "trakt-api-version": TRAKT_API_VERSION,
-          "trakt-api-key": TRAKT_CLIENT_ID,
-        },
+        headers: reqConfig.headers,
       });
 
       if (response.ok) {

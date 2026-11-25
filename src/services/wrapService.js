@@ -9,6 +9,7 @@ import { getSocialDirectory } from "./socialService";
 import { currentUser, friendsList, allMedia } from "../data/mockData";
 import { resolveMediaPoster, isInvalidPoster } from "./posterHydration";
 
+/** @migration → `user_settings.wrap_public` column */
 const WRAP_PRIVACY_KEY = "35mm_wrap_privacy";
 
 /**

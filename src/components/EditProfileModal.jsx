@@ -2,6 +2,7 @@ import { useState } from "react";
 import { X, Check, Lock, AlertTriangle, Upload } from "lucide-react";
 import { updateProfile } from "../services/socialService";
 import { deleteAccount } from "../services/authService";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 
 const BANNER_PRESETS = [
   { id: "blade-runner", label: "Blade Runner", url: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80" },
@@ -17,6 +18,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
   const [archetype, setArchetype] = useState(user?.archetype || "");
   const [primaryMedium, setPrimaryMedium] = useState(user?.primaryMedium || "");
   const [banner, setBanner] = useState(user?.banner || BANNER_PRESETS[0].url);
+  const [bannerError, setBannerError] = useState("");
   const [isPrivate, setIsPrivate] = useState(() => Boolean(user?.isPrivate));
   const [isSaving, setIsSaving] = useState(false);
 
@@ -35,6 +37,12 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const safeBanner = sanitizeImageUrl(banner);
+    if (banner && banner.trim() && !safeBanner) {
+      setBannerError("Banner URL must use https://, http://, or a valid raster image.");
+      return;
+    }
+    setBannerError("");
     setIsSaving(true);
     const updated = await updateProfile({
       name,
@@ -42,7 +50,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
       archetype,
       primaryMedium,
       isPrivate,
-      banner,
+      banner: safeBanner || BANNER_PRESETS[0].url,
     });
     setIsSaving(false);
     onSave?.(updated);
@@ -51,15 +59,35 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
 
   const handleBannerUpload = (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (typeof reader.result === "string") {
-          setBanner(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+
+    const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
+
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setBannerError("Please upload a JPEG, PNG, WebP, or GIF image.");
+      e.target.value = "";
+      return;
     }
+    if (file.size > MAX_SIZE) {
+      setBannerError("Image must be under 5 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    setBannerError("");
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === "string") {
+        const safe = sanitizeImageUrl(reader.result);
+        if (safe) {
+          setBanner(safe);
+        } else {
+          setBannerError("Invalid image format.");
+        }
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleExecuteDelete = async () => {
@@ -159,7 +187,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                   <span>Upload local</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
                     onChange={handleBannerUpload}
                     className="hidden"
                   />
@@ -169,7 +197,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
               {/* Banner Live Preview */}
               <div className="relative h-24 w-full rounded-xl overflow-hidden border border-[var(--mv-border)] bg-black/40">
                 <img
-                  src={banner}
+                  src={sanitizeImageUrl(banner) || BANNER_PRESETS[0].url}
                   alt="Banner preview"
                   className="h-full w-full object-cover"
                 />
@@ -210,9 +238,17 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                   type="url"
                   placeholder="Or paste custom image URL..."
                   value={banner}
-                  onChange={(e) => setBanner(e.target.value)}
+                  onChange={(e) => {
+                    setBannerError("");
+                    setBanner(e.target.value);
+                  }}
                   className="w-full rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-3 py-2 text-xs text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)] transition-colors"
                 />
+                {bannerError && (
+                  <p role="alert" className="mt-1.5 text-[11px] font-medium text-rose-400">
+                    {bannerError}
+                  </p>
+                )}
               </div>
             </div>
 

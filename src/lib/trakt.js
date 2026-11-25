@@ -4,14 +4,7 @@
  */
 
 import { fetchTmdbMediaImages } from "./tmdb";
-
-const TRAKT_BASE_URL = "https://api.trakt.tv";
-const TRAKT_API_VERSION = "2";
-
-// Read from Vite environment or default to client placeholder
-const TRAKT_CLIENT_ID =
-  import.meta.env?.VITE_TRAKT_CLIENT_ID ||
-  "35mm-public-client-id";
+import { buildTraktRequest } from "../services/apiConfig";
 
 /**
  * Verified CORS-friendly TMDB CDN posters for Trakt titles
@@ -626,28 +619,15 @@ export function resolvePoster(item, fallbackUrl = "") {
  * Core Trakt API fetch wrapper
  */
 async function traktRequest(endpoint, params = {}) {
-  // If no Trakt client ID is configured, fail early to allow instant catalog fallback
-  if (!TRAKT_CLIENT_ID || TRAKT_CLIENT_ID === "35mm-public-client-id") {
+  const reqConfig = buildTraktRequest(endpoint, params);
+  if (!reqConfig) {
     return null;
   }
 
-  const url = new URL(`${TRAKT_BASE_URL}${endpoint}`);
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== null) {
-      url.searchParams.append(key, String(value));
-    }
-  });
-
-  const headers = {
-    "Content-Type": "application/json",
-    "trakt-api-version": TRAKT_API_VERSION,
-    "trakt-api-key": TRAKT_CLIENT_ID,
-  };
-
   try {
-    const res = await fetch(url.toString(), {
+    const res = await fetch(reqConfig.url, {
       method: "GET",
-      headers,
+      headers: reqConfig.headers,
     });
 
     if (!res.ok) {

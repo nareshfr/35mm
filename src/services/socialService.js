@@ -7,7 +7,9 @@
  */
 
 import { currentUser, friendsList } from "../data/mockData";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 
+/** @migration → `social_graph` table (follower_id, followee_id + RLS) */
 const SOCIAL_STORAGE_KEY = "35mm_social_state";
 const SOCIAL_EVENT = "35mm:social-updated";
 
@@ -279,7 +281,7 @@ export async function getProfile(idOrHandle) {
       ? Boolean(overrides.isPrivate)
       : Boolean(user.isPrivate);
 
-  return {
+  const merged = {
     ...user,
     ...overrides,
     isPrivate,
@@ -289,6 +291,13 @@ export async function getProfile(idOrHandle) {
     followsYou,
     isOwnProfile: isCurrent,
   };
+  if (merged.banner) {
+    merged.banner = sanitizeImageUrl(merged.banner) || user.banner;
+  }
+  if (merged.avatar) {
+    merged.avatar = sanitizeImageUrl(merged.avatar) || user.avatar;
+  }
+  return merged;
 }
 
 /**
@@ -453,10 +462,21 @@ export async function unfollowUser(idOrHandle) {
  * TODO: Replace with REST API call PATCH /api/users/me
  */
 export async function updateProfile(updates = {}) {
+  const sanitizedUpdates = { ...updates };
+  if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, "banner")) {
+    const safe = sanitizeImageUrl(sanitizedUpdates.banner);
+    if (safe) sanitizedUpdates.banner = safe;
+    else delete sanitizedUpdates.banner;
+  }
+  if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, "avatar")) {
+    const safe = sanitizeImageUrl(sanitizedUpdates.avatar);
+    if (safe) sanitizedUpdates.avatar = safe;
+    else delete sanitizedUpdates.avatar;
+  }
   const state = readSocialState();
   state.profileOverrides[currentUser.id] = {
     ...state.profileOverrides[currentUser.id],
-    ...updates,
+    ...sanitizedUpdates,
     updatedAt: new Date().toISOString(),
   };
   writeSocialState(state);

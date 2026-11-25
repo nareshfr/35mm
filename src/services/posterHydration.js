@@ -11,12 +11,10 @@
  */
 
 import { POSTER_MAP } from "../lib/trakt";
+import { API_BASE_URL, buildTmdbUrl, getAuthHeaders } from "./apiConfig";
 
-const TMDB_API_KEY = (
-  import.meta.env?.VITE_TMDB_API_KEY || "5fb6971b54730e6da0539039ae0d8c1d"
-).trim();
-const TMDB_BASE_URL = "https://api.themoviedb.org/3";
 const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
+/** @migration → server Redis/CDN cache (hide TMDB key from client) */
 const CACHE_STORAGE_KEY = "35mm_poster_cache_v2";
 
 // Dead TMDB hashes known to return 404
@@ -136,11 +134,13 @@ export async function resolveMediaPoster(item) {
     const isTv = cat === "Shows";
     const endpoint = isTv ? "tv" : "movie";
 
+    const fetchOpts = API_BASE_URL ? { headers: getAuthHeaders() } : undefined;
+
     // Try direct ID lookup if tmdbId is present
-    if (item.tmdbId && TMDB_API_KEY) {
+    const directUrl = item.tmdbId ? buildTmdbUrl(`/${endpoint}/${item.tmdbId}`) : null;
+    if (directUrl) {
       try {
-        const url = `${TMDB_BASE_URL}/${endpoint}/${item.tmdbId}?api_key=${TMDB_API_KEY}`;
-        const res = await fetch(url);
+        const res = await fetch(directUrl, fetchOpts);
         if (res.ok) {
           const data = await res.json();
           if (data.poster_path) {
@@ -160,17 +160,13 @@ export async function resolveMediaPoster(item) {
     }
 
     // Search TMDB by title (+ optional year)
-    if (TMDB_API_KEY) {
+    const searchUrl = buildTmdbUrl(`/search/${endpoint}`, {
+      query: item.title,
+      ...(item.year ? (isTv ? { first_air_date_year: item.year } : { year: item.year }) : {}),
+    });
+    if (searchUrl) {
       try {
-        const yearParam = item.year
-          ? isTv
-            ? `&first_air_date_year=${item.year}`
-            : `&year=${item.year}`
-          : "";
-        const searchUrl = `${TMDB_BASE_URL}/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(
-          item.title
-        )}${yearParam}`;
-        const res = await fetch(searchUrl);
+        const res = await fetch(searchUrl, fetchOpts);
         if (res.ok) {
           const data = await res.json();
           const hit =

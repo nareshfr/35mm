@@ -3,10 +3,9 @@
  * Powers dynamic poster & backdrop resolution using Trakt's ids.tmdb
  */
 
-const TMDB_BASE_URL = "https://api.themoviedb.org/3";
-export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
+import { API_BASE_URL, buildTmdbUrl, getAuthHeaders } from "../services/apiConfig";
 
-const TMDB_API_KEY = (import.meta.env?.VITE_TMDB_API_KEY || "").trim();
+export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 
 // In-memory cache for resolved TMDB paths: tmdbId -> { poster, backdrop }
 const tmdbCache = new Map();
@@ -52,14 +51,13 @@ export async function fetchTmdbMediaImages(tmdbId, type = "movie") {
     }
   }
 
-  if (!TMDB_API_KEY) {
+  const url = buildTmdbUrl(`/${endpoint}/${tmdbId}`);
+  if (!url) {
     return null;
   }
 
-  const url = `${TMDB_BASE_URL}/${endpoint}/${tmdbId}?api_key=${TMDB_API_KEY}`;
-
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, API_BASE_URL ? { headers: getAuthHeaders() } : undefined);
     if (!res.ok) return null;
 
     const data = await res.json();

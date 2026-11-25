@@ -5,6 +5,9 @@
  * Ready for REST API / Supabase / Firebase drop-in replacement.
  */
 
+import { apiFetch, isBackendConfigured } from "./apiConfig";
+
+/** @migration → httpOnly JWT cookie (server-issued, never client-readable) */
 const AUTH_STORAGE_KEY = "35mm_auth_session";
 const AUTH_EVENT = "35mm:auth-changed";
 
@@ -54,6 +57,20 @@ function setSession(session) {
 }
 
 export async function login({ identifier, password }) {
+  if (isBackendConfigured) {
+    const res = await apiFetch("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier, password }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.message || "Incorrect email/username or password.");
+    }
+    const session = await res.json();
+    setSession(session);
+    return session;
+  }
+
   await new Promise((r) => setTimeout(r, 400));
   if (password === "error" || (password && password.length < 4)) {
     throw new Error("Incorrect email/username or password.");
@@ -67,7 +84,7 @@ export async function login({ identifier, password }) {
       email: cleanId.includes("@") ? cleanId : `${cleanId}@35mm.app`,
       isGuest: false,
     },
-    token: "mock-jwt-token-35mm",
+    token: "__DEV_MOCK_TOKEN_DO_NOT_SHIP__",
     loggedInAt: new Date().toISOString(),
   };
   setSession(session);
@@ -75,6 +92,20 @@ export async function login({ identifier, password }) {
 }
 
 export async function signup({ username, email, password }) {
+  if (isBackendConfigured) {
+    const res = await apiFetch("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify({ username, email, password }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.message || "Unable to create account.");
+    }
+    const session = await res.json();
+    setSession(session);
+    return session;
+  }
+
   await new Promise((r) => setTimeout(r, 400));
   const cleanHandle = (username || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
   if (cleanHandle.length < 3) {
@@ -94,7 +125,7 @@ export async function signup({ username, email, password }) {
       email: email || `${cleanHandle}@35mm.app`,
       isGuest: false,
     },
-    token: "mock-jwt-token-35mm",
+    token: "__DEV_MOCK_TOKEN_DO_NOT_SHIP__",
     loggedInAt: new Date().toISOString(),
   };
   setSession(session);
@@ -113,7 +144,7 @@ export async function loginWithGoogle(chosenHandle = null) {
       isGuest: false,
       avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80",
     },
-    token: "mock-google-oauth-token-35mm",
+    token: "__DEV_MOCK_GOOGLE_TOKEN_DO_NOT_SHIP__",
     loggedInAt: new Date().toISOString(),
   };
   setSession(session);
@@ -129,7 +160,7 @@ export async function continueAsGuest() {
       email: "guest@35mm.app",
       isGuest: true,
     },
-    token: "mock-guest-token",
+    token: "__DEV_MOCK_GUEST_TOKEN_DO_NOT_SHIP__",
     loggedInAt: new Date().toISOString(),
   };
   setSession(session);
@@ -137,11 +168,21 @@ export async function continueAsGuest() {
 }
 
 export async function logout() {
+  if (isBackendConfigured) {
+    await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+  }
   setSession(null);
 }
 
 export async function deleteAccount() {
-  await new Promise((r) => setTimeout(r, 400));
+  if (isBackendConfigured) {
+    const res = await apiFetch("/api/auth/account", { method: "DELETE" });
+    if (!res.ok) {
+      throw new Error("Failed to delete account.");
+    }
+  } else {
+    await new Promise((r) => setTimeout(r, 400));
+  }
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem("35mm-auth");

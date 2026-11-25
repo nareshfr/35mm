@@ -1,5 +1,5 @@
 /**
- * Library Store Service (localStorage -> Future Database API)
+ * Library Store Service (localStorage → Future Database API)
  *
  * Manages persisted user library items under localStorage key `35mm_library`.
  * Every CRUD method is async/Promise-returning so migrating to a real backend
@@ -10,6 +10,7 @@ import { allMedia } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
 
+/** @migration → `library_items` table (user_id FK + RLS) */
 const STORAGE_KEY = "35mm_library";
 const LIBRARY_UPDATED_EVENT = "35mm:library-updated";
 
@@ -487,6 +488,7 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
   };
 }
 
+/** @migration → `watch_progress` table (user_id + media_id + progress) */
 const CONTINUE_PROGRESS_KEY = "35mm_continue_progress";
 
 /**

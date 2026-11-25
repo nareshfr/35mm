@@ -37,6 +37,7 @@ import SocialFollowModal from "../components/SocialFollowModal";
 import EditProfileModal from "../components/EditProfileModal";
 import { openMediaDetail } from "../services/mediaDetails";
 import GalaxyIcon from "../components/GalaxyIcon";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 
 export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOpenFusion, onOpenWrap, onLogout }) {
   const [activeTab, setActiveTab] = useState("favorites"); // 'favorites' | 'dna' (for mobile tab switcher)
@@ -81,6 +82,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  // @migration → `user_preferences.pinned_favourites` column
   const [pinnedIds, setPinnedIds] = useState(() => {
     if (typeof window === "undefined") return ["m1", "m2", "m3"];
     try {
@@ -453,7 +455,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
         }}
       >
         <img
-          src={profileUser.banner}
+          src={
+            sanitizeImageUrl(profileUser.banner) ||
+            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80"
+          }
           alt=""
           className="h-full w-full object-cover opacity-40 dark:opacity-35"
           onError={(e) => {
@@ -520,7 +525,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             <div className="flex items-center gap-4">
               <div className="relative shrink-0">
                 <img
-                  src={profileUser.avatar}
+                  src={
+                    sanitizeImageUrl(profileUser.avatar) ||
+                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80"
+                  }
                   alt={profileUser.name}
                   className="h-20 w-20 rounded-2xl border-4 border-[var(--mv-bg)] object-cover shadow-md"
                   onError={(e) => {
@@ -743,7 +751,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               )}
               <div className="relative shrink-0">
                 <img
-                  src={profileUser.avatar}
+                  src={
+                    sanitizeImageUrl(profileUser.avatar) ||
+                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80"
+                  }
                   alt={profileUser.name}
                   className="h-24 w-24 rounded-2xl border-4 border-[var(--mv-bg)] object-cover shadow-md"
                   onError={(e) => {
