@@ -11,18 +11,242 @@ import {
   Maximize2,
   Minimize2,
   ChevronRight,
+  Search,
+  Plus,
 } from "lucide-react";
 import {
   getLibrary,
   subscribeLibrary,
+  addWatchedItems,
   addWatchlistItems,
   hydrateLibraryPosters,
   markItemComplete,
+  toggleFavoriteItem,
 } from "../services/libraryStore";
 import { searchMedia } from "../services/mediaSearch";
 import { openMediaDetail } from "../services/mediaDetails";
-import { isInvalidPoster } from "../services/posterHydration";
+import { isInvalidPoster, resolveMediaPoster } from "../services/posterHydration";
+import { formatCompletedDate, getTodayDateString } from "../utils/completionDate";
+import { allMedia } from "../data/mockData";
 import FlexCarousel from "../components/FlexCarousel";
+
+const STARTER_ESSENTIALS = [
+  allMedia.find((m) => m.title === "Interstellar"),
+  allMedia.find((m) => m.title === "Parasite"),
+  allMedia.find((m) => m.title === "The Dark Knight"),
+  allMedia.find((m) => m.title === "Dune: Part Two"),
+  allMedia.find((m) => m.title === "Breaking Bad"),
+  allMedia.find((m) => m.title === "Severance"),
+  {
+    id: "s-aot",
+    traktId: 1429,
+    tmdbId: 1429,
+    slug: "attack-on-titan-2013",
+    title: "Attack on Titan",
+    category: "Shows",
+    year: 2013,
+    genres: ["Animation", "Action", "Dark Fantasy"],
+    poster: "https://image.tmdb.org/t/p/w500/hTP1DtLGFamjfu8WqjnuQdP1n4i.jpg",
+    description: "Humanity fights for survival behind giant walls against colossal humanoid Titans.",
+  },
+  allMedia.find((m) => m.title === "Project Hail Mary"),
+  {
+    id: "b-dune",
+    title: "Dune",
+    category: "Books",
+    year: 1965,
+    genres: ["Sci-Fi", "Adventure"],
+    poster: "https://covers.openlibrary.org/b/id/10591731-L.jpg",
+    description: "Paul Atreides navigates desert politics and prophecy on the planet Arrakis.",
+  },
+  allMedia.find((m) => m.title === "The Three-Body Problem"),
+  allMedia.find((m) => m.title === "Berserk"),
+  allMedia.find((m) => m.title === "Monster"),
+  allMedia.find((m) => m.title === "Vinland Saga"),
+].filter(Boolean);
+
+function focusGlobalSearchBar() {
+  if (typeof document === "undefined") return;
+  const input = document.querySelector(".mv-search-input");
+  if (input) {
+    input.focus();
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+function StarterEmptyState({ category, totalLibraryCount, onQuickLog }) {
+  const [hydratedPosters, setHydratedPosters] = useState({});
+  const [busyKey, setBusyKey] = useState(null);
+
+  const suggestions = useMemo(() => {
+    if (category === "All") {
+      // Balanced mix across Movies, Shows, Books, Manga (8 essentials)
+      const picks = [
+        "Interstellar",
+        "Parasite",
+        "Breaking Bad",
+        "Severance",
+        "Attack on Titan",
+        "Project Hail Mary",
+        "Berserk",
+        "Monster",
+      ];
+      return picks
+        .map((t) => STARTER_ESSENTIALS.find((m) => m.title === t))
+        .filter(Boolean);
+    }
+    return STARTER_ESSENTIALS.filter((m) => m.category === category).slice(0, 6);
+  }, [category]);
+
+  useEffect(() => {
+    let active = true;
+    suggestions.forEach((item) => {
+      if (isInvalidPoster(item.poster)) {
+        resolveMediaPoster(item).then((res) => {
+          if (active && res?.poster) {
+            setHydratedPosters((prev) => ({ ...prev, [item.title]: res.poster }));
+          }
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [suggestions]);
+
+  const handleAction = async (e, item, mode) => {
+    e.stopPropagation();
+    const key = `${item.title}-${mode}`;
+    setBusyKey(key);
+    try {
+      const enriched = {
+        ...item,
+        poster: hydratedPosters[item.title] || item.poster,
+      };
+      if (mode === "done") {
+        await addWatchedItems([
+          {
+            ...enriched,
+            status: "Completed",
+            completedAt: getTodayDateString(),
+            completedPrecision: "day",
+          },
+        ]);
+      } else {
+        await addWatchlistItems([enriched]);
+      }
+      onQuickLog?.();
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const isBrandNew = totalLibraryCount === 0;
+
+  return (
+    <div className="space-y-8 py-4 sm:py-6">
+      {/* Clean Editorial Empty Header (Unboxed) */}
+      <div className="flex flex-col items-start justify-between gap-4 border-b border-black/[0.06] dark:border-white/[0.08] pb-6 sm:flex-row sm:items-end">
+        <div className="space-y-1.5">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            {isBrandNew ? "Start your 35mm archive" : `No ${category} archived yet`}
+          </h2>
+          <p className="max-w-lg text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed">
+            {isBrandNew
+              ? "Mark your first title as Completed, In Progress, or Planned — or quick-add from essentials below."
+              : `Search for ${category.toLowerCase()} above or 1-tap add an essential below to start your ${category.toLowerCase()} shelf.`}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={focusGlobalSearchBar}
+          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[var(--mv-accent)] px-4 py-2 text-xs font-semibold text-[var(--mv-active-text)] shadow-xs transition-all hover:opacity-90 active:scale-95 cursor-pointer"
+        >
+          <Search className="h-3.5 w-3.5" />
+          <span>{isBrandNew ? "Search a title" : `Search ${category}`}</span>
+        </button>
+      </div>
+
+      {/* Curated 1-Tap Starter Shelf */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#e11d48]">
+            QUICK START · ESSENTIALS
+          </span>
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            Tap a poster for rating & notes
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+          {suggestions.map((item) => {
+            const posterSrc = hydratedPosters[item.title] || item.poster;
+            const isBusyDone = busyKey === `${item.title}-done`;
+            const isBusyPlan = busyKey === `${item.title}-plan`;
+
+            return (
+              <article
+                key={item.id || item.title}
+                onClick={() => openMediaDetail({ ...item, poster: posterSrc })}
+                className="group flex flex-col cursor-pointer"
+              >
+                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-black/8 dark:border-white/10 bg-zinc-900/10 dark:bg-white/5 shadow-xs transition-all duration-200 group-hover:border-[#e11d48]/50">
+                  {posterSrc ? (
+                    <img
+                      src={posterSrc}
+                      alt={item.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center p-3 text-center text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                      {item.title}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-2">
+                  <h4
+                    className="line-clamp-1 text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-[#e11d48] transition-colors"
+                    title={item.title}
+                  >
+                    {item.title}
+                  </h4>
+                  <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
+                    {item.year} · {item.category}
+                  </p>
+                </div>
+
+                {/* Compact Dual 1-Tap Quick-Log Controls */}
+                <div className="mt-2 flex gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isBusyDone || isBusyPlan}
+                    onClick={(e) => handleAction(e, item, "done")}
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-black/10 dark:border-white/12 bg-black/[0.03] dark:bg-white/[0.06] px-2 py-1 text-[11px] font-semibold text-zinc-900 dark:text-zinc-100 hover:border-[#e11d48]/50 hover:bg-[#e11d48]/10 hover:text-[#e11d48] transition-colors active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>Done</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusyDone || isBusyPlan}
+                    onClick={(e) => handleAction(e, item, "plan")}
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-black/10 dark:border-white/12 bg-black/[0.03] dark:bg-white/[0.06] px-2 py-1 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 hover:border-black/25 dark:hover:border-white/25 hover:text-zinc-900 dark:hover:text-white transition-colors active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Plan</span>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const FORMATS = ["All", "Movies", "Shows", "Books", "Manga"];
 
@@ -295,12 +519,16 @@ function FramelessPosterCard({
             </>
           ) : (
             <>
-              <span className="tabular-nums">
-                {media.year ? `${media.year} · ` : ""}
+              <span className="tabular-nums truncate">
+                {media.status === "Completed" && media.completedAt
+                  ? `${formatCompletedDate(media.completedAt, media.completedPrecision || "day")} · `
+                  : media.year
+                  ? `${media.year} · `
+                  : ""}
                 {media.category}
               </span>
               {media.rating && (
-                <span className="tabular-nums text-amber-400 font-medium">★ {media.rating}</span>
+                <span className="tabular-nums text-amber-400 font-medium shrink-0">★ {media.rating}</span>
               )}
             </>
           )}
@@ -317,7 +545,6 @@ export default function Library({ searchQuery = "" }) {
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [completedViewMode, setCompletedViewMode] = useState("reel");
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [favorites, setFavorites] = useState(() => new Set(["m1", "m4", "s1", "mg1"]));
   const [traktResults, setTraktResults] = useState([]);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 768 : false
@@ -432,13 +659,8 @@ export default function Library({ searchQuery = "" }) {
     return keys;
   }, [libraryItems]);
 
-  const toggleFavorite = (id) => {
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggleFavorite = async (id) => {
+    await toggleFavoriteItem(id);
   };
 
   // Filtered by Category + Search (used for Grouped Shelves)
@@ -507,15 +729,21 @@ export default function Library({ searchQuery = "" }) {
   // Carousel items for Completed reel
   const completedCarouselItems = useMemo(() => {
     const sourceList = layoutMode === "shelves" ? completedItems : classicFilteredMedia;
-    return sourceList.map((item) => ({
-      src: isInvalidPoster(item.poster) ? "" : item.poster,
-      alt: item.title,
-      title: item.title,
-      subtitle: `${item.year || ""} · ${item.category || item.type || ""}${
-        item.rating ? ` · ★ ${item.rating}` : ""
-      }`,
-      media: item,
-    }));
+    return sourceList.map((item) => {
+      const dateStr =
+        item.status === "Completed" && item.completedAt
+          ? formatCompletedDate(item.completedAt, item.completedPrecision || "day")
+          : item.year || "";
+      return {
+        src: isInvalidPoster(item.poster) ? "" : item.poster,
+        alt: item.title,
+        title: item.title,
+        subtitle: `${dateStr} · ${item.category || item.type || ""}${
+          item.rating ? ` · ★ ${item.rating}` : ""
+        }`,
+        media: item,
+      };
+    });
   }, [layoutMode, completedItems, classicFilteredMedia]);
 
   return (
@@ -565,8 +793,17 @@ export default function Library({ searchQuery = "" }) {
       {/* 2. MAIN CONTENT                                                */}
       {/* ============================================================== */}
       {isLoadingLibrary ? (
-        <div className="rounded-2xl border border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
-          Loading your library...
+        <div className="space-y-8 animate-pulse py-2">
+          <div className="h-5 w-36 rounded-md bg-black/[0.06] dark:bg-white/[0.08]" />
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="space-y-2">
+                <div className="aspect-[2/3] w-full rounded-xl bg-black/[0.05] dark:bg-white/[0.06]" />
+                <div className="h-3 w-3/4 rounded bg-black/[0.05] dark:bg-white/[0.06]" />
+                <div className="h-2.5 w-1/2 rounded bg-black/[0.04] dark:bg-white/[0.05]" />
+              </div>
+            ))}
+          </div>
         </div>
       ) : layoutMode === "shelves" ? (
         /* ------------------------------------------------------------ */
@@ -594,7 +831,7 @@ export default function Library({ searchQuery = "" }) {
                     <FramelessPosterCard
                       media={media}
                       type="inProgress"
-                      isFavorite={favorites.has(media.id) || media.favorite}
+                      isFavorite={Boolean(media.favorite)}
                       onToggleFavorite={() => toggleFavorite(media.id)}
                       onOpenDetail={() => openMediaDetail(media)}
                     />
@@ -625,7 +862,7 @@ export default function Library({ searchQuery = "" }) {
                     <FramelessPosterCard
                       media={media}
                       type="planned"
-                      isFavorite={favorites.has(media.id) || media.favorite}
+                      isFavorite={Boolean(media.favorite)}
                       onToggleFavorite={() => toggleFavorite(media.id)}
                       onOpenDetail={() => openMediaDetail(media)}
                       onMarkComplete={async () => {
@@ -711,7 +948,7 @@ export default function Library({ searchQuery = "" }) {
                       key={media.id}
                       media={media}
                       type="completed"
-                      isFavorite={favorites.has(media.id) || media.favorite}
+                      isFavorite={Boolean(media.favorite)}
                       onToggleFavorite={() => toggleFavorite(media.id)}
                       onOpenDetail={() => openMediaDetail(media)}
                     />
@@ -724,20 +961,17 @@ export default function Library({ searchQuery = "" }) {
           {/* Empty State when 0 items in all shelves for this format */}
           {inProgressItems.length === 0 &&
             plannedItems.length === 0 &&
-            completedItems.length === 0 && (
+            completedItems.length === 0 &&
+            (effectiveSearchQuery.trim() ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
-                <p>No titles found in {category === "All" ? "your library" : category}.</p>
-                {category !== "All" && (
-                  <button
-                    type="button"
-                    onClick={() => setCategory("All")}
-                    className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-crimson,#f43f5e)] hover:underline cursor-pointer"
-                  >
-                    <span>View all formats</span>
-                  </button>
-                )}
+                <p>No titles found matching "{effectiveSearchQuery.trim()}".</p>
               </div>
-            )}
+            ) : (
+              <StarterEmptyState
+                category={category}
+                totalLibraryCount={libraryItems.length}
+              />
+            ))}
         </div>
       ) : (
         /* ------------------------------------------------------------ */
@@ -883,12 +1117,12 @@ export default function Library({ searchQuery = "" }) {
                           toggleFavorite(media.id);
                         }}
                         aria-label={
-                          favorites.has(media.id) || media.favorite
+                          media.favorite
                             ? "Remove favorite"
                             : "Mark as favorite"
                         }
                         title={
-                          favorites.has(media.id) || media.favorite
+                          media.favorite
                             ? "Favorite"
                             : "Mark as favorite"
                         }
@@ -896,7 +1130,7 @@ export default function Library({ searchQuery = "" }) {
                       >
                         <Heart
                           className={`h-3 w-3 transition-colors duration-150 ${
-                            favorites.has(media.id) || media.favorite
+                            media.favorite
                               ? "fill-[var(--accent-crimson,#f43f5e)] text-[var(--accent-crimson,#f43f5e)]"
                               : "text-white"
                           }`}
@@ -918,7 +1152,9 @@ export default function Library({ searchQuery = "" }) {
                             )}
                           </div>
                           <span className="text-[var(--mv-muted)] tabular-nums">
-                            {media.year}
+                            {media.status === "Completed" && media.completedAt
+                              ? formatCompletedDate(media.completedAt, media.completedPrecision || "day")
+                              : media.year}
                           </span>
                         </div>
 
@@ -954,6 +1190,11 @@ export default function Library({ searchQuery = "" }) {
                 ))}
               </div>
             )
+          ) : !effectiveSearchQuery.trim() && statusFilter === "All Status" ? (
+            <StarterEmptyState
+              category={category}
+              totalLibraryCount={libraryItems.length}
+            />
           ) : (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
               <p>No titles found matching your search and filter criteria.</p>

@@ -14,9 +14,7 @@ import { getLibraryItem } from "./libraryStore";
 import { allMedia, featuredHighlight } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
-
-const TMDB_BASE_URL = "https://api.themoviedb.org/3";
-const TMDB_API_KEY = (import.meta.env?.VITE_TMDB_API_KEY || "").trim();
+import { API_BASE_URL, TMDB_API_KEY, buildTmdbUrl, getAuthHeaders } from "./apiConfig";
 
 /**
  * Event name for globally triggering the Media Detail Drawer.
@@ -280,7 +278,7 @@ const tmdbDetailsCache = new Map();
  * Quick search to resolve TMDB ID if item only has title/year
  */
 async function searchTmdbId(title, category = "Movies", year = null) {
-  if (!title || !TMDB_API_KEY) return null;
+  if (!title) return null;
   const isTv =
     category === "Shows" ||
     category === "TV" ||
@@ -288,14 +286,14 @@ async function searchTmdbId(title, category = "Movies", year = null) {
     category === "show";
   const endpoint = isTv ? "tv" : "movie";
 
+  const url = buildTmdbUrl(`/search/${endpoint}`, {
+    query: title,
+    ...(year ? (isTv ? { first_air_date_year: year } : { primary_release_year: year }) : {}),
+  });
+  if (!url) return null;
+
   try {
-    let url = `${TMDB_BASE_URL}/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(
-      title
-    )}`;
-    if (year) {
-      url += isTv ? `&first_air_date_year=${year}` : `&primary_release_year=${year}`;
-    }
-    const res = await fetch(url);
+    const res = await fetch(url, API_BASE_URL ? { headers: getAuthHeaders() } : undefined);
     if (!res.ok) return null;
     const data = await res.json();
     return data.results?.[0]?.id || null;
@@ -308,7 +306,7 @@ async function searchTmdbId(title, category = "Movies", year = null) {
  * Fetch YouTube trailer and real cast credits with profile headshots from TMDB
  */
 async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
-  if (!tmdbId || !TMDB_API_KEY) return null;
+  if (!tmdbId) return null;
   const isTv =
     category === "Shows" ||
     category === "TV" ||
@@ -335,21 +333,24 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
     }
   }
 
-  const url = `${TMDB_BASE_URL}/${endpoint}/${tmdbId}?api_key=${TMDB_API_KEY}&append_to_response=videos,credits`;
+  const url = buildTmdbUrl(`/${endpoint}/${tmdbId}`, { append_to_response: "videos,credits" });
+  if (!url) return null;
+  const fetchOpts = API_BASE_URL ? { headers: getAuthHeaders() } : undefined;
 
   try {
     let data = null;
-    const res = await fetch(url);
+    const res = await fetch(url, fetchOpts);
     if (res.ok) {
       data = await res.json();
     } else {
       // Fallback: direct credits endpoint
-      const creditsRes = await fetch(
-        `${TMDB_BASE_URL}/${endpoint}/${tmdbId}/credits?api_key=${TMDB_API_KEY}`
-      );
-      if (creditsRes.ok) {
-        const creditsData = await creditsRes.json();
-        data = { credits: creditsData };
+      const creditsUrl = buildTmdbUrl(`/${endpoint}/${tmdbId}/credits`);
+      if (creditsUrl) {
+        const creditsRes = await fetch(creditsUrl, fetchOpts);
+        if (creditsRes.ok) {
+          const creditsData = await creditsRes.json();
+          data = { credits: creditsData };
+        }
       }
     }
 
@@ -364,12 +365,13 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
     let castList = data.credits?.cast || [];
     if (!castList.length) {
       try {
-        const creditsRes = await fetch(
-          `${TMDB_BASE_URL}/${endpoint}/${tmdbId}/credits?api_key=${TMDB_API_KEY}`
-        );
-        if (creditsRes.ok) {
-          const creditsData = await creditsRes.json();
-          castList = creditsData.cast || [];
+        const creditsUrl = buildTmdbUrl(`/${endpoint}/${tmdbId}/credits`);
+        if (creditsUrl) {
+          const creditsRes = await fetch(creditsUrl, fetchOpts);
+          if (creditsRes.ok) {
+            const creditsData = await creditsRes.json();
+            castList = creditsData.cast || [];
+          }
         }
       } catch {
         // ignore
@@ -453,7 +455,7 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
     (userItem && userItem.tmdbId) ||
     localEnriched?.tmdbId;
 
-  if (!tmdbId && (category === "Movies" || category === "Shows") && TMDB_API_KEY) {
+  if (!tmdbId && (category === "Movies" || category === "Shows") && (API_BASE_URL || TMDB_API_KEY)) {
     tmdbId = await searchTmdbId(title, category, candidate.year);
   }
 
@@ -559,6 +561,8 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
     userProgressPct,
     userNote,
     isFavorite,
+    completedAt: userItem?.completedAt !== undefined ? userItem.completedAt : null,
+    completedPrecision: userItem?.completedPrecision !== undefined ? userItem.completedPrecision : null,
     libraryItem: userItem,
   };
 }
@@ -771,11 +775,12 @@ export async function getSeasonEpisodes(tmdbIdOrItem, seasonNumber = 1) {
     }
   }
 
-  // 1. If tmdbId exists and TMDB_API_KEY is available, fetch live TMDB
-  if (tmdbId && !isNaN(Number(tmdbId)) && TMDB_API_KEY) {
-    try {
-      const url = `${TMDB_BASE_URL}/tv/${tmdbId}/season/${sNum}?api_key=${TMDB_API_KEY}&language=en-US`;
-      const res = await fetch(url);
+  // 1. If tmdbId exists and proxy or TMDB_API_KEY is available, fetch live TMDB
+  if (tmdbId && !isNaN(Number(tmdbId)) && (API_BASE_URL || TMDB_API_KEY)) {
+    const seasonUrl = buildTmdbUrl(`/tv/${tmdbId}/season/${sNum}`, { language: "en-US" });
+    if (seasonUrl) {
+      try {
+        const res = await fetch(seasonUrl, API_BASE_URL ? { headers: getAuthHeaders() } : undefined);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.episodes) && data.episodes.length > 0) {
@@ -802,6 +807,7 @@ export async function getSeasonEpisodes(tmdbIdOrItem, seasonNumber = 1) {
       }
     } catch (err) {
       console.warn("TMDB Season episodes fetch failed, falling back to local catalog:", err);
+    }
     }
   }
 

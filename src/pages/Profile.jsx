@@ -20,29 +20,47 @@ import {
   ChevronDown,
   LayoutList,
   LayoutGrid,
+  LogOut,
 } from "lucide-react";
 import { currentUser, allMedia, friendsList } from "../data/mockData";
-import { getLibrary, subscribeLibrary, buildGenreChordMatrix } from "../services/libraryStore";
+import {
+  getLibrary,
+  subscribeLibrary,
+  buildGenreChordMatrix,
+  seedSampleLibrary,
+} from "../services/libraryStore";
+import { isRealSupabaseUser, getSession } from "../services/authService";
 import {
   getProfile,
   getMutualFollowers,
   followUser,
   unfollowUser,
   subscribeSocial,
+  updateProfile,
 } from "../services/socialService";
 import { isFriendWrapPublic } from "../services/wrapService";
-import TasteChordDiagram from "../components/TasteChordDiagram";
+import { classifyArchetype } from "../services/tasteFusionEngine";
+import TasteDnaSpectrum from "../components/TasteDnaSpectrum";
 import TasteFusionModal from "../components/TasteFusionModal";
 import SocialFollowModal from "../components/SocialFollowModal";
 import EditProfileModal from "../components/EditProfileModal";
 import { openMediaDetail } from "../services/mediaDetails";
 import GalaxyIcon from "../components/GalaxyIcon";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
+import { formatCompletedDate } from "../utils/completionDate";
 
 export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOpenFusion, onOpenWrap, onLogout }) {
   const [activeTab, setActiveTab] = useState("favorites"); // 'favorites' | 'dna' (for mobile tab switcher)
-  const [libraryItems, setLibraryItems] = useState(() => allMedia);
+  const [libraryItems, setLibraryItems] = useState(() =>
+    isRealSupabaseUser() ? [] : allMedia
+  );
+  const [isSeeding, setIsSeeding] = useState(false);
+  const [seedStatus, setSeedStatus] = useState("");
   const [showFusionModal, setShowFusionModal] = useState(false);
   const [socialProfile, setSocialProfile] = useState(null);
+  const [loadedProfileKey, setLoadedProfileKey] = useState(null);
+  const [hasLoadedLibrary, setHasLoadedLibrary] = useState(false);
+  const [mlArchetype, setMlArchetype] = useState(null);
   const [mutualFollowers, setMutualFollowers] = useState([]);
   const [showSocialModal, setShowSocialModal] = useState(false);
   const [socialModalTab, setSocialModalTab] = useState("followers");
@@ -81,6 +99,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  // @migration → `user_preferences.pinned_favourites` column
   const [pinnedIds, setPinnedIds] = useState(() => {
     if (typeof window === "undefined") return ["m1", "m2", "m3"];
     try {
@@ -126,6 +145,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       } catch (err) {
         console.error(err);
       }
+      updateProfile({ pinnedMediaIds: next }).catch(() => {});
       return next;
     });
   };
@@ -150,37 +170,67 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     window.dispatchEvent(new CustomEvent("mv-font-changed", { detail: newFont }));
   };
 
-  const isOwnProfile = !friendId || friendId === currentUser.id;
-  const activeFriend = !isOwnProfile ? friendsList.find((f) => f.id === friendId) : null;
-  const isFriendView = Boolean(activeFriend);
-  const baseUser = activeFriend ?? currentUser;
-
-  const profileUser = useMemo(() => {
-    return {
-      ...baseUser,
-      ...(socialProfile || {}),
-      stats: {
-        ...baseUser.stats,
-        ...(socialProfile?.stats || {}),
-      },
-    };
-  }, [baseUser, socialProfile]);
+  const sessionUser = getSession()?.user;
+  const normalizedFriendParam = String(friendId || "").replace(/^@/, "").toLowerCase();
+  const isOwnProfile =
+    !friendId ||
+    friendId === currentUser.id ||
+    Boolean(
+      sessionUser &&
+        !sessionUser.isGuest &&
+        (friendId === sessionUser.id ||
+          (sessionUser.username && normalizedFriendParam === sessionUser.username.toLowerCase()))
+    );
+  const mockFriend = !isOwnProfile
+    ? friendsList.find(
+        (f) =>
+          f.id === friendId ||
+          String(f.handle || "").replace(/^@/, "").toLowerCase() === normalizedFriendParam
+      )
+    : null;
+  const activeFriend = !isOwnProfile ? (socialProfile || mockFriend) : null;
+  const isFriendView = !isOwnProfile;
+  const targetId = friendId || currentUser.id;
+  const isLoadingProfile = loadedProfileKey !== targetId;
+  const isLoadingContent = isLoadingProfile || (isOwnProfile && isRealSupabaseUser() && !hasLoadedLibrary);
+  const emptyFriendSkeleton = {
+    id: friendId || "",
+    name: "Explorer",
+    handle: "@...",
+    avatar: currentUser.avatar,
+    banner: currentUser.banner,
+    bio: "",
+    archetype: "",
+    stats: { movies: 0, shows: 0, books: 0, manga: 0 },
+    followersCount: 0,
+    followingCount: 0,
+    favorites: [],
+  };
+  const baseUser = isOwnProfile ? currentUser : (mockFriend ?? emptyFriendSkeleton);
 
   const isNonFollowerOfPrivate = Boolean(
-    profileUser.isPrivate && !isOwnProfile && !profileUser.isFollowing
+    (socialProfile?.isPrivate ?? baseUser.isPrivate) &&
+      !isOwnProfile &&
+      !(socialProfile?.isFollowing ?? baseUser.isFollowing)
   );
 
   useEffect(() => {
     let active = true;
-    const targetId = friendId || currentUser.id;
 
-    getProfile(targetId).then((prof) => {
-      if (active && prof) {
-        setSocialProfile(prof);
-      }
-    });
+    getProfile(targetId)
+      .then((prof) => {
+        if (active && prof) {
+          setSocialProfile(prof);
+          if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
+            setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+          }
+        }
+      })
+      .finally(() => {
+        if (active) setLoadedProfileKey(targetId);
+      });
 
-    if (friendId && friendId !== currentUser.id) {
+    if (friendId && !isOwnProfile) {
       getMutualFollowers(targetId).then((mutuals) => {
         if (active) {
           setMutualFollowers(mutuals || []);
@@ -198,9 +248,12 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       getProfile(targetId).then((prof) => {
         if (active && prof) {
           setSocialProfile(prof);
+          if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
+            setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+          }
         }
       });
-      if (friendId && friendId !== currentUser.id) {
+      if (friendId && !isOwnProfile) {
         getMutualFollowers(targetId).then((mutuals) => {
           if (active) {
             setMutualFollowers(mutuals || []);
@@ -213,15 +266,19 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       active = false;
       unsubscribe();
     };
-  }, [friendId]);
+  }, [friendId, targetId, isOwnProfile]);
 
   useEffect(() => {
     let active = true;
-    getLibrary().then((items) => {
-      if (active && Array.isArray(items) && items.length > 0) {
-        setLibraryItems(items);
-      }
-    });
+    getLibrary()
+      .then((items) => {
+        if (active && Array.isArray(items)) {
+          setLibraryItems(items);
+        }
+      })
+      .finally(() => {
+        if (active) setHasLoadedLibrary(true);
+      });
 
     const unsubscribe = subscribeLibrary(() => {
       getLibrary().then((items) => {
@@ -239,21 +296,83 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
   const watchedItems = useMemo(() => {
     if (isFriendView) {
-      return activeFriend?.favorites || allMedia;
+      if (isNonFollowerOfPrivate) return [];
+      if (socialProfile?.isRealUser) return socialProfile.library || [];
+      return activeFriend?.library || activeFriend?.favorites || allMedia;
     }
     return libraryItems;
-  }, [isFriendView, activeFriend, libraryItems]);
+  }, [isFriendView, isNonFollowerOfPrivate, socialProfile, activeFriend, libraryItems]);
 
   const chordData = useMemo(() => {
     return buildGenreChordMatrix(watchedItems, 7);
   }, [watchedItems]);
 
+  useEffect(() => {
+    if (isNonFollowerOfPrivate || watchedItems.length === 0) {
+      return undefined;
+    }
+    let active = true;
+    classifyArchetype(watchedItems)
+      .then((res) => {
+        if (active && res?.archetype) {
+          setMlArchetype(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [watchedItems, isNonFollowerOfPrivate]);
+
+  const effectiveMlArchetype =
+    isNonFollowerOfPrivate || watchedItems.length === 0 ? null : mlArchetype;
+
+  const profileUser = useMemo(() => {
+    const merged = {
+      ...baseUser,
+      ...(socialProfile || {}),
+      stats: {
+        ...baseUser.stats,
+        ...(socialProfile?.stats || {}),
+      },
+    };
+    const explicitArch = merged.archetype && merged.archetype.trim();
+    if ((!explicitArch || explicitArch === "Film Explorer") && effectiveMlArchetype?.archetype) {
+      merged.archetype = effectiveMlArchetype.archetype;
+    }
+    if (effectiveMlArchetype?.description) {
+      merged.archetypeDescription = effectiveMlArchetype.description;
+    }
+    return merged;
+  }, [baseUser, socialProfile, effectiveMlArchetype]);
+
+  // Live format counts for signed-in Supabase user or real friend view
+  const displayStats = useMemo(() => {
+    if (isOwnProfile && isRealSupabaseUser()) {
+      return {
+        movies: libraryItems.filter((m) => m.category === "Movies").length,
+        shows: libraryItems.filter((m) => m.category === "Shows").length,
+        books: libraryItems.filter((m) => m.category === "Books").length,
+        manga: libraryItems.filter((m) => m.category === "Manga").length,
+      };
+    }
+    if (isFriendView && isNonFollowerOfPrivate) {
+      return { movies: 0, shows: 0, books: 0, manga: 0 };
+    }
+    return profileUser.stats || { movies: 78, shows: 26, books: 22, manga: 16 };
+  }, [isOwnProfile, isFriendView, isNonFollowerOfPrivate, libraryItems, profileUser.stats]);
+
   // Favorites shelf
   const favorites = useMemo(() => {
-    return isFriendView
-      ? (activeFriend?.favorites ?? activeFriend?.sharedFavorites ?? [])
-      : allMedia.filter((m) => m.favorite);
-  }, [isFriendView, activeFriend]);
+    if (isFriendView) {
+      if (isNonFollowerOfPrivate) return [];
+      if (socialProfile?.isRealUser) {
+        return (socialProfile.library || []).filter((m) => m.favorite);
+      }
+      return activeFriend?.favorites ?? activeFriend?.sharedFavorites ?? [];
+    }
+    return libraryItems.filter((m) => m.favorite);
+  }, [isFriendView, isNonFollowerOfPrivate, socialProfile, activeFriend, libraryItems]);
 
   const { pinnedFavorites, remainingFavorites } = useMemo(() => {
     const pinnedMap = new Map();
@@ -279,19 +398,33 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const handleToggleFollow = async () => {
     if (!profileUser?.id || isOwnProfile) return;
     const currentlyFollowing = Boolean(profileUser.isFollowing);
+    const currentlyRequested = Boolean(profileUser.isRequested || profileUser.followStatus === "pending");
 
-    // Optimistic state update
+    if (currentlyFollowing || currentlyRequested) {
+      setSocialProfile((prev) => ({
+        ...prev,
+        isFollowing: false,
+        isRequested: false,
+        followStatus: null,
+        followersCount: currentlyFollowing
+          ? Math.max(0, (prev?.followersCount || 0) - 1)
+          : (prev?.followersCount || 0),
+      }));
+      await unfollowUser(profileUser.id);
+      return;
+    }
+
+    const willRequest = Boolean(profileUser.isPrivate);
     setSocialProfile((prev) => ({
       ...prev,
-      isFollowing: !currentlyFollowing,
-      followersCount: Math.max(0, (prev?.followersCount || 100) + (currentlyFollowing ? -1 : 1)),
+      isFollowing: !willRequest,
+      isRequested: willRequest,
+      followStatus: willRequest ? "pending" : "accepted",
+      followersCount: !willRequest
+        ? (prev?.followersCount || 0) + 1
+        : (prev?.followersCount || 0),
     }));
-
-    if (currentlyFollowing) {
-      await unfollowUser(profileUser.id);
-    } else {
-      await followUser(profileUser.id);
-    }
+    await followUser(profileUser.id);
   };
 
   const handleSelectUserFromModal = (user) => {
@@ -306,7 +439,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     if (mutuals.length === 1) {
       return (
         <span>
-          Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong> (you follow)
+          Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong>
         </span>
       );
     }
@@ -318,15 +451,13 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
         </span>
       );
     }
-    const remaining = mutuals.length - 2;
+    const remaining = mutuals.length - 1;
     return (
       <span>
-        Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong>,{" "}
-        <strong className="font-semibold text-[var(--mv-text)]">{mutuals[1].name}</strong>, and{" "}
+        Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong> &amp;{" "}
         <strong className="font-semibold text-[var(--mv-text)]">
           {remaining} other{remaining > 1 ? "s" : ""}
-        </strong>{" "}
-        you follow
+        </strong>
       </span>
     );
   };
@@ -379,8 +510,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[11px] text-[var(--mv-muted)] tabular-nums">
-            {media.year} · {media.category}
+          <p className="mt-0.5 text-[11px] text-[var(--mv-muted)] tabular-nums truncate">
+            {media.completedAt
+              ? formatCompletedDate(media.completedAt, media.completedPrecision || "day")
+              : media.year}{" "}
+            · {media.category}
           </p>
         </div>
       </article>
@@ -432,7 +566,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               {media.title}
             </p>
             <div className="flex items-center justify-between text-[9px] text-white/75 tabular-nums">
-              <span>{media.year}</span>
+              <span>
+                {media.completedAt
+                  ? formatCompletedDate(media.completedAt, media.completedPrecision || "day")
+                  : media.year}
+              </span>
               {isPinned && <span className="text-[#f43f5e] font-bold">Top 3</span>}
             </div>
           </div>
@@ -445,24 +583,30 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     <div className="relative space-y-6 pt-0 sm:pt-2 md:pt-4">
       {/* 1. True Full-Viewport Edge-to-Edge Atmospheric Background Banner */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 h-[360px] md:h-[420px] overflow-hidden z-0"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[380px] sm:h-[440px] md:h-[520px] w-screen overflow-hidden z-0"
         style={{
-          opacity: Math.max(0, 1 - scrollY / 320),
-          maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 55%, transparent 100%)",
+          opacity: Math.max(0, 1 - scrollY / 400),
+          maskImage:
+            "linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.72) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)",
+          WebkitMaskImage:
+            "linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.72) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)",
         }}
       >
         <img
-          src={profileUser.banner}
+          src={
+            sanitizeImageUrl(profileUser.banner) ||
+            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80"
+          }
           alt=""
-          className="h-full w-full object-cover opacity-40 dark:opacity-35"
+          className="h-full w-full object-cover object-center opacity-65 dark:opacity-55"
           onError={(e) => {
             e.target.src =
               "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80";
           }}
         />
-        {/* Seamless bottom-to-top page-background gradient overlay dissolve */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[var(--mv-bg)] via-[var(--mv-bg)]/50 to-transparent pointer-events-none" />
+        {/* Subtle left-side readability cushion behind identity text + seamless bottom dissolve */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[var(--mv-bg)]/55 via-[var(--mv-bg)]/15 to-transparent pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--mv-bg)] via-[var(--mv-bg)]/25 to-transparent pointer-events-none" />
       </div>
 
       {/* Top Identity / Navigation Bar (< md on mobile) */}
@@ -520,7 +664,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             <div className="flex items-center gap-4">
               <div className="relative shrink-0">
                 <img
-                  src={profileUser.avatar}
+                  src={
+                    sanitizeImageUrl(profileUser.avatar) ||
+                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80"
+                  }
                   alt={profileUser.name}
                   className="h-20 w-20 rounded-2xl border-4 border-[var(--mv-bg)] object-cover shadow-md"
                   onError={(e) => {
@@ -568,7 +715,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   {profileUser.name}
                 </h1>
                 {profileUser.archetype && profileUser.archetype.trim() && profileUser.archetype.trim() !== "-" && (
-                  <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs">
+                  <span
+                    title={profileUser.archetypeDescription || undefined}
+                    className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs"
+                  >
                     {profileUser.archetype.trim()}
                   </span>
                 )}
@@ -642,7 +792,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               ) : (
                 /* Friend Profile: Horizontal 2-button row + compact 2026 Wrap strip */
                 <div className="mt-3 space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className={isNonFollowerOfPrivate ? "grid grid-cols-1" : "grid grid-cols-2 gap-2"}>
                     <button
                       type="button"
                       onClick={handleToggleFollow}
@@ -653,6 +803,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                           ? isHoveringFollow
                             ? "border border-[#e11d48]/40 bg-[#e11d48]/10 text-[#e11d48] hover:bg-[#e11d48]/20"
                             : "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] hover:border-[#e11d48]/40"
+                          : profileUser.isRequested || profileUser.followStatus === "pending"
+                          ? "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:border-[#e11d48]/40 hover:text-[#e11d48]"
                           : "bg-[var(--mv-accent)] text-[var(--mv-active-text)] hover:opacity-90"
                       }`}
                     >
@@ -668,6 +820,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                             <span>Following</span>
                           </>
                         )
+                      ) : profileUser.isRequested || profileUser.followStatus === "pending" ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Requested</span>
+                        </>
                       ) : (
                         <>
                           <UserPlus className="h-3.5 w-3.5" />
@@ -701,7 +858,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     )}
                   </div>
 
-                  {!isNonFollowerOfPrivate && isFriendWrapPublic(profileUser.id) && (
+                  {!isNonFollowerOfPrivate && profileUser.wrapPublic !== false && isFriendWrapPublic(profileUser.id) && (
                     <button
                       type="button"
                       onClick={() => (onOpenWrap ? onOpenWrap(profileUser.id) : onNavigate?.("Wrap"))}
@@ -743,7 +900,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               )}
               <div className="relative shrink-0">
                 <img
-                  src={profileUser.avatar}
+                  src={
+                    sanitizeImageUrl(profileUser.avatar) ||
+                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80"
+                  }
                   alt={profileUser.name}
                   className="h-24 w-24 rounded-2xl border-4 border-[var(--mv-bg)] object-cover shadow-md"
                   onError={(e) => {
@@ -760,7 +920,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     {profileUser.name}
                   </h1>
                   {profileUser.archetype && profileUser.archetype.trim() && profileUser.archetype.trim() !== "-" && (
-                    <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs">
+                    <span
+                      title={profileUser.archetypeDescription || undefined}
+                      className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs"
+                    >
                       {profileUser.archetype.trim()}
                     </span>
                   )}
@@ -905,6 +1068,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                         ? isHoveringFollow
                           ? "border border-[#e11d48]/40 bg-[#e11d48]/10 text-[#e11d48] hover:bg-[#e11d48]/20"
                           : "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] hover:border-[#e11d48]/40"
+                        : profileUser.isRequested || profileUser.followStatus === "pending"
+                        ? "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:border-[#e11d48]/40 hover:text-[#e11d48]"
                         : "bg-[var(--mv-accent)] text-[var(--mv-active-text)] hover:opacity-90"
                     }`}
                   >
@@ -920,6 +1085,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                           <span>Following</span>
                         </>
                       )
+                    ) : profileUser.isRequested || profileUser.followStatus === "pending" ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Requested</span>
+                      </>
                     ) : (
                       <>
                         <UserPlus className="h-3.5 w-3.5" />
@@ -952,7 +1122,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     </button>
                   )}
 
-                  {!isNonFollowerOfPrivate && isFriendWrapPublic(profileUser.id) && (
+                  {!isNonFollowerOfPrivate && profileUser.wrapPublic !== false && isFriendWrapPublic(profileUser.id) && (
                     <button
                       type="button"
                       onClick={() => (onOpenWrap ? onOpenWrap(profileUser.id) : onNavigate?.("Wrap"))}
@@ -971,47 +1141,69 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             </div>
           </div>
 
-          {/* 4-Format Breakdown: Flush-left on desktop to match Avatar & Taste DNA column */}
+          {/* 4-Format Breakdown: Hidden for locked private accounts */}
+          {!isNonFollowerOfPrivate && (
           <div className="mt-4 grid grid-cols-4 gap-2 text-center md:flex md:items-center md:gap-10 md:text-left py-2">
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.movies ?? 78}
+                {displayStats.movies ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Movies</div>
             </div>
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.shows ?? 26}
+                {displayStats.shows ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Series</div>
             </div>
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.books ?? 22}
+                {displayStats.books ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Books</div>
             </div>
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
-                {profileUser.stats?.manga ?? 16}
+                {displayStats.manga ?? 0}
               </div>
               <div className="text-[11px] text-[var(--mv-muted)]">Manga</div>
             </div>
           </div>
+          )}
         </div>
 
-      {/* 2. Main Profile Content: Locked Private State if private and non-follower; otherwise Taste DNA & Favourites */}
+      {/* 2. Main Profile Content: Skeleton while loading; Locked Private State if private and non-follower; otherwise Taste DNA & Favourites */}
       <div className="relative z-10 space-y-6">
-        {isNonFollowerOfPrivate ? (
-          <section className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-10 sm:p-14 text-center shadow-xs">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] shadow-xs">
-              <Lock className="h-6 w-6 text-[var(--mv-muted)]" />
+        {isLoadingContent ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-pulse py-4">
+            <div className="lg:col-span-5 space-y-3">
+              <div className="h-4 w-40 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
+              <div className="h-3 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08]" />
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-9 rounded-lg bg-black/[0.04] dark:bg-white/[0.05]" />
+              ))}
             </div>
-            <h2 className="mt-4 text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 text-[var(--mv-text)]">
+            <div className="lg:col-span-7 space-y-3">
+              <div className="h-4 w-44 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-5 gap-4">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="aspect-[2/3] rounded-xl bg-black/[0.05] dark:bg-white/[0.06]" />
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : isNonFollowerOfPrivate ? (
+          <section className="py-16 sm:py-20 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
+              <Lock className="h-5 w-5 text-zinc-700 dark:text-zinc-300" />
+            </div>
+            <h2 className="mt-4 text-base font-bold text-zinc-900 dark:text-zinc-100">
               This account is private
             </h2>
-            <p className="mt-1.5 max-w-sm mx-auto text-xs text-zinc-600 dark:text-zinc-400 text-[var(--mv-muted)] leading-relaxed">
-              Follow <strong className="text-zinc-900 dark:text-zinc-100 text-[var(--mv-text)]">{profileUser.name}</strong> to view their Taste DNA matrix, all-time favourites, and library entries.
+            <p className="mt-1.5 max-w-sm mx-auto text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              {profileUser.isRequested || profileUser.followStatus === "pending"
+                ? `Request sent — waiting for @${String(profileUser.handle || profileUser.username || "").replace(/^@/, "")} to accept.`
+                : `Follow @${String(profileUser.handle || profileUser.username || "").replace(/^@/, "")} to see their archive, Taste DNA, and favourites.`}
             </p>
           </section>
         ) : (
@@ -1029,19 +1221,22 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       Taste DNA distribution
                     </h2>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate?.("Galaxy")}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
-                  >
-                    <GalaxyIcon className="h-3.5 w-3.5" />
-                    <span>Explore in 3D Galaxy ↗</span>
-                  </button>
+                  {isOwnProfile && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.("Galaxy")}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
+                    >
+                      <GalaxyIcon className="h-3.5 w-3.5" />
+                      <span>Explore in 3D Galaxy ↗</span>
+                    </button>
+                  )}
                 </div>
                 <div className="flex flex-col items-center">
-                  <TasteChordDiagram
+                  <TasteDnaSpectrum
                     chordData={chordData}
-                    onSelectGenre={(genre) => onNavigate?.("Galaxy", { genre })}
+                    canFilterGalaxy={isOwnProfile}
+                    onSelectGenre={isOwnProfile ? (genre) => onNavigate?.("Galaxy", { genre }) : undefined}
                     onExplore={() => onNavigate?.("Galaxy")}
                   />
                 </div>
@@ -1060,39 +1255,51 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   </div>
                 </div>
 
-                <div className="relative">
-                  <div
-                    className={`grid lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-all duration-300 ${
-                      showAllFavs
-                        ? "max-h-none"
-                        : "max-h-[440px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)]"
-                    }`}
-                  >
-                    {orderedFavorites.map((media) => renderFavoriteCard(media))}
+                {orderedFavorites.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-bg)]/40 p-10 text-center">
+                    <Heart className="h-7 w-7 text-[var(--mv-muted)] opacity-50" />
+                    <p className="mt-3 text-xs font-medium text-[var(--mv-text)]">
+                      No favourites yet
+                    </p>
+                    <p className="mt-1 max-w-xs text-[11px] text-[var(--mv-muted)]">
+                      Tap the heart on any movie, show, book, or manga in your library to showcase it here.
+                    </p>
                   </div>
-
-                  {/* Understated Centered Expand / Collapse Button */}
-                  {orderedFavorites.length > 4 && (
-                    <div className={`flex justify-center ${showAllFavs ? "mt-4" : "-mt-6 relative z-10"}`}>
-                      <button
-                        type="button"
-                        onClick={() => setShowAllFavs(!showAllFavs)}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-[var(--mv-card)]/90 backdrop-blur-md px-4 py-1.5 text-xs font-medium text-[var(--mv-text)] shadow-xs hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-all duration-150 active:scale-95 cursor-pointer"
-                      >
-                        <span>
-                          {showAllFavs
-                            ? "Show less"
-                            : `Show all (${orderedFavorites.length})`}
-                        </span>
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                            showAllFavs ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
+                ) : (
+                  <div className="relative">
+                    <div
+                      className={`grid lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-all duration-300 ${
+                        orderedFavorites.length <= 5 || showAllFavs
+                          ? "max-h-none"
+                          : "max-h-[440px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)]"
+                      }`}
+                    >
+                      {orderedFavorites.map((media) => renderFavoriteCard(media))}
                     </div>
-                  )}
-                </div>
+
+                    {/* Understated Centered Expand / Collapse Button (only when > 5 favourites) */}
+                    {orderedFavorites.length > 5 && (
+                      <div className={`flex justify-center ${showAllFavs ? "mt-4" : "-mt-6 relative z-10"}`}>
+                        <button
+                          type="button"
+                          onClick={() => setShowAllFavs(!showAllFavs)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-[var(--mv-card)]/90 backdrop-blur-md px-4 py-1.5 text-xs font-medium text-[var(--mv-text)] shadow-xs hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-all duration-150 active:scale-95 cursor-pointer"
+                        >
+                          <span>
+                            {showAllFavs
+                              ? "Show less"
+                              : `Show all (${orderedFavorites.length})`}
+                          </span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                              showAllFavs ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </section>
             </div>
 
@@ -1146,19 +1353,22 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                         {profileUser.name}'s taste DNA distribution
                       </h2>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate?.("Galaxy")}
-                      className="inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
-                    >
-                      <GalaxyIcon className="h-3 w-3" />
-                      <span>3D Galaxy ↗</span>
-                    </button>
+                    {isOwnProfile && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.("Galaxy")}
+                        className="inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
+                      >
+                        <GalaxyIcon className="h-3 w-3" />
+                        <span>3D Galaxy ↗</span>
+                      </button>
+                    )}
                   </div>
                   <div className="flex flex-col items-center">
-                    <TasteChordDiagram
+                    <TasteDnaSpectrum
                       chordData={chordData}
-                      onSelectGenre={(genre) => onNavigate?.("Galaxy", { genre })}
+                      canFilterGalaxy={isOwnProfile}
+                      onSelectGenre={isOwnProfile ? (genre) => onNavigate?.("Galaxy", { genre }) : undefined}
                       onExplore={() => onNavigate?.("Galaxy")}
                     />
                   </div>
@@ -1185,18 +1395,30 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   )}
 
                   {/* Remaining / All Favourites 3-Col Grid */}
-                  <div className="space-y-2">
-                    {pinnedFavorites.length > 0 && remainingFavorites.length > 0 && (
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 pt-1">
-                        Favourites
-                      </div>
-                    )}
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {(pinnedFavorites.length > 0 ? remainingFavorites : favorites).map((media) =>
-                        renderMobilePosterCard(media)
-                      )}
+                  {favorites.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-bg)]/40 p-8 text-center">
+                      <Heart className="h-6 w-6 text-[var(--mv-muted)] opacity-50" />
+                      <p className="mt-2 text-xs font-medium text-[var(--mv-text)]">
+                        No favourites yet
+                      </p>
+                      <p className="mt-1 text-[11px] text-[var(--mv-muted)]">
+                        Tap the heart on any title in your library.
+                      </p>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {pinnedFavorites.length > 0 && remainingFavorites.length > 0 && (
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 pt-1">
+                          Favourites
+                        </div>
+                      )}
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {(pinnedFavorites.length > 0 ? remainingFavorites : favorites).map((media) =>
+                          renderMobilePosterCard(media)
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
             </div>
@@ -1360,6 +1582,62 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                 </button>
               </div>
             </div>
+
+            {/* Quick Testing Helper (Supabase Signed-In Users Only) */}
+            {isRealSupabaseUser() && (
+              <div className="space-y-1.5 pt-2 border-t border-[var(--mv-border)]/60">
+                <button
+                  type="button"
+                  disabled={isSeeding}
+                  onClick={async () => {
+                    setIsSeeding(true);
+                    setSeedStatus("");
+                    try {
+                      const count = await seedSampleLibrary();
+                      setSeedStatus(`Seeded ${count} starter titles`);
+                      window.dispatchEvent(
+                        new CustomEvent("35mm:toast", {
+                          detail: {
+                            title: `Seeded ${count} sample titles`,
+                            subtitle: "Saved to your cloud library",
+                          },
+                        })
+                      );
+                    } catch (err) {
+                      setSeedStatus(err?.message || "Failed to seed titles");
+                    } finally {
+                      setIsSeeding(false);
+                    }
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] py-2 text-xs font-semibold text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
+                  <span>{isSeeding ? "Seeding library..." : "Seed Sample Titles"}</span>
+                </button>
+                {seedStatus && (
+                  <p className="text-center text-[10px] text-[var(--mv-muted)]">
+                    {seedStatus}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Session Sign Out */}
+            {onLogout && (
+              <div className="pt-2 border-t border-[var(--mv-border)]/60">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAppearanceModal(false);
+                    onLogout();
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] py-2 text-xs font-semibold text-[var(--mv-muted)] hover:border-red-500/40 hover:text-red-400 transition-colors duration-150 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            )}
 
             {/* Done Button */}
             <div className="pt-2">

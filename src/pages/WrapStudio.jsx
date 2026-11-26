@@ -17,6 +17,7 @@ import {
   getWrapPrivacy,
   setWrapPrivacy,
 } from "../services/wrapService";
+import { updateProfile, subscribeSocial } from "../services/socialService";
 import { exportWrapStory } from "../utils/exportWrapStory";
 import { openMediaDetail } from "../services/mediaDetails";
 import SegmentedTabs from "../components/SegmentedTabs";
@@ -46,6 +47,11 @@ function InstagramIcon({ className = "h-4 w-4" }) {
   );
 }
 
+const OBVIOUSLY_STACK =
+  '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif';
+const SANS_STACK =
+  "'Helvetica Neue', -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+
 function StoryPreviewCard({
   wrapData,
   activeTheme,
@@ -56,22 +62,20 @@ function StoryPreviewCard({
   userHandle,
   className = "",
 }) {
+  const shortYear = String(periodYear || 2026).slice(-2);
+
   return (
     <div
-      className={`aspect-[9/16] w-full rounded-2xl overflow-hidden shadow-2xl p-4 flex flex-col justify-between border transition-all duration-200 select-none relative ${
-        activeTheme === "archive"
-          ? "bg-[#09090B] text-white border-white/10"
-          : activeTheme === "dusk"
-          ? "bg-[#100A14] text-white border-white/10"
-          : "bg-[#0B0A0D] text-white border-white/10"
-      } ${className}`}
-      style={
-        activeTheme === "zine"
+      className={`aspect-[9/16] w-full rounded-2xl overflow-hidden shadow-2xl px-[8%] py-[6.5%] flex flex-col justify-between border border-white/10 transition-all duration-200 select-none relative bg-[#08080A] text-[#F4F2EE] ${className}`}
+      style={{
+        fontFamily: SANS_STACK,
+        ...(activeTheme === "zine"
           ? {
-              background: "radial-gradient(ellipse at 20% 15%, rgba(235, 175, 120, 0.15), #0B0A0D 70%)",
+              background:
+                "radial-gradient(ellipse at 22% 14%, rgba(225, 29, 72, 0.14), #08080A 68%)",
             }
-          : {}
-      }
+          : {}),
+      }}
     >
       {/* Wandering Dusk Ambient Backdrop */}
       {activeTheme === "dusk" && (
@@ -80,38 +84,46 @@ function StoryPreviewCard({
             <img
               src={selectedPosters[0].poster}
               alt=""
-              className="h-full w-full object-cover opacity-25 blur-md scale-110"
+              className="h-full w-full object-cover opacity-22 blur-md scale-110"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-[#2D0F25]/85 via-[#170A1A]/90 to-[#0A080E]/98" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#240B1A]/88 via-[#11080E]/92 to-[#08080A]/98" />
         </div>
       )}
 
-      {/* TEMPLATE 1: ARCHIVE GRID (Viewfinder Crosshairs + Crimson Italic) */}
+      {/* TEMPLATE 1: ARCHIVE GRID (Subtle Viewfinder Frame + Crimson Display) */}
       {activeTheme === "archive" && (
         <>
-          {/* Viewfinder Hairlines */}
-          <div className="pointer-events-none absolute inset-x-0 top-[26%] border-b border-white/15" />
-          <div className="pointer-events-none absolute inset-x-0 top-[73%] border-b border-white/15" />
-          <div className="pointer-events-none absolute inset-y-0 left-[35%] border-r border-white/15" />
-          <div className="pointer-events-none absolute inset-y-0 left-[68%] border-r border-white/15" />
+          {/* Ultra-subtle 1px viewfinder framing hairlines aligned to 8% margins (never crossing poster faces) */}
+          <div className="pointer-events-none absolute inset-x-[8%] top-[22%] border-b border-white/[0.12]" />
+          <div className="pointer-events-none absolute inset-x-[8%] bottom-[19%] border-b border-white/[0.12]" />
+          <div className="pointer-events-none absolute inset-y-[6.5%] left-[8%] border-l border-white/[0.08]" />
+          <div className="pointer-events-none absolute inset-y-[6.5%] right-[8%] border-r border-white/[0.08]" />
 
           {/* Header */}
           <div className="relative z-10">
-            <div className="leading-tight">
-              <span className="font-instrument italic text-xl text-[#E11D48] mr-1.5">
-                Amidst
+            <div className="flex items-baseline gap-1.5 leading-tight">
+              <span className="font-semibold text-sm tracking-tight text-[#FB7185]">
+                Amidst the
               </span>
-              <span className="font-sans font-bold text-sm tracking-tight text-white">
-                the 2K26
+              <span
+                className="text-sm font-black italic tracking-tight text-[#F4F2EE]"
+                style={{ fontFamily: OBVIOUSLY_STACK }}
+              >
+                2K26
               </span>
             </div>
-            <h3 className="font-sans font-bold text-lg tracking-tighter uppercase text-white leading-tight">
+            <h3 className="font-bold text-lg tracking-tight uppercase text-[#F4F2EE] leading-tight mt-0.5">
               {wrapData?.periodType === "monthly" ? "November Archive." : "Frames That Stayed."}
             </h3>
-            <div className="flex items-center justify-between text-[8px] font-space-mono text-white/40 mt-1 uppercase">
-              <span>2K26 · {monthNum}/26 · {userHandle}</span>
-              <span className="text-[#E11D48] font-bold">→ 35MM</span>
+            <div className="flex items-center justify-between text-[7.5px] font-space-mono tabular-nums text-[#F4F2EE]/60 mt-1.5 uppercase">
+              <span>2K26 · {monthNum}/{shortYear} · {userHandle}</span>
+              <span
+                className="text-[#E11D48] font-black italic tracking-[0.02em] text-[8.5px]"
+                style={{ fontFamily: OBVIOUSLY_STACK }}
+              >
+                → 35MM
+              </span>
             </div>
           </div>
 
@@ -124,7 +136,7 @@ function StoryPreviewCard({
             {selectedPosters.map((t, idx) => (
               <div
                 key={`story-archive-${idx}`}
-                className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/10 relative"
+                className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/[0.12] relative"
               >
                 <img
                   src={t?.poster}
@@ -140,46 +152,63 @@ function StoryPreviewCard({
           </div>
 
           {/* Footer */}
-          <div className="relative z-10 pt-1.5 border-t border-white/10 space-y-1">
-            <div className="text-[9px] font-sans font-bold uppercase tracking-wide text-white">
+          <div className="relative z-10 pt-2 border-t border-white/[0.12] space-y-1">
+            <div className="text-[8.5px] font-space-mono font-bold uppercase tracking-wide tabular-nums text-[#F4F2EE] truncate">
               {wrapData?.totalLogged} TITLES · {wrapData?.estimatedHours}H · {wrapData?.topGenre}
             </div>
-            <p className="text-[8px] font-instrument italic text-white/50 truncate">
-              "{wrapData?.highlightNote}"
+            <p className="text-[8px] text-[#F4F2EE]/60 truncate">
+              “{wrapData?.highlightNote}”
             </p>
-            <div className="flex items-center justify-between text-[7px] font-space-mono text-white/30 uppercase pt-0.5">
-              <span>35MM · A PERSONAL ARCHIVE</span>
+            <div className="flex items-center justify-between text-[7px] font-space-mono tabular-nums text-[#F4F2EE]/45 uppercase pt-0.5">
+              <span className="flex items-center gap-1">
+                <span className="font-black italic text-[#F4F2EE]/75" style={{ fontFamily: OBVIOUSLY_STACK }}>
+                  35MM
+                </span>
+                <span>· PERSONAL ARCHIVE</span>
+              </span>
               <span>35MM.APP</span>
             </div>
           </div>
         </>
       )}
 
-      {/* TEMPLATE 2: WANDERING DUSK (Script + Lowercase Sans) */}
+      {/* TEMPLATE 2: WANDERING DUSK (Atmospheric Backdrop + Crimson/Neutral Sans) */}
       {activeTheme === "dusk" && (
         <>
           {/* Header */}
           <div className="relative z-10 flex items-start justify-between">
             <div>
-              <div className="font-pinyon text-2xl text-[#E5B4B4] leading-none">
-                The
+              <div className="text-[10px] font-space-mono uppercase tracking-[0.18em] text-[#FB7185] font-bold leading-none">
+                THE
               </div>
-              <h3 className="font-sans font-bold text-xl tracking-tight text-white leading-none mt-0.5 lowercase">
-                {wrapData?.periodType === "monthly" ? "november" : "2026"}
+              <h3
+                className="text-xl font-black tracking-tight text-[#F4F2EE] leading-none mt-1 lowercase"
+                style={{
+                  fontFamily: wrapData?.periodType === "monthly" ? SANS_STACK : OBVIOUSLY_STACK,
+                }}
+              >
+                {wrapData?.periodType === "monthly" ? "november" : periodYear}
               </h3>
-              <span className="font-sans font-bold text-xl tracking-tight text-white/80 leading-none lowercase">
+              <span className="font-bold text-xl tracking-tight text-[#F4F2EE]/80 leading-none lowercase block">
                 archive.
               </span>
             </div>
-            <div className="text-right text-[8px] font-space-mono">
-              <div className="font-bold text-white/80">2K26</div>
-              <div className="text-[#E5B4B4] mt-0.5">→ STORIES</div>
+            <div className="text-right font-space-mono tabular-nums">
+              <div
+                className="text-xs font-black italic text-[#F4F2EE]/90"
+                style={{ fontFamily: OBVIOUSLY_STACK }}
+              >
+                2K26
+              </div>
+              <div className="text-[7.5px] text-[#FB7185] mt-0.5 font-bold">
+                → 35MM
+              </div>
             </div>
           </div>
 
           {/* Floating Rounded Mosaic */}
           <div
-            className={`my-auto grid gap-1.5 relative z-10 p-1.5 rounded-xl bg-black/25 backdrop-blur-xs border border-white/10 ${
+            className={`my-auto grid gap-1.5 relative z-10 p-1.5 rounded-xl bg-black/30 backdrop-blur-xs border border-white/[0.12] ${
               gridSize === 4 ? "grid-cols-2" : "grid-cols-3"
             }`}
           >
@@ -202,81 +231,84 @@ function StoryPreviewCard({
           </div>
 
           {/* Footer */}
-          <div className="relative z-10 pt-1.5 space-y-1">
-            <div className="text-[8px] font-space-mono text-[#E5B4B4] uppercase">
+          <div className="relative z-10 pt-2 space-y-1">
+            <div className="text-[8px] font-space-mono tabular-nums font-bold text-[#FB7185] uppercase">
               {monthNum} / {periodYear}
             </div>
-            <p className="text-[9px] font-sans text-white/90 leading-tight">
-              "{wrapData?.totalLogged} stories watched & read, led by {wrapData?.topGenre?.toLowerCase()}."
+            <p className="text-[9px] text-[#F4F2EE]/90 leading-snug line-clamp-2">
+              “{wrapData?.totalLogged} stories watched & read, led by {wrapData?.topGenre?.toLowerCase()}.”
             </p>
-            <div className="flex items-center justify-between text-[7px] font-space-mono text-white/40 uppercase pt-0.5">
+            <div className="flex items-center justify-between text-[7px] font-space-mono tabular-nums text-[#F4F2EE]/55 uppercase pt-0.5">
               <span>by {userHandle}</span>
-              <span>35MM.APP</span>
+              <span className="font-black italic text-[#F4F2EE]/75" style={{ fontFamily: OBVIOUSLY_STACK }}>
+                35MM
+              </span>
             </div>
           </div>
         </>
       )}
 
-      {/* TEMPLATE 3: EDITORIAL ZINE (Vertical Side Type + High Contrast) */}
+      {/* TEMPLATE 3: EDITORIAL ZINE (Gutter Side Metadata + Crimson Accent on 8% Rails) */}
       {activeTheme === "zine" && (
-        <div className="h-full flex gap-2">
-          {/* Vertical Side Metadata */}
-          <div className="[writing-mode:vertical-rl] rotate-180 text-[7px] font-space-mono tracking-widest text-white/30 uppercase select-none shrink-0 py-1 flex items-center justify-between">
-            <span>35MM ARCHIVE</span>
-            <span>///</span>
-            <span>{userHandle}</span>
-          </div>
-
-          {/* Main Zine Area */}
-          <div className="flex-1 flex flex-col justify-between">
-            {/* Header */}
-            <div>
-              <div className="text-[8px] font-space-mono text-[#E09F55]">
-                26 / {monthNum}
-              </div>
-              <h3 className="font-sans font-bold text-base tracking-tight text-white leading-tight mt-0.5">
-                frames that <span className="text-[#E09F55]">stayed.</span>
-              </h3>
-            </div>
-
-            {/* Grid */}
-            <div
-              className={`my-auto grid gap-1 relative z-10 ${
-                gridSize === 4 ? "grid-cols-2" : "grid-cols-3"
-              }`}
-            >
-              {selectedPosters.map((t, idx) => (
-                <div
-                  key={`story-zine-${idx}`}
-                  className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/10 relative"
-                >
-                  <img
-                    src={t?.poster}
-                    alt={t?.title || "Poster"}
-                    className="h-full w-full object-cover"
-                    onError={(e) => {
-                      e.currentTarget.src =
-                        "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-
-            {/* Footer */}
-            <div className="pt-1.5 border-t border-white/10 space-y-0.5">
-              <div className="text-[8px] font-space-mono font-bold text-white uppercase truncate">
-                TITLES {wrapData?.totalLogged} · {wrapData?.estimatedHours}H · {wrapData?.topGenre}
-              </div>
-              <p className="text-[8px] font-instrument italic text-white/50 truncate">
-                "{wrapData?.highlightNote}"
-              </p>
-              <div className="text-[7px] font-space-mono text-white/30 text-right uppercase">
-                35MM.APP
-              </div>
+        <>
+          {/* Outer left gutter vertical metadata — strictly outside the 8% content grid */}
+          <div className="pointer-events-none absolute left-1.5 inset-y-[6.5%] flex items-center justify-center">
+            <div className="[writing-mode:vertical-rl] rotate-180 text-[6.5px] font-space-mono tabular-nums tracking-[0.2em] text-[#F4F2EE]/35 uppercase whitespace-nowrap">
+              35MM ARCHIVE · {periodYear} · {userHandle}
             </div>
           </div>
-        </div>
+
+          {/* Header (snaps strictly to 8% rail) */}
+          <div className="relative z-10">
+            <div className="flex items-center justify-between text-[8px] font-space-mono tabular-nums font-bold text-[#E11D48]">
+              <span>{shortYear} / {monthNum}</span>
+              <span className="italic font-black text-[#F4F2EE]" style={{ fontFamily: OBVIOUSLY_STACK }}>
+                35MM
+              </span>
+            </div>
+            <h3 className="font-bold text-base tracking-tight text-[#F4F2EE] leading-tight mt-0.5">
+              frames that <span className="text-[#FB7185]">stayed.</span>
+            </h3>
+          </div>
+
+          {/* Grid (snaps strictly to 8% left & right rails) */}
+          <div
+            className={`my-auto grid gap-1.5 relative z-10 ${
+              gridSize === 4 ? "grid-cols-2" : "grid-cols-3"
+            }`}
+          >
+            {selectedPosters.map((t, idx) => (
+              <div
+                key={`story-zine-${idx}`}
+                className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/[0.12] relative"
+              >
+                <img
+                  src={t?.poster}
+                  alt={t?.title || "Poster"}
+                  className="h-full w-full object-cover"
+                  onError={(e) => {
+                    e.currentTarget.src =
+                      "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+
+          {/* Footer (snaps strictly to 8% rail) */}
+          <div className="relative z-10 pt-2 border-t border-white/[0.12] space-y-1">
+            <div className="text-[8px] font-space-mono font-bold tabular-nums text-[#F4F2EE] uppercase truncate">
+              TITLES {wrapData?.totalLogged} · {wrapData?.estimatedHours}H · {wrapData?.topGenre}
+            </div>
+            <p className="text-[8px] text-[#F4F2EE]/58 truncate">
+              “{wrapData?.highlightNote}”
+            </p>
+            <div className="flex items-center justify-between text-[7px] font-space-mono tabular-nums text-[#F4F2EE]/45 uppercase pt-0.5">
+              <span>{userHandle}</span>
+              <span className="text-[#FB7185]">35MM.APP</span>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );
@@ -329,33 +361,46 @@ export default function WrapStudio({
     };
   }, [showStoryModal]);
 
+  const lastPeriodKeyRef = useRef("");
+
   // Load wrap data
   useEffect(() => {
     let active = true;
-    getWrapData({
-      userId,
-      periodType,
-      year: selectedYear,
-      month: selectedMonth,
-    })
-      .then((data) => {
-        if (active) {
-          setWrapData(data);
-          // Auto-select first N titles based on gridSize
-          const topList = data.topTitles || [];
-          setSelectedTitleIds(topList.slice(0, 9).map((t) => t.id || t.title));
-          setLoading(false);
-        }
+    const periodKey = `${userId || "own"}-${periodType}-${selectedYear}-${selectedMonth}`;
+    const isPeriodChange = lastPeriodKeyRef.current !== periodKey;
+
+    const loadWrap = (resetSelection) => {
+      getWrapData({
+        userId,
+        periodType,
+        year: selectedYear,
+        month: selectedMonth,
       })
-      .catch((err) => {
-        if (active) {
-          console.warn("Failed to load wrap data:", err);
-          setLoading(false);
-        }
-      });
+        .then((data) => {
+          if (active) {
+            setWrapData(data);
+            const topList = data.topTitles || [];
+            if (resetSelection) {
+              lastPeriodKeyRef.current = periodKey;
+              setSelectedTitleIds(topList.slice(0, 9).map((t) => t.id || t.title));
+            }
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          if (active) {
+            console.warn("Failed to load wrap data:", err);
+            setLoading(false);
+          }
+        });
+    };
+
+    loadWrap(isPeriodChange);
+    const unsubSocial = subscribeSocial(() => loadWrap(false));
 
     return () => {
       active = false;
+      unsubSocial();
     };
   }, [userId, periodType, selectedYear, selectedMonth]);
 
@@ -363,6 +408,7 @@ export default function WrapStudio({
     const nextVal = e.target.checked;
     setIsPublic(nextVal);
     setWrapPrivacy(nextVal);
+    updateProfile({ wrapPublic: nextVal }).catch(() => {});
   };
 
   // Curated titles active in Story
@@ -406,6 +452,7 @@ export default function WrapStudio({
         template: activeTheme,
         gridSize,
         showRating: false,
+        mode: "download",
       });
     } finally {
       setIsExporting(false);
@@ -416,38 +463,22 @@ export default function WrapStudio({
     if (!wrapData || isExporting || isSharing) return;
     setIsSharing(true);
     try {
-      const result = await exportWrapStory({
+      const res = await exportWrapStory({
         wrapData,
         selectedTitles: selectedPosters,
         template: activeTheme,
         gridSize,
         showRating: false,
-        returnBlob: true,
+        mode: "share",
+        title: "35mm Story",
       });
 
-      if (result?.blob && navigator.share && navigator.canShare) {
-        const file = new File([result.blob], result.filename || "35mm-story.png", { type: "image/png" });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            files: [file],
-            title: `35mm ${wrapData.periodLabel || "Wrap"}`,
-            text: `My 35mm ${wrapData.periodLabel} Story`,
-          });
-          return;
-        }
+      if (res?.method === "download") {
+        setShareToast("Saved 1080×1920 PNG — ready for Instagram Story");
+        setTimeout(() => setShareToast(null), 4000);
       }
-
-      await exportWrapStory({
-        wrapData,
-        selectedTitles: selectedPosters,
-        template: activeTheme,
-        gridSize,
-        showRating: false,
-      });
-      setShareToast("Story PNG downloaded! Open Instagram to share to your Story.");
-      setTimeout(() => setShareToast(null), 4000);
     } catch (err) {
-      if (err.name !== "AbortError") {
+      if (err?.name !== "AbortError") {
         console.warn("Share failed:", err);
       }
     } finally {
@@ -457,7 +488,11 @@ export default function WrapStudio({
 
   const handleCopyLink = () => {
     if (typeof window !== "undefined") {
-      navigator.clipboard?.writeText(window.location.href);
+      const slug = wrapData?.user?.handle?.replace(/^@/, "").trim();
+      const url = slug
+        ? `${window.location.origin}/wrap/${encodeURIComponent(slug)}`
+        : `${window.location.origin}/wrap`;
+      navigator.clipboard?.writeText(url);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2200);
     }

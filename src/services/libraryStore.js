@@ -1,15 +1,19 @@
 /**
- * Library Store Service (localStorage -> Future Database API)
+ * Library Store Service (Supabase `public.library_items` + localStorage Guest Mode)
  *
- * Manages persisted user library items under localStorage key `35mm_library`.
- * Every CRUD method is async/Promise-returning so migrating to a real backend
- * database API requires changing only this module.
+ * Manages persisted user library items:
+ * - Real authenticated Supabase users: optimistic in-memory cache + async sync to `public.library_items`
+ * - Guest demo users: persisted locally under `35mm_library` in `localStorage`
  */
 
 import { allMedia } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
+import { supabase, isSupabaseConfigured } from "../lib/supabase";
+import { getSession } from "./authService";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
+import { getTodayDateString, normalizeCompletedDate } from "../utils/completionDate";
 
+/** @migration → `library_items` table (user_id FK + RLS) */
 const STORAGE_KEY = "35mm_library";
 const LIBRARY_UPDATED_EVENT = "35mm:library-updated";
 
@@ -18,6 +22,428 @@ function emitLibraryUpdated() {
     window.dispatchEvent(new CustomEvent(LIBRARY_UPDATED_EVENT));
   }
 }
+
+function emitToast(title, subtitle = "") {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("35mm:toast", {
+        detail: { title, subtitle },
+      })
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Auth & Supabase Cache Helpers
+// ---------------------------------------------------------------------------
+
+function getActiveUserId() {
+  if (!isSupabaseConfigured) return null;
+  const session = getSession();
+  if (session?.user?.id && !session.user.isGuest) {
+    return session.user.id;
+  }
+  return null;
+}
+
+const sbCache = {
+  userId: null,
+  items: null,
+  promise: null,
+};
+
+function resetSupabaseCache() {
+  sbCache.userId = null;
+  sbCache.items = null;
+  sbCache.promise = null;
+}
+
+if (typeof window !== "undefined") {
+  const handleAuthSync = () => {
+    const uid = getActiveUserId();
+    if (sbCache.userId !== uid) {
+      resetSupabaseCache();
+      emitLibraryUpdated();
+    }
+  };
+  window.addEventListener("35mm:auth-changed", handleAuthSync);
+  window.addEventListener("35mm:logout", handleAuthSync);
+}
+
+// ---------------------------------------------------------------------------
+// Key, Status & Row Mapping Helpers
+// ---------------------------------------------------------------------------
+
+export function normalizeMediaType(category, mediaType) {
+  const raw = String(category || mediaType || "Movies").toLowerCase();
+  if (raw.includes("show") || raw.includes("tv") || raw.includes("series")) return "Shows";
+  if (raw.includes("book")) return "Books";
+  if (raw.includes("manga")) return "Manga";
+  return "Movies";
+}
+
+function slugifyTitle(title) {
+  return String(title || "item")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export function computeMediaKey(item) {
+  const mediaType = normalizeMediaType(item?.category, item?.mediaType);
+  if (item?.mediaKey) return String(item.mediaKey);
+  const rawId = String(
+    item?.id ||
+      item?.traktId ||
+      item?.tmdbId ||
+      item?.slug ||
+      slugifyTitle(item?.title)
+  );
+  if (rawId.startsWith(`${mediaType}:`)) return rawId;
+  return `${mediaType}:${rawId}`;
+}
+
+function extractRawId(mediaKey, mediaType) {
+  const prefix = `${mediaType}:`;
+  if (typeof mediaKey === "string" && mediaKey.startsWith(prefix)) {
+    return mediaKey.slice(prefix.length);
+  }
+  return String(mediaKey || "");
+}
+
+function toDbStatus(uiStatus) {
+  const s = String(uiStatus || "").toLowerCase().replace(/[\s_-]+/g, "");
+  if (s === "completed" || s === "watched" || s === "finished") return "Completed";
+  if (
+    s === "currentlywatching" ||
+    s === "currentlyreading" ||
+    s === "inprogress" ||
+    s === "watching" ||
+    s === "reading"
+  ) {
+    return "In Progress";
+  }
+  return "Planned";
+}
+
+function toUiStatus(dbStatus, mediaType) {
+  if (dbStatus === "Completed") return "Completed";
+  if (dbStatus === "In Progress") {
+    return mediaType === "Books" || mediaType === "Manga"
+      ? "Currently Reading"
+      : "Currently Watching";
+  }
+  return "Planned";
+}
+
+function parseProgressNumbers(item, mediaType) {
+  let cur =
+    typeof item.progressCurrent === "number"
+      ? item.progressCurrent
+      : typeof item.currentEpisode === "number"
+      ? item.currentEpisode
+      : typeof item.currentPage === "number"
+      ? item.currentPage
+      : null;
+
+  let total =
+    typeof item.progressTotal === "number"
+      ? item.progressTotal
+      : typeof item.totalEpisodes === "number"
+      ? item.totalEpisodes
+      : typeof item.totalPages === "number"
+      ? item.totalPages
+      : typeof item.totalUnits === "number"
+      ? item.totalUnits
+      : null;
+
+  const str = typeof item.progress === "string" ? item.progress : "";
+  const match = str.match(/(\d+)\s*\/\s*(\d+)/);
+  if (match) {
+    if (cur === null) cur = parseInt(match[1], 10);
+    if (total === null) total = parseInt(match[2], 10);
+  }
+
+  if (cur === null && typeof item.progressPct === "number" && total) {
+    cur = Math.round((item.progressPct / 100) * total);
+  }
+
+  const dbStatus = toDbStatus(item.status);
+  if (dbStatus === "Completed" && total && (cur === null || cur < total)) {
+    cur = total;
+  }
+
+  if (mediaType === "Movies") {
+    cur = dbStatus === "Completed" ? 1 : 0;
+    total = 1;
+  }
+
+  let watchedEpisodes = Array.isArray(item.watchedEpisodes)
+    ? item.watchedEpisodes
+    : Array.isArray(item.watched_episodes)
+    ? item.watched_episodes
+    : null;
+
+  if (!watchedEpisodes) {
+    if (mediaType === "Shows" && typeof cur === "number" && cur > 0) {
+      watchedEpisodes = Array.from({ length: cur }, (_, i) => i + 1);
+    } else {
+      watchedEpisodes = [];
+    }
+  }
+
+  return {
+    progress_current: Number.isFinite(cur) ? cur : 0,
+    progress_total: Number.isFinite(total) ? total : null,
+    watched_episodes: watchedEpisodes,
+  };
+}
+
+function formatProgressDisplay(mediaType, dbStatus, cur, total) {
+  if (mediaType === "Movies") {
+    return {
+      progress: null,
+      progressPct: dbStatus === "Completed" ? 100 : 0,
+    };
+  }
+  const safeTotal = total && total > 0 ? total : null;
+  const safeCur = Number.isFinite(cur) ? cur : 0;
+  const pct =
+    dbStatus === "Completed"
+      ? 100
+      : safeTotal
+      ? Math.min(100, Math.round((safeCur / safeTotal) * 100))
+      : 0;
+
+  let progress = null;
+  if (safeTotal) {
+    if (mediaType === "Shows") progress = `S1: E${safeCur} / ${safeTotal}`;
+    else if (mediaType === "Books") progress = `p. ${safeCur} / ${safeTotal}`;
+    else if (mediaType === "Manga") progress = `Ch. ${safeCur} / ${safeTotal}`;
+  }
+  return { progress, progressPct: pct };
+}
+
+function mapUiItemToDbRow(userId, item) {
+  const media_type = normalizeMediaType(item.category, item.mediaType);
+  const media_key = computeMediaKey({ ...item, category: media_type });
+  const status = toDbStatus(item.status);
+  const { progress_current, progress_total, watched_episodes } = parseProgressNumbers(
+    item,
+    media_type
+  );
+
+  const rating =
+    typeof item.rating === "number" && Number.isFinite(item.rating) && item.rating > 0
+      ? Number(Math.min(5, Math.max(0.5, item.rating)).toFixed(1))
+      : null;
+
+  const year =
+    item.year !== undefined && item.year !== null && !isNaN(Number(item.year))
+      ? Number(item.year)
+      : null;
+
+  const now = new Date().toISOString();
+  let completed_at = null;
+  let completed_precision = null;
+
+  if (status === "Completed") {
+    const rawCompleted =
+      item.completedAt !== undefined ? item.completedAt : item.completed_at;
+    if (rawCompleted !== null) {
+      const targetDate = rawCompleted || getTodayDateString();
+      const targetPrecision =
+        item.completedPrecision || item.completed_precision || "day";
+      const norm = normalizeCompletedDate(targetDate, targetPrecision);
+      completed_at = norm.completedAt;
+      completed_precision = norm.completedPrecision;
+    }
+  }
+
+  return {
+    user_id: userId,
+    media_key,
+    media_type,
+    title: item.title || "Untitled",
+    year,
+    poster_url: item.poster || item.poster_url || null,
+    genres: Array.isArray(item.genres) ? item.genres : [],
+    status,
+    rating,
+    progress_current,
+    progress_total,
+    watched_episodes,
+    is_favourite: Boolean(item.favorite ?? item.is_favourite),
+    note: item.note ?? item.review ?? "",
+    completed_at,
+    completed_precision,
+    updated_at: now,
+  };
+}
+
+export function mapDbRowToUiItem(row) {
+  const mediaType = normalizeMediaType(row.media_type);
+  const id = extractRawId(row.media_key, mediaType);
+
+  // Enrich auxiliary metadata (tmdbId, slug, backdrop, description) if known in local catalog
+  const base = allMedia.find(
+    (m) =>
+      m.id === id ||
+      (m.title && row.title && m.title.toLowerCase() === row.title.toLowerCase())
+  );
+
+  const cur = typeof row.progress_current === "number" ? row.progress_current : 0;
+  const total = typeof row.progress_total === "number" ? row.progress_total : null;
+  const { progress, progressPct } = formatProgressDisplay(
+    mediaType,
+    row.status,
+    cur,
+    total
+  );
+
+  const poster =
+    row.poster_url && !isInvalidPoster(row.poster_url)
+      ? row.poster_url
+      : base?.poster || "";
+
+  const normalizedDate = row.completed_at
+    ? normalizeCompletedDate(row.completed_at, row.completed_precision || "day")
+    : { completedAt: null, completedPrecision: null };
+
+  return {
+    id,
+    mediaKey: row.media_key,
+    traktId: base?.traktId ?? null,
+    tmdbId: base?.tmdbId ?? null,
+    slug: base?.slug ?? null,
+    title: row.title,
+    category: mediaType,
+    mediaType: mediaType === "Shows" ? "show" : "movie",
+    year: row.year ?? base?.year ?? null,
+    rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
+    status: toUiStatus(row.status, mediaType),
+    season: mediaType === "Shows" ? base?.season ?? 1 : null,
+    genres: Array.isArray(row.genres) ? row.genres : base?.genres || [],
+    poster,
+    backdrop: base?.backdrop || poster || "",
+    description: base?.description || "",
+    progress,
+    progressPct,
+    progressCurrent: cur,
+    progressTotal: total,
+    watchedEpisodes: Array.isArray(row.watched_episodes) ? row.watched_episodes : [],
+    favorite: Boolean(row.is_favourite),
+    note: row.note || "",
+    review: row.note || "",
+    completedAt: normalizedDate.completedAt,
+    completedPrecision: normalizedDate.completedPrecision,
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Supabase Fetch & Optimistic Sync Wrappers
+// ---------------------------------------------------------------------------
+
+async function fetchSupabaseLibrary(userId, force = false) {
+  if (!userId || !supabase) return [];
+  if (!force && sbCache.userId === userId && Array.isArray(sbCache.items)) {
+    return sbCache.items;
+  }
+  if (!force && sbCache.userId === userId && sbCache.promise) {
+    return sbCache.promise;
+  }
+
+  sbCache.userId = userId;
+  sbCache.promise = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from("library_items")
+        .select("*")
+        .eq("user_id", userId)
+        .order("updated_at", { ascending: false });
+
+      if (error) {
+        console.error("[libraryStore] Supabase fetch error:", error);
+        emitToast("Could not load cloud library", error.message || "Check connection");
+        return Array.isArray(sbCache.items) ? sbCache.items : [];
+      }
+
+      const mapped = (data || []).map(mapDbRowToUiItem);
+      sbCache.items = mapped;
+      return mapped;
+    } catch (err) {
+      console.error("[libraryStore] Unexpected Supabase fetch error:", err);
+      emitToast("Could not load cloud library", err?.message || "Unexpected error");
+      return Array.isArray(sbCache.items) ? sbCache.items : [];
+    } finally {
+      sbCache.promise = null;
+    }
+  })();
+
+  return sbCache.promise;
+}
+
+async function ensureSupabaseItems(userId) {
+  if (sbCache.userId === userId && Array.isArray(sbCache.items)) {
+    return sbCache.items;
+  }
+  return fetchSupabaseLibrary(userId);
+}
+
+function syncUpsertToSupabase(userId, itemsToUpsert) {
+  if (!userId || !supabase || !itemsToUpsert?.length) return;
+  const rows = itemsToUpsert.map((item) => mapUiItemToDbRow(userId, item));
+
+  supabase
+    .from("library_items")
+    .upsert(rows, { onConflict: "user_id,media_key" })
+    .then(async ({ error }) => {
+      if (error && (error.code === "42703" || String(error.message || "").includes("completed_precision"))) {
+        const stripped = rows.map(({ completed_precision: _ignored, ...rest }) => rest);
+        const { error: retryErr } = await supabase
+          .from("library_items")
+          .upsert(stripped, { onConflict: "user_id,media_key" });
+        if (retryErr) {
+          console.error("[libraryStore] Supabase upsert error:", retryErr);
+          emitToast("Sync error", retryErr.message || "Failed to save change to cloud");
+        }
+        return;
+      }
+      if (error) {
+        console.error("[libraryStore] Supabase upsert error:", error);
+        emitToast("Sync error", error.message || "Failed to save change to cloud");
+      }
+    })
+    .catch((err) => {
+      console.error("[libraryStore] Supabase upsert failed:", err);
+      emitToast("Sync error", err?.message || "Failed to save change to cloud");
+    });
+}
+
+function syncDeleteToSupabase(userId, mediaKey) {
+  if (!userId || !supabase || !mediaKey) return;
+
+  supabase
+    .from("library_items")
+    .delete()
+    .eq("user_id", userId)
+    .eq("media_key", mediaKey)
+    .then(({ error }) => {
+      if (error) {
+        console.error("[libraryStore] Supabase delete error:", error);
+        emitToast("Sync error", error.message || "Failed to remove item from cloud");
+      }
+    })
+    .catch((err) => {
+      console.error("[libraryStore] Supabase delete failed:", err);
+      emitToast("Sync error", err?.message || "Failed to remove item from cloud");
+    });
+}
+
+// ---------------------------------------------------------------------------
+// LocalStorage Guest Helpers
+// ---------------------------------------------------------------------------
 
 function readRawLibrary() {
   if (typeof window === "undefined") return [...allMedia];
@@ -88,11 +514,12 @@ function writeRawLibrary(items) {
 }
 
 function findMatchingIndex(library, candidate) {
+  const candidateKey = candidate?.mediaKey || (candidate?.title ? computeMediaKey(candidate) : null);
   const candidateTitle = (candidate.title || "").trim().toLowerCase();
-  const candidateCategory =
-    candidate.category || (candidate.mediaType === "show" ? "Shows" : "Movies");
+  const candidateCategory = normalizeMediaType(candidate.category, candidate.mediaType);
 
   return library.findIndex((existing) => {
+    if (candidateKey && existing.mediaKey && existing.mediaKey === candidateKey) return true;
     if (candidate.id && existing.id === candidate.id) return true;
     if (candidate.traktId && existing.traktId && existing.traktId === candidate.traktId) {
       return true;
@@ -108,18 +535,31 @@ function findMatchingIndex(library, candidate) {
 }
 
 function normalizeToLibraryItem(input, status) {
-  const category =
-    input.category || (input.mediaType === "show" ? "Shows" : "Movies");
+  const category = normalizeMediaType(input.category, input.mediaType);
 
   const resolvedRating =
     typeof input.rating === "number" && Number.isFinite(input.rating)
       ? input.rating
-      : 4.5;
+      : null;
+
+  const id =
+    input.id ||
+    `lib-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const now = new Date().toISOString();
+  const normDate =
+    status === "Completed"
+      ? input.completedAt === null
+        ? { completedAt: null, completedPrecision: null }
+        : normalizeCompletedDate(
+            input.completedAt || getTodayDateString(),
+            input.completedPrecision || "day"
+          )
+      : { completedAt: null, completedPrecision: null };
 
   return {
-    id:
-      input.id ||
-      `lib-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id,
+    mediaKey: computeMediaKey({ ...input, id, category }),
     traktId: input.traktId ?? null,
     tmdbId: input.tmdbId ?? null,
     slug: input.slug ?? null,
@@ -133,9 +573,12 @@ function normalizeToLibraryItem(input, status) {
     season: input.season ?? null,
     genres: Array.isArray(input.genres) ? input.genres : [],
     poster: input.poster || "",
+    backdrop: input.backdrop || "",
     description: input.description || input.overview || "",
     favorite: Boolean(input.favorite),
-    updatedAt: new Date().toISOString(),
+    completedAt: normDate.completedAt,
+    completedPrecision: normDate.completedPrecision,
+    updatedAt: now,
   };
 }
 
@@ -156,19 +599,20 @@ let isHydrating = false;
 
 /**
  * Asynchronously checks and hydrates real posters for any library items
- * missing valid art or carrying broken links. Saves back to localStorage once resolved.
+ * missing valid art or carrying broken links.
  */
 export async function hydrateLibraryPosters() {
   if (typeof window === "undefined" || isHydrating) return;
   isHydrating = true;
 
   try {
-    const current = readRawLibrary();
+    const uid = getActiveUserId();
+    const current = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
     const needsHydration = current.filter((item) => isInvalidPoster(item.poster));
 
     if (needsHydration.length === 0) return;
 
-    let hasUpdates = false;
+    const changedItems = [];
     const updatedLibrary = [...current];
 
     await Promise.all(
@@ -184,7 +628,7 @@ export async function hydrateLibraryPosters() {
                 backdrop: resolved.backdrop || updatedLibrary[idx].backdrop,
                 tmdbId: resolved.tmdbId || updatedLibrary[idx].tmdbId,
               };
-              hasUpdates = true;
+              changedItems.push(updatedLibrary[idx]);
             }
           }
         } catch {
@@ -193,8 +637,14 @@ export async function hydrateLibraryPosters() {
       })
     );
 
-    if (hasUpdates) {
-      writeRawLibrary(updatedLibrary);
+    if (changedItems.length > 0) {
+      if (uid) {
+        sbCache.items = updatedLibrary;
+        emitLibraryUpdated();
+        syncUpsertToSupabase(uid, changedItems);
+      } else {
+        writeRawLibrary(updatedLibrary);
+      }
     }
   } finally {
     isHydrating = false;
@@ -206,9 +656,44 @@ export async function hydrateLibraryPosters() {
  * @returns {Promise<Array>}
  */
 export async function getLibrary() {
-  // Fire background hydration for missing/placeholder posters
+  const uid = getActiveUserId();
+  if (uid) {
+    const items = await fetchSupabaseLibrary(uid);
+    hydrateLibraryPosters().catch(() => {});
+    return items;
+  }
   hydrateLibraryPosters().catch(() => {});
   return readRawLibrary();
+}
+
+/**
+ * Seed starter titles (`allMedia`) into `public.library_items` for quick testing/demoing.
+ * Returns count of upserted items.
+ */
+export async function seedSampleLibrary() {
+  const uid = getActiveUserId();
+  if (!uid || !supabase) {
+    const seeded = allMedia.map((item) => ({ ...item }));
+    writeRawLibrary(seeded);
+    return seeded.length;
+  }
+
+  const rows = allMedia.map((item) => mapUiItemToDbRow(uid, item));
+  const { data, error } = await supabase
+    .from("library_items")
+    .upsert(rows, { onConflict: "user_id,media_key" })
+    .select();
+
+  if (error) {
+    console.error("[libraryStore] Seed sample titles failed:", error);
+    throw new Error(error.message || "Failed to seed sample titles.");
+  }
+
+  const mapped = (data || []).map(mapDbRowToUiItem);
+  sbCache.userId = uid;
+  sbCache.items = mapped;
+  emitLibraryUpdated();
+  return mapped.length;
 }
 
 /**
@@ -217,19 +702,24 @@ export async function getLibrary() {
  * @returns {Promise<Array>}
  */
 export async function addWatchedItems(items = []) {
-  const library = readRawLibrary();
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
   const updated = [...library];
+  const touched = [];
+  const now = new Date().toISOString();
 
   for (const rawItem of items) {
     const idx = findMatchingIndex(updated, rawItem);
     const normalized = normalizeToLibraryItem(rawItem, "Completed");
 
+    let saved;
     if (idx >= 0) {
       const existing = updated[idx];
-      updated[idx] = {
+      saved = {
         ...existing,
         ...normalized,
         id: existing.id,
+        mediaKey: existing.mediaKey || normalized.mediaKey,
         rating:
           typeof rawItem.rating === "number"
             ? rawItem.rating
@@ -239,13 +729,33 @@ export async function addWatchedItems(items = []) {
         season: rawItem.season ?? existing.season ?? null,
         favorite: existing.favorite ?? false,
         status: "Completed",
+        completedAt:
+          existing.completedAt !== undefined
+            ? existing.completedAt
+            : getTodayDateString(),
+        completedPrecision:
+          existing.completedPrecision !== undefined
+            ? existing.completedPrecision
+            : existing.completedAt === null
+            ? null
+            : "day",
+        updatedAt: now,
       };
+      updated[idx] = saved;
     } else {
-      updated.unshift(normalized);
+      saved = normalized;
+      updated.unshift(saved);
     }
+    touched.push(saved);
   }
 
-  writeRawLibrary(updated);
+  if (uid) {
+    sbCache.items = updated;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, touched);
+  } else {
+    writeRawLibrary(updated);
+  }
   return updated;
 }
 
@@ -255,43 +765,59 @@ export async function addWatchedItems(items = []) {
  * @returns {Promise<Array>}
  */
 export async function addWatchlistItems(items = []) {
-  const library = readRawLibrary();
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
   const updated = [...library];
+  const touched = [];
 
   for (const rawItem of items) {
     const idx = findMatchingIndex(updated, rawItem);
     const normalized = normalizeToLibraryItem(rawItem, "Planned");
 
+    let saved;
     if (idx >= 0) {
       const existing = updated[idx];
-      updated[idx] = {
+      saved = {
         ...existing,
         ...normalized,
         id: existing.id,
+        mediaKey: existing.mediaKey || normalized.mediaKey,
         rating: existing.rating ?? normalized.rating,
         favorite: existing.favorite ?? false,
         status: "Planned",
       };
+      updated[idx] = saved;
     } else {
-      updated.unshift(normalized);
+      saved = normalized;
+      updated.unshift(saved);
     }
+    touched.push(saved);
   }
 
-  writeRawLibrary(updated);
+  if (uid) {
+    sbCache.items = updated;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, touched);
+  } else {
+    writeRawLibrary(updated);
+  }
   return updated;
 }
 
 /**
  * Rate an existing library item by id.
- * Supports either a numeric rating (0-5 scale) or an object { rating, ratingDisplay, season }.
  * @param {string} id
  * @param {number|{rating: number, ratingDisplay?: string, season?: number|null}} ratingInput
  * @returns {Promise<Object|null>}
  */
 export async function rateItem(id, ratingInput) {
-  const library = readRawLibrary();
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
   const idx = library.findIndex(
-    (item) => item.id === id || (item.traktId && String(item.traktId) === String(id))
+    (item) =>
+      item.id === id ||
+      item.mediaKey === id ||
+      (item.traktId && String(item.traktId) === String(id))
   );
 
   if (idx < 0) return null;
@@ -316,25 +842,25 @@ export async function rateItem(id, ratingInput) {
 
   const nextLibrary = [...library];
   nextLibrary[idx] = updatedItem;
-  writeRawLibrary(nextLibrary);
+
+  if (uid) {
+    sbCache.items = nextLibrary;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, [updatedItem]);
+  } else {
+    writeRawLibrary(nextLibrary);
+  }
   return updatedItem;
 }
 
 /**
  * Compute an N x N genre co-occurrence matrix dynamically from watched library items.
- * Outer Arcs: top 6-8 genres + "Other".
- * Inner Ribbons: pairs of genres appearing together on the same title.
- *
- * @param {Array} watchedItems - List of library items
- * @param {number} maxGenres - Max top genres to display before grouping into Other (default 7)
- * @returns {Object} { genres, matrix, totalTitles, genreStats, rawPairs }
  */
 export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
   if (!Array.isArray(watchedItems) || watchedItems.length === 0) {
     return { genres: [], matrix: [], totalTitles: 0, genreStats: [], rawPairs: [] };
   }
 
-  // Filter to watched items (status "Completed" or "Currently Watching" or all if unspecified)
   const items = watchedItems.filter((item) => {
     if (!item.status) return true;
     return (
@@ -346,7 +872,6 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
 
   const targetItems = items.length > 0 ? items : watchedItems;
 
-  // Extract and normalize genres per title
   const titleGenres = targetItems.map((item) => {
     let raw = [];
     if (Array.isArray(item.genres)) {
@@ -372,7 +897,6 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
     };
   });
 
-  // Tally overall genre frequencies
   const freq = new Map();
   titleGenres.forEach(({ genres }) => {
     genres.forEach((g) => {
@@ -384,7 +908,6 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
     return { genres: [], matrix: [], totalTitles: targetItems.length, genreStats: [], rawPairs: [] };
   }
 
-  // Sort genres by frequency, pick top genres, bundle remainder into "Other"
   const sorted = Array.from(freq.entries()).sort((a, b) => b[1] - a[1]);
   const topGenres = sorted.slice(0, maxGenres).map(([g]) => g);
   const remainingCount = sorted.slice(maxGenres).reduce((sum, [, count]) => sum + count, 0);
@@ -397,14 +920,12 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
   genres.forEach((g, idx) => genreToIdx.set(g, idx));
   const otherIdx = hasOther ? N - 1 : -1;
 
-  // N x N co-occurrence matrix
   const matrix = Array.from({ length: N }, () => new Array(N).fill(0));
   const rawPairs = [];
 
   titleGenres.forEach(({ title, genres: itemGenres }) => {
     if (!itemGenres.length) return;
 
-    // Map each item genre to matrix index
     const mappedIndices = Array.from(
       new Set(
         itemGenres
@@ -414,7 +935,6 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
     );
 
     if (mappedIndices.length === 1) {
-      // Self-loop for single-genre titles
       const idx = mappedIndices[0];
       matrix[idx][idx] += 1;
       rawPairs.push({
@@ -425,7 +945,6 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
         title,
       });
     } else {
-      // Co-occurrences for multi-genre titles
       for (let i = 0; i < mappedIndices.length; i++) {
         for (let j = 0; j < mappedIndices.length; j++) {
           const a = mappedIndices[i];
@@ -445,7 +964,6 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
     }
   });
 
-  // Calculate detailed stats per genre
   const genreStats = genres.map((genre, idx) => {
     const titlesForGenre = titleGenres.filter(({ genres: itemGenres }) => {
       const idxs = itemGenres.map((g) => (genreToIdx.has(g) ? genreToIdx.get(g) : otherIdx));
@@ -456,7 +974,6 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
     const coOccurrences = matrix[idx].reduce((sum, val, j) => (j !== idx ? sum + val : sum), 0);
     const selfCount = matrix[idx][idx];
 
-    // Find top connected genres
     const topConnected = matrix[idx]
       .map((count, j) => ({ genre: genres[j], count }))
       .filter((c) => c.genre !== genre && c.count > 0)
@@ -487,11 +1004,9 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
   };
 }
 
+/** @migration → `watch_progress` table (user_id + media_id + progress) */
 const CONTINUE_PROGRESS_KEY = "35mm_continue_progress";
 
-/**
- * Get saved continue-watching progress overrides from localStorage.
- */
 export function getContinueProgressOverrides() {
   if (typeof window === "undefined") return {};
   try {
@@ -502,9 +1017,6 @@ export function getContinueProgressOverrides() {
   }
 }
 
-/**
- * Persist continue-watching progress override for an item.
- */
 export function saveContinueProgressOverride(id, data) {
   if (typeof window === "undefined" || !data) return;
   try {
@@ -514,9 +1026,6 @@ export function saveContinueProgressOverride(id, data) {
   } catch {}
 }
 
-/**
- * Helper to compute the next progress increment based on medium/category.
- */
 export function incrementProgressHelper(item) {
   const str = item.progress || "";
   const cat = item.category;
@@ -528,7 +1037,12 @@ export function incrementProgressHelper(item) {
       const total = parseInt(m[3], 10);
       const next = Math.min(total, cur + 10);
       const pct = Math.min(100, Math.round((next / total) * 100));
-      return { progress: `p. ${next} / ${total}`, progressPct: pct };
+      return {
+        progress: `p. ${next} / ${total}`,
+        progressPct: pct,
+        progressCurrent: next,
+        progressTotal: total,
+      };
     }
   }
 
@@ -539,29 +1053,40 @@ export function incrementProgressHelper(item) {
       const total = parseInt(m[3], 10);
       const next = Math.min(total, cur + 1);
       const pct = Math.min(100, Math.round((next / total) * 100));
-      return { progress: `Ch. ${next} / ${total}`, progressPct: pct };
+      return {
+        progress: `Ch. ${next} / ${total}`,
+        progressPct: pct,
+        progressCurrent: next,
+        progressTotal: total,
+      };
     }
   }
 
-  // Shows or standard episode format
   const showMatch = str.match(/(S\d+:\s*E)(\d+)\s*\/\s*(\d+)/i);
   if (showMatch) {
     const cur = parseInt(showMatch[2], 10);
     const total = parseInt(showMatch[3], 10);
     const next = Math.min(total, cur + 1);
     const pct = Math.min(100, Math.round((next / total) * 100));
-    return { progress: `${showMatch[1]}${next} / ${total}`, progressPct: pct };
+    return {
+      progress: `${showMatch[1]}${next} / ${total}`,
+      progressPct: pct,
+      progressCurrent: next,
+      progressTotal: total,
+      watchedEpisodes: Array.from({ length: next }, (_, i) => i + 1),
+    };
   }
 
-  // Generic fallback if format differs
   const curPct = item.progressPct ?? 50;
   const nextPct = Math.min(100, curPct + 10);
-  return { progress: `${nextPct}% completed`, progressPct: nextPct };
+  return {
+    progress: `${nextPct}% completed`,
+    progressPct: nextPct,
+    progressCurrent: nextPct,
+    progressTotal: 100,
+  };
 }
 
-/**
- * Default progress estimates for seeded in-progress items.
- */
 const DEFAULT_PROGRESS_BY_ID = {
   s1: { progress: "S2: E6 / 9", progressPct: 66 },
   s2: { progress: "S1: E8 / 9", progressPct: 88 },
@@ -574,11 +1099,11 @@ const DEFAULT_PROGRESS_BY_ID = {
 
 /**
  * Fetch all active tracking items (status in-progress or queued in watchlist).
- * Excludes any completed or watched titles.
  */
 export async function getActiveTrackingItems() {
-  const library = readRawLibrary();
-  const overrides = getContinueProgressOverrides();
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
+  const overrides = uid ? {} : getContinueProgressOverrides();
 
   const isActiveStatus = (status) => {
     if (!status) return false;
@@ -624,14 +1149,14 @@ export async function getActiveTrackingItems() {
       progressPct = null;
     } else if (!progress) {
       if (item.category === "Shows") {
-        progress = "S1: E1 / 10";
-        progressPct = 10;
+        progress = "S1: E0 / 10";
+        progressPct = 0;
       } else if (item.category === "Books") {
-        progress = "p. 10 / 300";
-        progressPct = 3;
+        progress = "p. 0 / 300";
+        progressPct = 0;
       } else if (item.category === "Manga") {
-        progress = "Ch. 1 / 100";
-        progressPct = 1;
+        progress = "Ch. 0 / 100";
+        progressPct = 0;
       }
     }
 
@@ -645,25 +1170,45 @@ export async function getActiveTrackingItems() {
 
 /**
  * Transition an item to "Completed" status in libraryStore.
- * Updates status, sets progressPct=100, and notifies listeners.
  */
 export async function markItemComplete(id) {
-  const library = readRawLibrary();
-  const idx = library.findIndex((item) => item.id === id);
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
+  const idx = library.findIndex((item) => item.id === id || item.mediaKey === id);
 
   if (idx < 0) return null;
 
+  const now = new Date().toISOString();
   const previous = { ...library[idx] };
+  const resolvedCompletedAt =
+    previous.completedAt !== undefined
+      ? previous.completedAt
+      : getTodayDateString();
+  const resolvedPrecision =
+    resolvedCompletedAt === null
+      ? null
+      : previous.completedPrecision || "day";
+
   const updatedItem = {
     ...previous,
     status: "Completed",
     progressPct: 100,
-    updatedAt: new Date().toISOString(),
+    completedAt: resolvedCompletedAt,
+    completedPrecision: resolvedPrecision,
+    updatedAt: now,
   };
 
-  library[idx] = updatedItem;
-  writeRawLibrary(library);
-  saveContinueProgressOverride(id, { progressPct: 100, status: "Completed" });
+  const nextLibrary = [...library];
+  nextLibrary[idx] = updatedItem;
+
+  if (uid) {
+    sbCache.items = nextLibrary;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, [updatedItem]);
+  } else {
+    writeRawLibrary(nextLibrary);
+    saveContinueProgressOverride(id, { progressPct: 100, status: "Completed" });
+  }
 
   return { previous, updatedItem };
 }
@@ -672,8 +1217,9 @@ export async function markItemComplete(id) {
  * Revert/undo completion of an item, restoring previous status & progress.
  */
 export async function restoreItemStatus(id, previousStatus = "Currently Watching", previousProgress = null) {
-  const library = readRawLibrary();
-  const idx = library.findIndex((item) => item.id === id);
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
+  const idx = library.findIndex((item) => item.id === id || item.mediaKey === id);
 
   if (idx < 0) return null;
 
@@ -681,14 +1227,23 @@ export async function restoreItemStatus(id, previousStatus = "Currently Watching
     ...library[idx],
     status: previousStatus,
     ...(previousProgress ? previousProgress : {}),
+    completedAt: previousStatus === "Completed" ? library[idx].completedAt : null,
+    completedPrecision: previousStatus === "Completed" ? library[idx].completedPrecision || "day" : null,
     updatedAt: new Date().toISOString(),
   };
 
-  library[idx] = restored;
-  writeRawLibrary(library);
+  const nextLibrary = [...library];
+  nextLibrary[idx] = restored;
 
-  if (previousProgress) {
-    saveContinueProgressOverride(id, previousProgress);
+  if (uid) {
+    sbCache.items = nextLibrary;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, [restored]);
+  } else {
+    writeRawLibrary(nextLibrary);
+    if (previousProgress) {
+      saveContinueProgressOverride(id, previousProgress);
+    }
   }
 
   return restored;
@@ -696,24 +1251,43 @@ export async function restoreItemStatus(id, previousStatus = "Currently Watching
 
 /**
  * Update continue-watching progress for an item.
- * Recalculates unit + percentage, writes to library store and dispatches update.
  */
 export async function updateItemProgress(id, patch = null) {
-  const library = readRawLibrary();
-  const idx = library.findIndex((item) => item.id === id);
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
+  const idx = library.findIndex((item) => item.id === id || item.mediaKey === id);
 
-  const calculated = patch || (idx >= 0 ? incrementProgressHelper(library[idx]) : null);
+  const baseItem = idx >= 0 ? library[idx] : null;
+  let itemForCalc = baseItem;
+  if (baseItem && !baseItem.progress) {
+    if (baseItem.category === "Shows") itemForCalc = { ...baseItem, progress: "S1: E0 / 10" };
+    else if (baseItem.category === "Books") itemForCalc = { ...baseItem, progress: "p. 0 / 300" };
+    else if (baseItem.category === "Manga") itemForCalc = { ...baseItem, progress: "Ch. 0 / 100" };
+  }
+
+  const calculated = patch || (itemForCalc ? incrementProgressHelper(itemForCalc) : null);
   if (!calculated) return null;
 
-  saveContinueProgressOverride(id, calculated);
+  if (!uid) {
+    saveContinueProgressOverride(id, calculated);
+  }
 
   if (idx >= 0) {
-    library[idx] = {
+    const nextLibrary = [...library];
+    const updatedItem = {
       ...library[idx],
       ...calculated,
       updatedAt: new Date().toISOString(),
     };
-    writeRawLibrary(library);
+    nextLibrary[idx] = updatedItem;
+
+    if (uid) {
+      sbCache.items = nextLibrary;
+      emitLibraryUpdated();
+      syncUpsertToSupabase(uid, [updatedItem]);
+    } else {
+      writeRawLibrary(nextLibrary);
+    }
   } else {
     emitLibraryUpdated();
   }
@@ -723,47 +1297,99 @@ export async function updateItemProgress(id, patch = null) {
 
 /**
  * Save or update any library item with full attributes (status, rating, progress, note, favorite).
- * Backend-ready: TODO: Replace with REST PUT/POST /api/library/:id
  */
 export async function saveLibraryItem(item) {
   if (!item || !item.title) return null;
-  const library = readRawLibrary();
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
   const updated = [...library];
   const idx = findMatchingIndex(updated, item);
 
   const status = item.status || "Planned";
   const normalized = normalizeToLibraryItem(item, status);
+  const now = new Date().toISOString();
 
   let resultItem;
   if (idx >= 0) {
     const existing = updated[idx];
+    let nextCompletedAt = null;
+    let nextCompletedPrecision = null;
+
+    if (status === "Completed") {
+      if (item.completedAt !== undefined) {
+        if (item.completedAt === null) {
+          nextCompletedAt = null;
+          nextCompletedPrecision = null;
+        } else {
+          const norm = normalizeCompletedDate(
+            item.completedAt,
+            item.completedPrecision || existing.completedPrecision || "day"
+          );
+          nextCompletedAt = norm.completedAt;
+          nextCompletedPrecision = norm.completedPrecision;
+        }
+      } else if (existing.status === "Completed" && existing.completedAt !== undefined) {
+        nextCompletedAt = existing.completedAt;
+        nextCompletedPrecision = existing.completedAt === null ? null : existing.completedPrecision || "day";
+      } else {
+        nextCompletedAt = getTodayDateString();
+        nextCompletedPrecision = "day";
+      }
+    }
+
     resultItem = {
       ...existing,
       ...normalized,
       ...item,
       id: existing.id,
+      mediaKey: existing.mediaKey || normalized.mediaKey,
       status,
-      updatedAt: new Date().toISOString(),
+      completedAt: nextCompletedAt,
+      completedPrecision: nextCompletedPrecision,
+      updatedAt: now,
     };
     updated[idx] = resultItem;
   } else {
+    let nextCompletedAt = null;
+    let nextCompletedPrecision = null;
+    if (status === "Completed") {
+      if (item.completedAt === null) {
+        nextCompletedAt = null;
+        nextCompletedPrecision = null;
+      } else {
+        const norm = normalizeCompletedDate(
+          item.completedAt || getTodayDateString(),
+          item.completedPrecision || "day"
+        );
+        nextCompletedAt = norm.completedAt;
+        nextCompletedPrecision = norm.completedPrecision;
+      }
+    }
     resultItem = {
       ...normalized,
       ...item,
+      mediaKey: normalized.mediaKey,
       status,
-      updatedAt: new Date().toISOString(),
+      completedAt: nextCompletedAt,
+      completedPrecision: nextCompletedPrecision,
+      updatedAt: now,
     };
     updated.unshift(resultItem);
   }
 
-  writeRawLibrary(updated);
-
-  if (item.progress !== undefined || item.progressPct !== undefined) {
-    saveContinueProgressOverride(resultItem.id, {
-      progress: item.progress,
-      progressPct: item.progressPct,
-      status,
-    });
+  if (uid) {
+    sbCache.items = updated;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, [resultItem]);
+  } else {
+    writeRawLibrary(updated);
+    if (item.progress !== undefined || item.progressPct !== undefined) {
+      saveContinueProgressOverride(resultItem.id, {
+        progress: item.progress,
+        progressPct: item.progressPct,
+        status,
+      });
+    }
   }
 
   return resultItem;
@@ -771,18 +1397,32 @@ export async function saveLibraryItem(item) {
 
 /**
  * Remove an item from the user's library by ID or object match.
- * Backend-ready: TODO: Replace with REST DELETE /api/library/:id
  */
 export async function removeLibraryItem(idOrCandidate) {
-  const library = readRawLibrary();
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
   const targetId = typeof idOrCandidate === "object" ? idOrCandidate.id : idOrCandidate;
-  const idx = typeof idOrCandidate === "object"
-    ? findMatchingIndex(library, idOrCandidate)
-    : library.findIndex((it) => it.id === targetId || (it.traktId && String(it.traktId) === String(targetId)));
+  const idx =
+    typeof idOrCandidate === "object"
+      ? findMatchingIndex(library, idOrCandidate)
+      : library.findIndex(
+          (it) =>
+            it.id === targetId ||
+            it.mediaKey === targetId ||
+            (it.traktId && String(it.traktId) === String(targetId))
+        );
 
   if (idx < 0) return false;
-  const removed = library.splice(idx, 1)[0];
-  writeRawLibrary(library);
+  const updated = [...library];
+  const removed = updated.splice(idx, 1)[0];
+
+  if (uid) {
+    sbCache.items = updated;
+    emitLibraryUpdated();
+    syncDeleteToSupabase(uid, computeMediaKey(removed));
+  } else {
+    writeRawLibrary(updated);
+  }
   return removed;
 }
 
@@ -790,7 +1430,8 @@ export async function removeLibraryItem(idOrCandidate) {
  * Find a specific item in the library by ID or match candidate.
  */
 export async function getLibraryItem(idOrCandidate) {
-  const library = readRawLibrary();
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
   if (!idOrCandidate) return null;
   if (typeof idOrCandidate === "object") {
     const idx = findMatchingIndex(library, idOrCandidate);
@@ -798,7 +1439,10 @@ export async function getLibraryItem(idOrCandidate) {
   }
   return (
     library.find(
-      (it) => it.id === idOrCandidate || (it.traktId && String(it.traktId) === String(idOrCandidate))
+      (it) =>
+        it.id === idOrCandidate ||
+        it.mediaKey === idOrCandidate ||
+        (it.traktId && String(it.traktId) === String(idOrCandidate))
     ) || null
   );
 }
@@ -807,16 +1451,26 @@ export async function getLibraryItem(idOrCandidate) {
  * Toggle favorite flag on an item in the library.
  */
 export async function toggleFavoriteItem(id) {
-  const library = readRawLibrary();
-  const idx = library.findIndex((it) => it.id === id);
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
+  const idx = library.findIndex((it) => it.id === id || it.mediaKey === id);
   if (idx < 0) return null;
   const nextFav = !library[idx].favorite;
-  library[idx] = {
+  const updatedItem = {
     ...library[idx],
     favorite: nextFav,
     updatedAt: new Date().toISOString(),
   };
-  writeRawLibrary(library);
+  const nextLibrary = [...library];
+  nextLibrary[idx] = updatedItem;
+
+  if (uid) {
+    sbCache.items = nextLibrary;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, [updatedItem]);
+  } else {
+    writeRawLibrary(nextLibrary);
+  }
   return nextFav;
 }
 
@@ -824,19 +1478,25 @@ export async function toggleFavoriteItem(id) {
  * Update personal review / note on an item.
  */
 export async function updateItemNote(id, note) {
-  const library = readRawLibrary();
-  const idx = library.findIndex((it) => it.id === id);
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
+  const idx = library.findIndex((it) => it.id === id || it.mediaKey === id);
   if (idx < 0) return null;
-  library[idx] = {
+  const updatedItem = {
     ...library[idx],
     note,
     review: note,
     updatedAt: new Date().toISOString(),
   };
-  writeRawLibrary(library);
-  return library[idx];
+  const nextLibrary = [...library];
+  nextLibrary[idx] = updatedItem;
+
+  if (uid) {
+    sbCache.items = nextLibrary;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, [updatedItem]);
+  } else {
+    writeRawLibrary(nextLibrary);
+  }
+  return updatedItem;
 }
-
-
-
-

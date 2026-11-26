@@ -27,8 +27,17 @@ export default function Layout({
         setActiveMediaDetail(e.detail);
       }
     };
+    const handleGlobalToast = (e) => {
+      if (e.detail?.title) {
+        setToast({ ...e.detail, id: Date.now() });
+      }
+    };
     window.addEventListener(OPEN_MEDIA_EVENT, handleOpenMedia);
-    return () => window.removeEventListener(OPEN_MEDIA_EVENT, handleOpenMedia);
+    window.addEventListener("35mm:toast", handleGlobalToast);
+    return () => {
+      window.removeEventListener(OPEN_MEDIA_EVENT, handleOpenMedia);
+      window.removeEventListener("35mm:toast", handleGlobalToast);
+    };
   }, []);
 
   useEffect(() => {

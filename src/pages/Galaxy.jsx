@@ -5,7 +5,8 @@ import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRe
 import { forceCollide, forceX, forceY, forceZ } from "d3-force-3d";
 import { getLibrary, subscribeLibrary } from "../services/libraryStore";
 import { openMediaDetail } from "../services/mediaDetails";
-import { buildGalaxyGraph } from "../utils/galaxyGraph";
+
+import { fetchGalaxyGraph } from "../services/tasteFusionEngine";
 
 // Radial glow canvas texture cache: white center -> smooth ethereal aura decay
 const glowTextureCache = new Map();
@@ -82,6 +83,7 @@ export default function Galaxy({ initialGenre = null }) {
   const lastReheatRef = useRef(0);
 
   const [libraryItems, setLibraryItems] = useState([]);
+  const [graphData, setGraphData] = useState({ nodes: [], links: [], genreClusters: [] });
   const [loading, setLoading] = useState(true);
   const [filterMedium, setFilterMedium] = useState("all"); // 'all' | 'movies' | 'shows'
   const [selectedGenre, setSelectedGenre] = useState(initialGenre);
@@ -131,7 +133,6 @@ export default function Galaxy({ initialGenre = null }) {
     getLibrary().then((items) => {
       if (isMounted) {
         setLibraryItems(items || []);
-        setLoading(false);
       }
     });
 
@@ -156,9 +157,22 @@ export default function Galaxy({ initialGenre = null }) {
     });
   }, [libraryItems]);
 
-  // Build 3D astronomical constellation graph - strictly memoized on [moviesAndShows]
-  const graphData = useMemo(() => {
-    return buildGalaxyGraph(moviesAndShows);
+  // Build 3D constellation graph via Python scikit-learn engine with silent local fallback
+  useEffect(() => {
+    let active = true;
+    fetchGalaxyGraph(moviesAndShows)
+      .then((graph) => {
+        if (active && graph) {
+          setGraphData(graph);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [moviesAndShows]);
 
   // Compute connected neighbors for focus illumination

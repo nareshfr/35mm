@@ -9,6 +9,57 @@
 import { allMedia } from "../data/mockData";
 import { getLibrary } from "./libraryStore";
 import { TRAKT_CATALOG } from "../lib/trakt";
+import { buildGalaxyGraph } from "../utils/galaxyGraph";
+
+export const PYTHON_API_URL = (
+  import.meta.env?.VITE_PYTHON_API_URL || ""
+)
+  .trim()
+  .replace(/\/+$/, "");
+
+const PYTHON_TIMEOUT_MS = 1800;
+
+async function postPythonEngine(endpoint, payload, timeoutMs = PYTHON_TIMEOUT_MS) {
+  if (typeof fetch !== "function") return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const cleanPath = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+    const url = PYTHON_API_URL ? `${PYTHON_API_URL}${cleanPath}` : cleanPath;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    // Silent fallback when Python engine is offline or times out
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function serializeItemForEngine(item) {
+  if (!item || typeof item !== "object") return {};
+  return {
+    id: item.id ?? item.mediaKey ?? item.slug ?? item.title,
+    title: item.title || "",
+    category: item.category || null,
+    mediaType: item.mediaType || null,
+    genres: Array.isArray(item.genres) ? item.genres : [],
+    genre: item.genre || null,
+    rating: item.rating ?? null,
+    status: item.status || null,
+    year: item.year ?? null,
+    poster: item.poster || item.poster_url || null,
+    favorite: Boolean(item.favorite ?? item.is_favourite),
+    completedAt: item.completedAt || item.completed_at || null,
+    updatedAt: item.updatedAt || item.updated_at || null,
+  };
+}
 
 // Canonical genre normalization map
 const GENRE_MAP = {
@@ -188,18 +239,40 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   const friend = friendProfile || {};
   const friendName = friend.name || "Friend";
 
-  // Resolve friend's library items (from library, favorites, sharedFavorites)
-  const friendItems = Array.isArray(friend.library) && friend.library.length > 0
+  // Resolve friend's library items (real DB users strictly use their fetched `library_items`)
+  const friendItems = friend.isRealUser
+    ? Array.isArray(friend.library)
+      ? friend.library
+      : []
+    : Array.isArray(friend.library) && friend.library.length > 0
     ? friend.library
     : [
         ...(Array.isArray(friend.favorites) ? friend.favorites : []),
         ...(Array.isArray(friend.sharedFavorites) ? friend.sharedFavorites : []),
       ];
 
-  // 1. Build genre vectors
+  // Try Python scikit-learn engine first (1800ms timeout, silent fallback to local JS)
+  const remoteFusion = await postPythonEngine("/api/fusion", {
+    user_a_items: resolvedUserLib.map(serializeItemForEngine),
+    user_b_items: friendItems.map(serializeItemForEngine),
+    catalog_pool: resolvedCatalog.slice(0, 180).map(serializeItemForEngine),
+    user_a_name: "You",
+    user_b_name: friendName,
+  });
+
+  if (remoteFusion && typeof remoteFusion.overallMatchPct === "number") {
+    return {
+      ...remoteFusion,
+      friend,
+    };
+  }
+
+  // 1. Build genre vectors (local JS fallback)
   const userGenreWeights = extractGenreWeights(resolvedUserLib);
   const rawFriendWeights = extractGenreWeights(friendItems);
-  const friendGenreWeights = blendTasteDNA(rawFriendWeights, friend.tasteDNA);
+  const friendGenreWeights = friend.isRealUser
+    ? rawFriendWeights
+    : blendTasteDNA(rawFriendWeights, friend.tasteDNA);
 
   // Union of all genres
   const allGenreKeys = Array.from(
@@ -377,8 +450,8 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     }
   });
 
-  // If mock overlap is small, supply realistic sample items from friend's shared favorites
-  if (mutualLogged.length < 3 && Array.isArray(friend.sharedFavorites)) {
+  // If mock overlap is small, supply realistic sample items from friend's shared favorites (Guest/mock only)
+  if (!friend.isRealUser && mutualLogged.length < 3 && Array.isArray(friend.sharedFavorites)) {
     friend.sharedFavorites.forEach((fav) => {
       const t = (fav.title || "").toLowerCase().trim();
       if (!mutualLogged.some((m) => (m.title || "").toLowerCase().trim() === t)) {
@@ -456,5 +529,108 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
       biggestDisagreements,
     },
     explainability,
+  };
+}
+
+/**
+ * Fetch 3D Taste Galaxy graph (TF-IDF + cosine edges + KMeans clustering) from Python FastAPI,
+ * falling back silently to deterministic local `buildGalaxyGraph`.
+ */
+export async function fetchGalaxyGraph(items = []) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) {
+    return { nodes: [], links: [], genreClusters: [] };
+  }
+
+  const remote = await postPythonEngine("/api/galaxy", {
+    items: list.map(serializeItemForEngine),
+  });
+
+  if (remote && Array.isArray(remote.nodes) && Array.isArray(remote.genreClusters)) {
+    const rawById = new Map(
+      list.map((it) => [String(it.id || it.slug || it.title), it])
+    );
+    return {
+      ...remote,
+      nodes: remote.nodes.map((node) => ({
+        ...node,
+        rawItem: rawById.get(String(node.id)) || node,
+      })),
+    };
+  }
+
+  return buildGalaxyGraph(list);
+}
+
+/**
+ * Classify personal Taste Archetype via Python TF-IDF engine with deterministic local fallback.
+ */
+export async function classifyArchetype(items = []) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) {
+    return {
+      archetype: "Cinephile Explorer",
+      description: "Log movies, shows, books, or manga to reveal your signature taste archetype.",
+      topGenres: [],
+      primaryMedium: "Movies",
+      engine: "js-fallback",
+    };
+  }
+
+  const remote = await postPythonEngine("/api/archetype", {
+    items: list.map(serializeItemForEngine),
+  });
+  if (remote && remote.archetype) {
+    return remote;
+  }
+
+  // Local JS fallback
+  const weights = extractGenreWeights(list);
+  const topGenres = Object.entries(weights)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([g]) => g);
+
+  const fmtCounts = { Movies: 0, Shows: 0, Books: 0, Manga: 0 };
+  list.forEach((it) => {
+    const cat = it.category || (it.mediaType === "show" ? "Shows" : "Movies");
+    if (fmtCounts[cat] !== undefined) fmtCounts[cat] += 1;
+    else fmtCounts.Movies += 1;
+  });
+  const primaryMedium = Object.entries(fmtCounts).sort((a, b) => b[1] - a[1])[0][0];
+
+  const g1 = topGenres[0] || "Drama";
+  const g2 = topGenres[1] || g1;
+  const sig = `${g1.toLowerCase()} ${g2.toLowerCase()}`;
+
+  let archetype = `The ${g1} Archivist`;
+  let description = `Defined by high-affinity ${g1.toLowerCase()} and ${g2.toLowerCase()} selections.`;
+
+  if (sig.includes("hard sci-fi") || (sig.includes("sci-fi") && primaryMedium === "Books")) {
+    archetype = "The Speculative Architect";
+    description = `Anchored in ${g1} systems and ${g2.toLowerCase()} worldbuilding.`;
+  } else if (sig.includes("cyberpunk") || (sig.includes("sci-fi") && sig.includes("animation"))) {
+    archetype = "The Cybernetic Pioneer";
+    description = `Drawn to kinetic ${g1.toLowerCase()} visions and layered ${g2.toLowerCase()} futures.`;
+  } else if (sig.includes("neo-noir") || (sig.includes("mystery") && sig.includes("thriller"))) {
+    archetype = "The Neo-Noir Minimalist";
+    description = `Gravitates toward ${g1.toLowerCase()} tension and slow-burn craft.`;
+  } else if (sig.includes("animation") || primaryMedium === "Manga") {
+    archetype = "The Kinetic Archivist";
+    description = `Curates expressive ${g1.toLowerCase()} storytelling.`;
+  } else if (sig.includes("sci-fi")) {
+    archetype = "The Celestial Theorist";
+    description = `Balances conceptual ${g1} with grounded character arcs.`;
+  } else if (sig.includes("historical") || (sig.includes("drama") && primaryMedium === "Movies")) {
+    archetype = "The Celluloid Purist";
+    description = `Favors auteur-driven ${g1.toLowerCase()} framing and character studies.`;
+  }
+
+  return {
+    archetype,
+    description,
+    topGenres,
+    primaryMedium,
+    engine: "js-fallback",
   };
 }

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { Terminal, CornerDownLeft, Plus, Check, AtSign } from "lucide-react";
 import { COMMAND_SPECS, parseCommand } from "../services/commandParser";
 import { searchMedia } from "../services/mediaSearch";
-import { getSocialDirectory } from "../services/socialService";
+import { getSocialDirectory, searchUsers, subscribeSocial } from "../services/socialService";
 import {
   getLibrary,
   addWatchedItems,
@@ -32,16 +32,22 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
 
   // People (@) search state
   const [communityUsers, setCommunityUsers] = useState([]);
+  const [remotePeopleResults, setRemotePeopleResults] = useState(null);
 
   useEffect(() => {
     let active = true;
-    getSocialDirectory().then((dir) => {
-      if (active && dir?.all) {
-        setCommunityUsers(dir.all);
-      }
-    });
+    const loadDir = () => {
+      getSocialDirectory().then((dir) => {
+        if (active && dir?.all) {
+          setCommunityUsers(dir.all);
+        }
+      });
+    };
+    loadDir();
+    const unsub = subscribeSocial(loadDir);
     return () => {
       active = false;
+      unsub();
     };
   }, []);
 
@@ -80,17 +86,38 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
   const trimmedQuery = value.trim();
   const canLiveSearch = !isCommandMode && !isPeopleMode && trimmedQuery.length >= 2;
 
+  // Query Supabase/directory users live when typing in @ mode
+  useEffect(() => {
+    if (!isPeopleMode) return undefined;
+    let active = true;
+    const q = value.slice(1).trim();
+    const timer = setTimeout(() => {
+      searchUsers(q)
+        .then((res) => {
+          if (active && Array.isArray(res)) {
+            setRemotePeopleResults(res);
+          }
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isPeopleMode, value]);
+
   // Filter people when in @ mode
   const peopleResults = useMemo(() => {
     if (!isPeopleMode) return [];
+    const pool = Array.isArray(remotePeopleResults) ? remotePeopleResults : communityUsers;
     const query = value.slice(1).trim().toLowerCase();
-    if (!query) return communityUsers;
-    return communityUsers.filter((u) => {
+    if (!query) return pool;
+    return pool.filter((u) => {
       const name = u.name?.toLowerCase() || "";
       const handle = (u.handle || "").toLowerCase().replace(/^@/, "");
       return name.includes(query) || handle.includes(query);
     });
-  }, [isPeopleMode, value, communityUsers]);
+  }, [isPeopleMode, value, communityUsers, remotePeopleResults]);
 
   const handleSelectUser = (user) => {
     setIsFocused(false);
