@@ -1002,7 +1002,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               </button>
             </div>
 
-            <div className="mt-3 divide-y divide-[var(--mv-border)]">
+            <div className="mt-3 space-y-1">
               {friendsActivityFeed.length > 0 ? (
                 friendsActivityFeed.map((activity) => (
                   <div

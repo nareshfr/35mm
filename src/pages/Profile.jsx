@@ -1212,7 +1212,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             <div className="hidden lg:grid lg:grid-cols-12 lg:gap-8 items-start">
               {/* Left Column (5 cols): Taste DNA Distribution */}
               <section className="lg:col-span-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 border-b border-[var(--mv-border)]/60 pb-3">
+                <div className="flex items-center justify-between gap-2 pb-1">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 text-[var(--mv-muted)]">
                       Genre co-occurrence matrix
@@ -1243,8 +1243,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               </section>
 
               {/* Right Column (7 cols): All-Time Favourites Multi-Row Grid */}
-              <section className="lg:col-span-7 space-y-4 lg:border-l lg:border-black/8 dark:lg:border-white/10 lg:pl-8">
-                <div className="flex items-center justify-between border-b border-[var(--mv-border)]/60 pb-3">
+              <section className="lg:col-span-7 space-y-4">
+                <div className="flex items-center justify-between pb-1">
                   <div className="flex items-center gap-2">
                     <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 text-[var(--mv-text)]">
                       All-time favourites
@@ -1306,7 +1306,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             {/* 3. Mobile / Tablet Tabbed Layout (lg:hidden) */}
             <div className="lg:hidden space-y-4">
               {/* Slim Instagram-Style Full-Width Tabs */}
-              <div className="relative grid grid-cols-2 border-b border-black/10 dark:border-white/10">
+              <div className="relative grid grid-cols-2">
                 <button
                   type="button"
                   onClick={() => setActiveTab("favorites")}
@@ -1344,7 +1344,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               {/* Mobile Tab Content */}
               {activeTab === "dna" ? (
                 <section className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 border-b border-[var(--mv-border)]/60 pb-3">
+                  <div className="flex items-center justify-between gap-2 pb-1">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 text-[var(--mv-muted)]">
                         Genre co-occurrence matrix
@@ -1454,7 +1454,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             className="w-full max-w-sm rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 sm:p-6 shadow-2xl space-y-5"
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-[var(--mv-border)]/60 pb-3">
+            <div className="flex items-center justify-between pb-1">
               <div>
                 <h3 className="text-base font-bold text-[var(--mv-text)] flex items-center gap-2">
                   <SlidersHorizontal className="h-4 w-4 text-[var(--mv-accent)]" />
@@ -1585,7 +1585,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
             {/* Quick Testing Helper (Supabase Signed-In Users Only) */}
             {isRealSupabaseUser() && (
-              <div className="space-y-1.5 pt-2 border-t border-[var(--mv-border)]/60">
+              <div className="space-y-1.5 pt-2">
                 <button
                   type="button"
                   disabled={isSeeding}
@@ -1624,7 +1624,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
             {/* Session Sign Out */}
             {onLogout && (
-              <div className="pt-2 border-t border-[var(--mv-border)]/60">
+              <div className="pt-2">
                 <button
                   type="button"
                   onClick={() => {

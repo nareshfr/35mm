@@ -639,13 +639,13 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
       {/* @ People Search Dropdown */}
       {isPeopleMode && isFocused && (
         <div className="fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-full md:mt-2 md:max-h-80 md:w-full md:max-w-none rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
-          <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)] border-b border-[var(--mv-border)]/50">
+          <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
             <span>Community Members ({peopleResults.length})</span>
             <span>Taste Match</span>
           </div>
 
           {peopleResults.length > 0 ? (
-            <div className="mt-1 divide-y divide-[var(--mv-border)]/30 max-h-80 overflow-y-auto">
+            <div className="mt-1 space-y-0.5 max-h-80 overflow-y-auto">
               {peopleResults.map((user, idx) => {
                 const isHighlighted = idx === highlightedPersonIndex;
                 const userHandle = user.handle?.startsWith("@")
@@ -707,13 +707,13 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
       {/* Normal Live Search Results Dropdown */}
       {!isCommandMode && !isPeopleMode && isFocused && value.trim().length >= 2 && (
         <div className="fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-full md:mt-2 md:max-h-96 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
-          <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)] border-b border-[var(--mv-border)]/50">
+          <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
             <span>Global Search Matches</span>
             {isSearchingLive && <span>Searching...</span>}
           </div>
 
           {displayedLiveResults.length > 0 ? (
-            <div className="mt-1 divide-y divide-[var(--mv-border)]/30 max-h-[calc(65dvh-40px)] md:max-h-96 overflow-y-auto">
+            <div className="mt-1 space-y-0.5 max-h-[calc(65dvh-40px)] md:max-h-96 overflow-y-auto">
               {displayedLiveResults.map((item) => {
                 const inLibrary =
                   (item.id && libraryIds.has(String(item.id))) ||

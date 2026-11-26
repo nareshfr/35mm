@@ -415,7 +415,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           </div>
 
           {/* Bottom Row: Shared posters + Taste Fusion button */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--mv-border)]/60 pt-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-2 min-w-0">
               {person.sharedFavorites && person.sharedFavorites.length > 0 ? (
                 <div className="flex -space-x-1.5 overflow-hidden">
@@ -551,7 +551,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           <h2 className="font-space-mono text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
             FOLLOW REQUESTS · <span className="tabular-nums">{followRequests.length}</span>
           </h2>
-          <div className="flex flex-col divide-y divide-[var(--mv-border)]/40 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 sm:px-4">
+          <div className="flex flex-col gap-1 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 sm:px-4">
             {followRequests.map((req) => (
               <div
                 key={req.id}
@@ -690,7 +690,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               <h2 className="text-xs font-bold text-[var(--mv-muted)]">
                 Following · <span className="tabular-nums">{filteredFollowing.length}</span>
               </h2>
-              <div className="flex flex-col divide-y divide-[var(--mv-border)]/30 md:divide-y-0 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full">
+              <div className="flex flex-col gap-3 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full">
                 {filteredFollowing.map((person) => renderPersonCard(person))}
               </div>
             </section>
@@ -703,7 +703,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               <h2 className="text-xs font-bold text-[var(--mv-muted)]">
                 Mutuals & suggested · <span className="tabular-nums">{filteredSuggested.length}</span>
               </h2>
-              <div className="flex flex-col divide-y divide-[var(--mv-border)]/30 md:divide-y-0 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full">
+              <div className="flex flex-col gap-3 md:grid md:grid-cols-2 lg:grid-cols-12 md:gap-4 w-full">
                 {filteredSuggested.map((person) => renderPersonCard(person))}
               </div>
             </section>

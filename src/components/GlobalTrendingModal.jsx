@@ -60,7 +60,7 @@ export default function GlobalTrendingModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Header */}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--mv-border)] bg-[var(--mv-card)]/95 px-6 py-4 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 bg-[var(--mv-card)]/95 px-6 py-4 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#ED1C24]/20 to-amber-500/20 text-[#ED1C24]">
               <Flame className="h-5 w-5 fill-current" />

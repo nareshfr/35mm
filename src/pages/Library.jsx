@@ -146,7 +146,7 @@ function StarterEmptyState({ category, totalLibraryCount, onQuickLog }) {
   return (
     <div className="space-y-8 py-4 sm:py-6">
       {/* Clean Editorial Empty Header (Unboxed) */}
-      <div className="flex flex-col items-start justify-between gap-4 border-b border-black/[0.06] dark:border-white/[0.08] pb-6 sm:flex-row sm:items-end">
+      <div className="flex flex-col items-start justify-between gap-4 pb-2 sm:flex-row sm:items-end">
         <div className="space-y-1.5">
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
             {isBrandNew ? "Start your 35mm archive" : `No ${category} archived yet`}
@@ -753,7 +753,7 @@ export default function Library({ searchQuery = "" }) {
       {/* ============================================================== */}
       {layoutMode === "shelves" ? (
         /* Single quiet borderless underline tab bar + right count (Zero status pills) */
-        <div className="flex items-center justify-between border-b border-[var(--mv-border)]/60 pb-1.5 pt-0.5">
+        <div className="flex items-center justify-between pb-1.5 pt-0.5">
           <FormatUnderlineTabs active={category} onChange={setCategory} />
 
           <span className="text-xs text-[var(--mv-muted)] tabular-nums shrink-0 ml-4 select-none">
@@ -978,7 +978,7 @@ export default function Library({ searchQuery = "" }) {
         /* CLASSIC FILTER GRID LAYOUT                                   */
         /* ------------------------------------------------------------ */
         <div className="space-y-6">
-          <div className="flex items-center justify-between border-b border-[var(--mv-border)] pb-3">
+          <div className="flex items-center justify-between pb-1">
             <h2 className="text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)]">
               {category === "All" ? "Library" : category}
               {statusFilter !== "All Status"
@@ -1220,7 +1220,7 @@ export default function Library({ searchQuery = "" }) {
       {/* 3. GLOBAL CATALOG RESULTS (When searching)                     */}
       {/* ============================================================== */}
       {activeTraktResults.length > 0 && (
-        <div className="space-y-4 border-t border-[var(--mv-border)] pt-6">
+        <div className="space-y-4 pt-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="rounded-md bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--mv-accent-deep)] uppercase tracking-wider">

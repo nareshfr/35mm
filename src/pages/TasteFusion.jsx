@@ -557,7 +557,7 @@ export default function TasteFusion({
       </div>
 
       {/* 1. BALANCED 12-COLUMN HERO GRID */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-8 border-b border-black/10 dark:border-white/10">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-4">
         {/* Left Column (lg:col-span-7) */}
         <div className="lg:col-span-7 min-w-0 space-y-4">
           {/* Row 1: Blended Overlapping PFPs (40px) + User × Friend */}
@@ -1034,7 +1034,7 @@ export default function TasteFusion({
               <div className="w-full overflow-x-auto no-scrollbar scroll-smooth">
                 <table className="w-full text-left border-collapse text-xs font-sans">
                   <thead>
-                    <tr className="border-b border-black/10 dark:border-white/10 text-[11px] font-semibold text-[var(--mv-muted)]">
+                    <tr className="text-[11px] font-semibold text-[var(--mv-muted)]">
                       <th className="py-2.5 px-1.5 sm:py-3 sm:px-3 w-8 sm:w-10 text-center">#</th>
                       <th
                         className="py-2.5 px-1.5 sm:py-3 sm:px-3 cursor-pointer hover:text-[var(--mv-text)] transition-colors duration-150"
@@ -1052,7 +1052,7 @@ export default function TasteFusion({
                       <th className="py-2.5 px-1.5 sm:py-3 sm:px-3 w-10 sm:w-12 text-center"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-black/5 dark:divide-white/5">
+                  <tbody>
                     {filteredLedgerItems.map((item, index) => {
                       const titleKey = (item.title || "").toLowerCase().trim();
                       const isInLibrary = userLibraryTitles.has(titleKey) || addedWatchlistIds.has(titleKey);

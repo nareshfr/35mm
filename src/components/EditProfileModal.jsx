@@ -171,7 +171,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
         <div className="relative w-full max-w-md md:max-w-3xl lg:max-w-4xl max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible no-scrollbar rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 md:p-6 shadow-2xl">
-          <div className="flex items-center justify-between border-b border-[var(--mv-border)] pb-3">
+          <div className="flex items-center justify-between pb-1">
             <h3 className="text-base font-bold text-[var(--mv-text)]">
               Edit Profile
             </h3>
@@ -304,7 +304,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
               </div>
 
               {/* RIGHT COLUMN: Cover Banner & Account Privacy */}
-              <div className="space-y-3 border-t md:border-t-0 md:border-l border-[var(--mv-border)]/70 pt-4 md:pt-0 md:pl-6">
+              <div className="space-y-3 pt-2 md:pt-0">
                 {/* Cover Banner Section */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
@@ -385,7 +385,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                 </div>
 
                 {/* Account & Privacy Section */}
-                <div className="pt-2.5 border-t border-[var(--mv-border)] space-y-2">
+                <div className="pt-2.5 space-y-2">
                   <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
                     Account & Privacy
                   </h4>
@@ -475,7 +475,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
             )}
 
             {/* Modal Actions */}
-            <div className="flex justify-end gap-2 pt-3 border-t border-[var(--mv-border)]">
+            <div className="flex justify-end gap-2 pt-3">
               <button
                 type="button"
                 onClick={onClose}
@@ -502,7 +502,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
           <div className="relative w-full max-w-sm rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 sm:p-6 shadow-2xl space-y-4">
             {deleteStep === 1 && (
               <>
-                <div className="flex items-center justify-between border-b border-[var(--mv-border)]/60 pb-3">
+                <div className="flex items-center justify-between pb-1">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-[var(--mv-muted)]" />
                     <h3 className="text-sm font-bold text-[var(--mv-text)]">
@@ -527,7 +527,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                   </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--mv-border)]/60">
+                <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
                     onClick={() => setDeleteStep(0)}
@@ -548,7 +548,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
 
             {deleteStep === 2 && (
               <>
-                <div className="flex items-center justify-between border-b border-[var(--mv-border)]/60 pb-3">
+                <div className="flex items-center justify-between pb-1">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-[var(--mv-muted)]" />
                     <h3 className="text-sm font-bold text-[var(--mv-text)]">
@@ -586,7 +586,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--mv-border)]/60">
+                <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
                     onClick={() => setDeleteStep(1)}

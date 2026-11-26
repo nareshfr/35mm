@@ -506,7 +506,7 @@ export default function WrapStudio({
   return (
     <div className="space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none px-4 pb-32 md:pb-12 w-full max-w-full overflow-hidden">
       {/* 1. Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-black/10 dark:border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
         {/* Left: Back */}
         <button
           type="button"
@@ -686,7 +686,7 @@ export default function WrapStudio({
                 </p>
               </div>
 
-              <div className="space-y-1 border-l border-black/10 dark:border-white/10 pl-3 sm:pl-6">
+              <div className="space-y-1 pl-2 sm:pl-4">
                 <span className="text-3xl sm:text-4xl font-bold tracking-[-0.04em] leading-[0.95] tabular-nums text-[var(--mv-text)]">
                   {wrapData.estimatedHours}h
                 </span>
@@ -695,7 +695,7 @@ export default function WrapStudio({
                 </p>
               </div>
 
-              <div className="space-y-1 border-l border-black/10 dark:border-white/10 pl-3 sm:pl-6">
+              <div className="space-y-1 pl-2 sm:pl-4">
                 <span className="text-2xl sm:text-3xl font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] truncate block">
                   {wrapData.topGenre}
                 </span>
@@ -776,7 +776,7 @@ export default function WrapStudio({
             </div>
 
             {/* Concise 1-Line Highlight Callout */}
-            <div className="border-l-2 border-[var(--mv-accent)] pl-3.5 py-1">
+            <div className="py-1">
               <p className="text-xs sm:text-sm text-[var(--mv-text)] font-medium leading-relaxed">
                 "{wrapData.highlightNote}"
               </p>
@@ -928,7 +928,7 @@ export default function WrapStudio({
             className="w-full max-w-sm md:max-w-2xl rounded-3xl border border-white/10 bg-[#0F0D11] text-white p-4 sm:p-6 shadow-2xl space-y-4 my-auto relative animate-in fade-in zoom-in-95 duration-150"
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center justify-between pb-1">
               <div className="flex items-center gap-2.5">
                 <div className="h-8 w-8 rounded-full border border-white/15 bg-white/10 flex items-center justify-center text-white shrink-0">
                   <Share2 className="h-4 w-4" />

@@ -279,7 +279,7 @@ export default function BlendStoryModal({
         className="relative my-auto w-full max-w-sm md:max-w-2xl rounded-3xl border border-white/10 bg-[#0F0D11] p-4 sm:p-6 text-white shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+        <div className="flex items-center justify-between pb-1">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white">
               <Share2 className="h-4 w-4" />

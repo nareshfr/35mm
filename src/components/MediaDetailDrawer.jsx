@@ -523,7 +523,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
         className="relative z-50 flex h-full max-h-dvh w-full md:max-w-xl flex-col overflow-hidden border-l border-[var(--mv-border)] bg-[var(--mv-card)] shadow-2xl transition-transform animate-in slide-in-from-right duration-300"
       >
         {/* Fixed Top Actions Bar */}
-        <div className="shrink-0 flex items-center justify-between border-b border-[var(--mv-border)]/40 bg-[var(--mv-card)]/90 px-4 sm:px-5 py-3 backdrop-blur-md z-30">
+        <div className="shrink-0 flex items-center justify-between bg-[var(--mv-card)]/90 px-4 sm:px-5 py-3 backdrop-blur-md z-30">
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
               {details?.category || "Media"}
@@ -569,8 +569,8 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
         >
           {/* Trailer Player (Aspect-Video in normal flow) OR Hero Backdrop */}
           {showTrailer && details?.trailerId ? (
-            <div className="w-full aspect-video bg-black flex flex-col shrink-0 border-b border-[var(--mv-border)]">
-              <div className="flex items-center justify-between bg-black/90 px-4 py-2 border-b border-white/10 shrink-0">
+            <div className="w-full aspect-video bg-black flex flex-col shrink-0">
+              <div className="flex items-center justify-between bg-black/90 px-4 py-2 shrink-0">
                 <span className="text-xs font-bold text-white truncate">Trailer: {details.title}</span>
                 <button
                   type="button"
@@ -848,7 +848,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
 
                       {isInLibrary && (
                         <>
-                          <div className="my-1 border-t border-[var(--mv-border)]" />
+                          <div className="my-1" />
                           <button
                             type="button"
                             onClick={() => {
@@ -995,7 +995,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                           )}
 
                           {/* Popover Footer */}
-                          <div className="flex items-center justify-between pt-1 border-t border-[var(--mv-border)]/60">
+                          <div className="flex items-center justify-between pt-2">
                             <button
                               type="button"
                               onClick={() => {
@@ -1246,8 +1246,8 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                 </div>
               )}
 
-              {/* Hairline-divided episode list */}
-              <div className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/60 divide-y divide-[var(--mv-border)]/40 overflow-hidden">
+              {/* Episode list */}
+              <div className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/60 space-y-1 p-1.5 overflow-hidden">
                 {loadingEpisodes ? (
                   <div className="p-6 text-center text-xs text-[var(--mv-muted)]">
                     Loading season episodes...
@@ -1312,7 +1312,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
 
                         {/* Expandable Synopsis */}
                         {isExpanded && ep.synopsis && (
-                          <div className="mt-2 text-[11px] leading-relaxed text-[var(--mv-muted)] pl-9 border-t border-[var(--mv-border)]/30 pt-1.5 animate-in fade-in duration-150">
+                          <div className="mt-1.5 text-[11px] leading-relaxed text-[var(--mv-muted)] pl-9 pt-1 animate-in fade-in duration-150">
                             {ep.synopsis}
                           </div>
                         )}

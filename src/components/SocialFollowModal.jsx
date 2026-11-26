@@ -76,7 +76,7 @@ export default function SocialFollowModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
       <div className="relative flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--mv-border)] px-6 py-4">
+        <div className="flex items-center justify-between px-6 py-4">
           <div>
             <h3 className="text-base font-bold text-[var(--mv-text)]">
               {targetUser.name}
@@ -97,7 +97,7 @@ export default function SocialFollowModal({
         </div>
 
         {/* Tab Switcher */}
-        <div className={`grid ${targetUser.isOwnProfile ? "grid-cols-2" : "grid-cols-3"} border-b border-[var(--mv-border)] bg-[var(--mv-bg)] text-xs font-bold`}>
+        <div className={`grid ${targetUser.isOwnProfile ? "grid-cols-2" : "grid-cols-3"} bg-[var(--mv-bg)] text-xs font-bold`}>
           <button
             type="button"
             onClick={() => setActiveTab("followers")}
@@ -136,7 +136,7 @@ export default function SocialFollowModal({
         </div>
 
         {/* List of Users */}
-        <div className="flex-1 overflow-y-auto p-4 divide-y divide-[var(--mv-border)]">
+        <div className="flex-1 overflow-y-auto p-4 space-y-1">
           {isLoading ? (
             <div className="py-12 text-center text-xs text-[var(--mv-muted)]">
               Loading {activeTab}...

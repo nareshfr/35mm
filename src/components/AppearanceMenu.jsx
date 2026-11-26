@@ -140,7 +140,7 @@ export default function AppearanceMenu({
       {/* Popover Dropdown */}
       {isOpen && (
         <div className="mv-glass absolute right-0 top-12 z-50 w-64 space-y-4 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-4 shadow-2xl backdrop-blur-2xl">
-          <div className="border-b border-[var(--mv-border)] pb-2">
+          <div className="pb-1">
             <h4 className="text-xs font-bold text-[var(--mv-text)]">
               Appearance & Styles
             </h4>
@@ -244,7 +244,7 @@ export default function AppearanceMenu({
           </div>
 
           {/* 4. Session */}
-          <div className="space-y-1.5 border-t border-[var(--mv-border)] pt-2.5">
+          <div className="space-y-1.5 pt-1">
             <label className="text-[11px] font-bold text-[var(--mv-muted)]">
               Session
             </label>

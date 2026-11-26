@@ -141,7 +141,7 @@ export default function TasteDnaSpectrum({
 
       {/* Below — Ranked Genre Ledger (Top 6) */}
       <div
-        className="divide-y divide-black/[0.06] dark:divide-white/[0.08]"
+        className="space-y-1"
         data-max-count={maxCount}
       >
         {ledgerRows.map((item) => {
