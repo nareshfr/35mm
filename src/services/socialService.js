@@ -17,7 +17,7 @@ function isUuid(val) {
   return UUID_REGEX.test(String(val || "").trim());
 }
 
-// Optimistic follow overrides for real Supabase user IDs (`targetUserId -> boolean`)
+// Optimistic follow overrides for real Supabase user IDs (`targetUserId -> 'accepted' | 'pending' | null`)
 const sbFollowOverrides = new Map();
 
 function getActiveSupabaseUser() {
@@ -30,19 +30,27 @@ function getActiveSupabaseUser() {
 }
 
 function resolveEffectiveFollows(followsRows, currentUserId) {
-  const effective = (Array.isArray(followsRows) ? followsRows : []).filter((row) => {
-    if (row.follower_id === currentUserId && sbFollowOverrides.has(row.following_id)) {
-      return sbFollowOverrides.get(row.following_id) === true;
-    }
-    return true;
-  });
+  const effective = (Array.isArray(followsRows) ? followsRows : [])
+    .map((row) => ({ ...row, status: row.status || "accepted" }))
+    .filter((row) => {
+      if (row.follower_id === currentUserId && sbFollowOverrides.has(row.following_id)) {
+        return sbFollowOverrides.get(row.following_id) !== null;
+      }
+      return true;
+    })
+    .map((row) => {
+      if (row.follower_id === currentUserId && sbFollowOverrides.has(row.following_id)) {
+        return { ...row, status: sbFollowOverrides.get(row.following_id) };
+      }
+      return row;
+    });
 
-  sbFollowOverrides.forEach((isFol, targetId) => {
+  sbFollowOverrides.forEach((status, targetId) => {
     if (
-      isFol === true &&
+      status &&
       !effective.some((r) => r.follower_id === currentUserId && r.following_id === targetId)
     ) {
-      effective.push({ follower_id: currentUserId, following_id: targetId });
+      effective.push({ follower_id: currentUserId, following_id: targetId, status });
     }
   });
 
@@ -151,6 +159,8 @@ function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
     followersCount,
     followingCount,
     isFollowing: Boolean(extra.isFollowing),
+    isRequested: Boolean(extra.isRequested),
+    followStatus: extra.followStatus ?? (extra.isFollowing ? "accepted" : extra.isRequested ? "pending" : null),
     followsYou: Boolean(extra.followsYou),
     isMutual: Boolean(extra.isFollowing && extra.followsYou),
     followedByIds: Array.isArray(extra.followedByIds) ? extra.followedByIds : [],
@@ -363,7 +373,7 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
 
   const [profilesRes, followsRes, myLib] = await Promise.all([
     profileQuery,
-    supabase.from("follows").select("follower_id, following_id").limit(1000),
+    supabase.from("follows").select("follower_id, following_id, status").limit(1000),
     getLibrary().catch(() => []),
   ]);
 
@@ -376,18 +386,24 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
 
   const profileRows = Array.isArray(profilesRes.data) ? profilesRes.data : [];
   const effectiveFollows = resolveEffectiveFollows(followsRes.data || [], sbUser.id);
+  const acceptedFollows = effectiveFollows.filter((f) => f.status === "accepted");
   const myFollowingSet = new Set(
-    effectiveFollows
+    acceptedFollows
       .filter((f) => f.follower_id === sbUser.id)
       .map((f) => f.following_id)
   );
-  const followersOfMeSet = new Set(
+  const myPendingSet = new Set(
     effectiveFollows
+      .filter((f) => f.follower_id === sbUser.id && f.status === "pending")
+      .map((f) => f.following_id)
+  );
+  const followersOfMeSet = new Set(
+    acceptedFollows
       .filter((f) => f.following_id === sbUser.id)
       .map((f) => f.follower_id)
   );
 
-  // Fetch library_items for visible real users (public OR followed; RLS also enforces privacy)
+  // Fetch library_items for visible real users (public OR accepted-followed; RLS also enforces privacy)
   const visibleIds = profileRows
     .filter((p) => !p.is_private || myFollowingSet.has(p.id))
     .map((p) => p.id);
@@ -416,10 +432,11 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
 
   const realUsers = profileRows.map((row) => {
     const isFol = myFollowingSet.has(row.id);
+    const isReq = !isFol && myPendingSet.has(row.id);
     const folYou = followersOfMeSet.has(row.id);
-    const followersCount = effectiveFollows.filter((f) => f.following_id === row.id).length;
-    const followingCount = effectiveFollows.filter((f) => f.follower_id === row.id).length;
-    const followedByIds = effectiveFollows
+    const followersCount = acceptedFollows.filter((f) => f.following_id === row.id).length;
+    const followingCount = acceptedFollows.filter((f) => f.follower_id === row.id).length;
+    const followedByIds = acceptedFollows
       .filter((f) => f.following_id === row.id)
       .map((f) => f.follower_id);
 
@@ -447,6 +464,8 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
       { followersCount, followingCount },
       {
         isFollowing: isFol,
+        isRequested: isReq,
+        followStatus: isFol ? "accepted" : isReq ? "pending" : null,
         followsYou: folYou,
         followedByIds,
         mutualFriends,
@@ -494,33 +513,22 @@ function buildMockDirectoryList() {
 
 /**
  * Fetch full social directory partitioned into following & suggested/mutuals.
- * Real Supabase DB users are prioritized; if < 2 real users exist yet, mock users
- * are merged gracefully afterwards so solo testing remains rich.
+ * Signed-in Supabase users see 100% real Postgres profiles & follows;
+ * Guest Mode continues using local seeded mock profiles.
  */
 export async function getSocialDirectory() {
   const sbUser = getActiveSupabaseUser();
   if (sbUser) {
     try {
       const { realUsers } = await buildSupabaseUsersList(sbUser);
-      let combined = [...realUsers];
-
-      if (realUsers.length < 2) {
-        const realHandles = new Set(
-          realUsers.map((u) => normalizeIdentifier(u.handle))
-        );
-        const mockFallback = buildMockDirectoryList().filter(
-          (m) => !realHandles.has(normalizeIdentifier(m.handle))
-        );
-        combined = [...realUsers, ...mockFallback];
-      }
-
       return {
-        following: combined.filter((u) => u.isFollowing),
-        suggested: combined.filter((u) => !u.isFollowing),
-        all: combined,
+        following: realUsers.filter((u) => u.isFollowing),
+        suggested: realUsers.filter((u) => !u.isFollowing),
+        all: realUsers,
       };
     } catch (err) {
-      console.warn("[socialService] Supabase directory fallback:", err?.message || err);
+      console.warn("[socialService] Supabase directory error:", err?.message || err);
+      return { following: [], suggested: [], all: [] };
     }
   }
 
@@ -534,6 +542,7 @@ export async function getSocialDirectory() {
 
 /**
  * Search community users by `@handle` or `display_name` (used by global `@` search & Friends search).
+ * Signed-in Supabase users only search real Postgres profiles; Guest Mode searches local mocks.
  */
 export async function searchUsers(query = "") {
   const cleanQ = String(query || "").trim().replace(/^@/, "");
@@ -542,25 +551,10 @@ export async function searchUsers(query = "") {
   if (sbUser) {
     try {
       const { realUsers } = await buildSupabaseUsersList(sbUser, cleanQ);
-      if (realUsers.length >= 2) {
-        return realUsers.slice(0, 20);
-      }
-
-      const realHandles = new Set(realUsers.map((u) => normalizeIdentifier(u.handle)));
-      const qLower = cleanQ.toLowerCase();
-      const mockMatches = buildMockDirectoryList()
-        .filter((m) => !realHandles.has(normalizeIdentifier(m.handle)))
-        .filter((m) => {
-          if (!qLower) return true;
-          return (
-            (m.name || "").toLowerCase().includes(qLower) ||
-            (m.handle || "").toLowerCase().replace(/^@/, "").includes(qLower)
-          );
-        });
-
-      return [...realUsers, ...mockMatches].slice(0, 20);
+      return realUsers.slice(0, 20);
     } catch (err) {
-      console.warn("[socialService] Supabase searchUsers fallback:", err?.message || err);
+      console.warn("[socialService] Supabase searchUsers error:", err?.message || err);
+      return [];
     }
   }
 
@@ -611,13 +605,14 @@ export async function getProfile(idOrHandle) {
         supabase.from("profiles").select("*").eq("id", sbUser.id).maybeSingle(),
         supabase
           .from("follows")
-          .select("follower_id, following_id")
+          .select("follower_id, following_id, status")
           .or(`follower_id.eq.${sbUser.id},following_id.eq.${sbUser.id}`),
       ]);
 
       const effectiveFollows = resolveEffectiveFollows(followsRes.data || [], sbUser.id);
-      const followersCount = effectiveFollows.filter((f) => f.following_id === sbUser.id).length;
-      const followingCount = effectiveFollows.filter((f) => f.follower_id === sbUser.id).length;
+      const acceptedFollows = effectiveFollows.filter((f) => f.status === "accepted");
+      const followersCount = acceptedFollows.filter((f) => f.following_id === sbUser.id).length;
+      const followingCount = acceptedFollows.filter((f) => f.follower_id === sbUser.id).length;
 
       if (!profRes.error && profRes.data) {
         return mapSupabaseProfileRow(profRes.data, sbUser, state, {
@@ -662,7 +657,7 @@ export async function getProfile(idOrHandle) {
         const [followsRes, libRes, myLib] = await Promise.all([
           supabase
             .from("follows")
-            .select("follower_id, following_id")
+            .select("follower_id, following_id, status")
             .or(`follower_id.eq.${row.id},following_id.eq.${row.id},follower_id.eq.${sbUser.id}`),
           supabase
             .from("library_items")
@@ -673,14 +668,18 @@ export async function getProfile(idOrHandle) {
         ]);
 
         const effectiveFollows = resolveEffectiveFollows(followsRes.data || [], sbUser.id);
-        const isFol = effectiveFollows.some(
+        const acceptedFollows = effectiveFollows.filter((f) => f.status === "accepted");
+        const isFol = acceptedFollows.some(
           (f) => f.follower_id === sbUser.id && f.following_id === row.id
         );
-        const folYou = effectiveFollows.some(
+        const isReq = !isFol && effectiveFollows.some(
+          (f) => f.follower_id === sbUser.id && f.following_id === row.id && f.status === "pending"
+        );
+        const folYou = acceptedFollows.some(
           (f) => f.follower_id === row.id && f.following_id === sbUser.id
         );
-        const followersCount = effectiveFollows.filter((f) => f.following_id === row.id).length;
-        const followingCount = effectiveFollows.filter((f) => f.follower_id === row.id).length;
+        const followersCount = acceptedFollows.filter((f) => f.following_id === row.id).length;
+        const followingCount = acceptedFollows.filter((f) => f.follower_id === row.id).length;
 
         // RLS ensures private non-followed users return empty rows; reinforce client-side guard cleanly
         const canViewLib = !row.is_private || isFol || row.id === sbUser.id;
@@ -698,6 +697,8 @@ export async function getProfile(idOrHandle) {
           { followersCount, followingCount },
           {
             isFollowing: isFol,
+            isRequested: isReq,
+            followStatus: isFol ? "accepted" : isReq ? "pending" : null,
             followsYou: folYou,
             library: mappedLib,
             tasteMatch,
@@ -772,10 +773,12 @@ export async function getMutualFollowers(idOrHandle) {
     try {
       const { data: followsRows } = await supabase
         .from("follows")
-        .select("follower_id, following_id")
+        .select("follower_id, following_id, status")
         .or(`following_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`);
 
-      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id);
+      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id).filter(
+        (f) => f.status === "accepted"
+      );
       const myFollowingSet = new Set(
         effective.filter((f) => f.follower_id === sbUser.id).map((f) => f.following_id)
       );
@@ -828,15 +831,15 @@ export async function isFollowing(idOrHandle) {
   if (sbUser && targetUuid) {
     if (targetUuid === sbUser.id) return false;
     if (sbFollowOverrides.has(targetUuid)) {
-      return sbFollowOverrides.get(targetUuid) === true;
+      return sbFollowOverrides.get(targetUuid) === "accepted";
     }
     const { data } = await supabase
       .from("follows")
-      .select("following_id")
+      .select("following_id, status")
       .eq("follower_id", sbUser.id)
       .eq("following_id", targetUuid)
       .maybeSingle();
-    return Boolean(data);
+    return Boolean(data && (data.status || "accepted") === "accepted");
   }
 
   const user = findUser(idOrHandle);
@@ -871,10 +874,12 @@ export async function getFollowers(idOrHandle) {
     try {
       const { data: followsRows } = await supabase
         .from("follows")
-        .select("follower_id, following_id")
+        .select("follower_id, following_id, status")
         .or(`following_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`);
 
-      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id);
+      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id).filter(
+        (f) => f.status === "accepted"
+      );
       const followerIds = effective
         .filter((f) => f.following_id === targetUuid)
         .map((f) => f.follower_id);
@@ -921,10 +926,12 @@ export async function getFollowing(idOrHandle) {
     try {
       const { data: followsRows } = await supabase
         .from("follows")
-        .select("follower_id, following_id")
+        .select("follower_id, following_id, status")
         .or(`follower_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`);
 
-      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id);
+      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id).filter(
+        (f) => f.status === "accepted"
+      );
       const followingIds = effective
         .filter((f) => f.follower_id === targetUuid)
         .map((f) => f.following_id);
@@ -966,28 +973,46 @@ export async function getFollowing(idOrHandle) {
 
 /**
  * Follow a user by ID or handle (optimistic UI + Postgres `follows` insert when signed in).
+ * Private accounts create a `'pending'` follow request; public accounts insert `'accepted'`.
  */
 export async function followUser(idOrHandle) {
   const sbUser = getActiveSupabaseUser();
   if (sbUser) {
     let targetUuid = isUuid(idOrHandle) ? idOrHandle : null;
+    let isTargetPrivate = null;
+
     if (!targetUuid && idOrHandle && !findUser(idOrHandle)) {
       const { data: row } = await supabase
         .from("profiles")
-        .select("id")
+        .select("id, is_private")
         .ilike("handle", normalizeIdentifier(idOrHandle))
         .maybeSingle();
-      if (row?.id) targetUuid = row.id;
+      if (row?.id) {
+        targetUuid = row.id;
+        isTargetPrivate = Boolean(row.is_private);
+      }
     }
 
     if (targetUuid) {
       if (targetUuid === sbUser.id) return null;
-      sbFollowOverrides.set(targetUuid, true);
+
+      if (isTargetPrivate === null) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("is_private")
+          .eq("id", targetUuid)
+          .maybeSingle();
+        isTargetPrivate = Boolean(prof?.is_private);
+      }
+
+      const followStatus = isTargetPrivate ? "pending" : "accepted";
+      sbFollowOverrides.set(targetUuid, followStatus);
       emitSocialUpdate();
 
       const { error } = await supabase.from("follows").insert({
         follower_id: sbUser.id,
         following_id: targetUuid,
+        status: followStatus,
       });
 
       if (error && error.code !== "23505") {
@@ -998,7 +1023,12 @@ export async function followUser(idOrHandle) {
       }
 
       emitSocialUpdate();
-      return { userId: targetUuid, isFollowing: true };
+      return {
+        userId: targetUuid,
+        isFollowing: followStatus === "accepted",
+        isRequested: followStatus === "pending",
+        followStatus,
+      };
     }
   }
 
@@ -1021,13 +1051,15 @@ export async function followUser(idOrHandle) {
   return {
     userId: user.id,
     isFollowing: true,
+    isRequested: false,
+    followStatus: "accepted",
     followersCount: state.followerCountOverrides[user.id],
     followingCount: state.followingCountOverrides[currentUser.id],
   };
 }
 
 /**
- * Unfollow a user by ID or handle (optimistic UI + Postgres `follows` delete when signed in).
+ * Unfollow a user or cancel a pending follow request.
  */
 export async function unfollowUser(idOrHandle) {
   const sbUser = getActiveSupabaseUser();
@@ -1044,7 +1076,7 @@ export async function unfollowUser(idOrHandle) {
 
     if (targetUuid) {
       if (targetUuid === sbUser.id) return null;
-      sbFollowOverrides.set(targetUuid, false);
+      sbFollowOverrides.set(targetUuid, null);
       emitSocialUpdate();
 
       const { error } = await supabase
@@ -1061,7 +1093,7 @@ export async function unfollowUser(idOrHandle) {
       }
 
       emitSocialUpdate();
-      return { userId: targetUuid, isFollowing: false };
+      return { userId: targetUuid, isFollowing: false, isRequested: false, followStatus: null };
     }
   }
 
@@ -1085,9 +1117,92 @@ export async function unfollowUser(idOrHandle) {
   return {
     userId: user.id,
     isFollowing: false,
+    isRequested: false,
+    followStatus: null,
     followersCount: state.followerCountOverrides[user.id],
     followingCount: state.followingCountOverrides[currentUser.id],
   };
+}
+
+/**
+ * Fetch incoming pending follow requests for the signed-in user (`following_id === user.id && status === 'pending'`).
+ */
+export async function getIncomingFollowRequests() {
+  const sbUser = getActiveSupabaseUser();
+  if (!sbUser) return [];
+
+  try {
+    const { data: pendingRows, error } = await supabase
+      .from("follows")
+      .select("follower_id, created_at")
+      .eq("following_id", sbUser.id)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false });
+
+    if (error || !Array.isArray(pendingRows) || pendingRows.length === 0) {
+      return [];
+    }
+
+    const requesterIds = pendingRows.map((r) => r.follower_id);
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, handle, display_name, avatar_url, archetype")
+      .in("id", requesterIds);
+
+    const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
+    return pendingRows
+      .filter((r) => profileMap.has(r.follower_id))
+      .map((r) => {
+        const p = profileMap.get(r.follower_id);
+        const cleanHandle = String(p.handle || "").replace(/^@/, "");
+        return {
+          id: p.id,
+          name: p.display_name || cleanHandle,
+          handle: `@${cleanHandle}`,
+          avatar: sanitizeImageUrl(p.avatar_url) || currentUser.avatar,
+          archetype: p.archetype || "",
+        };
+      });
+  } catch (err) {
+    console.warn("[socialService] getIncomingFollowRequests error:", err?.message || err);
+    return [];
+  }
+}
+
+export async function acceptFollowRequest(requesterId) {
+  const sbUser = getActiveSupabaseUser();
+  if (!sbUser || !requesterId) return false;
+  const { error } = await supabase
+    .from("follows")
+    .update({ status: "accepted" })
+    .eq("follower_id", requesterId)
+    .eq("following_id", sbUser.id)
+    .eq("status", "pending");
+
+  if (error) {
+    console.warn("[socialService] acceptFollowRequest error:", error.message);
+    return false;
+  }
+  emitSocialUpdate();
+  return true;
+}
+
+export async function declineFollowRequest(requesterId) {
+  const sbUser = getActiveSupabaseUser();
+  if (!sbUser || !requesterId) return false;
+  const { error } = await supabase
+    .from("follows")
+    .delete()
+    .eq("follower_id", requesterId)
+    .eq("following_id", sbUser.id)
+    .eq("status", "pending");
+
+  if (error) {
+    console.warn("[socialService] declineFollowRequest error:", error.message);
+    return false;
+  }
+  emitSocialUpdate();
+  return true;
 }
 
 /**
@@ -1312,24 +1427,17 @@ export function clearSocialState() {
 }
 
 /**
- * Fetch "From Your Circle" high-rated (`>= 4.0`) or recently completed items from followed users.
+ * Group high-rated (`>= 4.0`) or completed logs from a list of users by `media_key`
+ * (falling back to normalized title) so shared titles appear once with all friends stacked.
  */
-export async function getCircleFeedItems(limit = 10) {
-  const dir = await getSocialDirectory();
-  const realFollowing = (dir?.following || []).filter((u) => u.isRealUser);
-  const followed =
-    realFollowing.length > 0
-      ? realFollowing
-      : dir?.following && dir.following.length > 0
-      ? dir.following
-      : dir?.all || [];
+export function buildCircleItemsFromUsers(users, { limit = 6 } = {}) {
+  const grouped = new Map();
 
-  const list = [];
-  const seenKeys = new Set();
-
-  followed.forEach((friend) => {
+  (Array.isArray(users) ? users : []).forEach((friend) => {
+    if (!friend) return;
     const friendFirstName = friend.name ? friend.name.split(" ")[0] : "Friend";
     const friendAvatar = friend.avatar;
+    const seenInFriend = new Set();
 
     const candidates = [
       ...(Array.isArray(friend.library) ? friend.library : []),
@@ -1338,39 +1446,98 @@ export async function getCircleFeedItems(limit = 10) {
     ];
 
     candidates.forEach((media) => {
-      const rating = media.rating !== null && media.rating !== undefined
-        ? Number(media.rating)
-        : Number(media.userRating || media.friendRating || 0);
+      if (!media || !media.title) return;
+      const rawRating =
+        media.rating !== null && media.rating !== undefined
+          ? Number(media.rating)
+          : Number(media.userRating || media.friendRating || 0);
       const isCompleted = String(media.status || "").toLowerCase() === "completed";
 
       if (friend.isRealUser) {
-        if (rating < 4.0 && !isCompleted) return;
-      } else if (rating < 4.5 && !isCompleted) {
+        if (rawRating < 4.0 && !isCompleted) return;
+      } else if (rawRating < 4.5 && !isCompleted) {
         return;
       }
 
-      const key = (media.title || "").toLowerCase().trim();
-      if (!key || seenKeys.has(key)) return;
-      seenKeys.add(key);
+      const key =
+        media.mediaKey ||
+        media.media_key ||
+        computeMediaKey(media) ||
+        `title:${String(media.title).toLowerCase().trim()}`;
+      if (!key || seenInFriend.has(key)) return;
+      seenInFriend.add(key);
 
-      list.push({
-        ...media,
-        friendId: friend.id,
-        friendName: friendFirstName,
-        friendAvatar,
-        friendRating: rating > 0 ? rating : null,
-      });
+      const effectiveRating =
+        rawRating > 0 ? rawRating : friend.isRealUser ? null : 4.5;
+      const friendEntry = {
+        id: friend.id,
+        name: friendFirstName,
+        avatar: friendAvatar,
+        rating: effectiveRating,
+        updatedAt: media.updatedAt || null,
+      };
+
+      const existing = grouped.get(key);
+      if (!existing) {
+        grouped.set(key, {
+          ...media,
+          mediaKey: key,
+          friendName: friendFirstName,
+          friendAvatar,
+          friendRating: effectiveRating,
+          friends: [friendEntry],
+        });
+        return;
+      }
+
+      if (!existing.friends.some((f) => f.id === friend.id)) {
+        existing.friends.push(friendEntry);
+      }
+      if (effectiveRating != null) {
+        existing.friendRating =
+          existing.friendRating != null
+            ? Math.max(existing.friendRating, effectiveRating)
+            : effectiveRating;
+      }
+      const prevTs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+      const nextTs = media.updatedAt ? new Date(media.updatedAt).getTime() : 0;
+      if (nextTs > prevTs) {
+        existing.updatedAt = media.updatedAt;
+      }
     });
   });
+
+  const list = Array.from(grouped.values()).map((entry) => ({
+    ...entry,
+    friends: [...entry.friends].sort((a, b) => (b.rating || 0) - (a.rating || 0)),
+  }));
 
   list.sort((a, b) => {
     const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
     const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
     if (tB !== tA) return tB - tA;
+    if ((b.friends?.length || 0) !== (a.friends?.length || 0)) {
+      return (b.friends?.length || 0) - (a.friends?.length || 0);
+    }
     return (b.friendRating || 0) - (a.friendRating || 0);
   });
 
   return list.slice(0, limit);
+}
+
+/**
+ * Fetch "From Your Circle" high-rated (`>= 4.0`) or recently completed items from followed users.
+ */
+export async function getCircleFeedItems(limit = 10) {
+  const sbUser = getActiveSupabaseUser();
+  const dir = await getSocialDirectory();
+  const followed = sbUser
+    ? dir?.following || []
+    : dir?.following && dir.following.length > 0
+    ? dir.following
+    : dir?.all || [];
+
+  return buildCircleItemsFromUsers(followed, { limit });
 }
 
 /**
@@ -1395,15 +1562,19 @@ export async function getWatchedByFriends(mediaItem) {
 
       const { data: followRows } = await supabase
         .from("follows")
-        .select("following_id")
+        .select("following_id, status")
         .eq("follower_id", sbUser.id);
 
       const effective = resolveEffectiveFollows(
-        (followRows || []).map((r) => ({ follower_id: sbUser.id, following_id: r.following_id })),
+        (followRows || []).map((r) => ({
+          follower_id: sbUser.id,
+          following_id: r.following_id,
+          status: r.status || "accepted",
+        })),
         sbUser.id
       );
       const followingIds = effective
-        .filter((f) => f.follower_id === sbUser.id)
+        .filter((f) => f.follower_id === sbUser.id && f.status === "accepted")
         .map((f) => f.following_id);
 
       if (followingIds.length > 0) {
@@ -1445,8 +1616,10 @@ export async function getWatchedByFriends(mediaItem) {
         }
         return [];
       }
+      return [];
     } catch (err) {
-      console.warn("[socialService] Supabase getWatchedByFriends fallback:", err?.message || err);
+      console.warn("[socialService] Supabase getWatchedByFriends error:", err?.message || err);
+      return [];
     }
   }
 

@@ -144,7 +144,10 @@ export async function getWrapData({
   const realSupabase = isRealSupabaseUser();
   if (isOwn) {
     try {
-      const lib = await getLibrary();
+      const [lib, ownProfile] = await Promise.all([
+        getLibrary(),
+        getProfile().catch(() => null),
+      ]);
       rawItems = realSupabase
         ? Array.isArray(lib)
           ? lib
@@ -152,6 +155,18 @@ export async function getWrapData({
         : Array.isArray(lib) && lib.length > 0
         ? lib
         : allMedia;
+      if (ownProfile) {
+        targetUser = ownProfile;
+      } else if (sessionUser && !sessionUser.isGuest) {
+        targetUser = {
+          ...currentUser,
+          id: sessionUser.id,
+          name: sessionUser.name || sessionUser.username || "Curator",
+          handle: sessionUser.username ? `@${String(sessionUser.username).replace(/^@/, "")}` : undefined,
+          username: sessionUser.username ? `@${String(sessionUser.username).replace(/^@/, "")}` : undefined,
+          avatar: sessionUser.avatar || currentUser.avatar,
+        };
+      }
     } catch {
       rawItems = realSupabase ? [] : allMedia;
     }
@@ -334,12 +349,20 @@ export async function getWrapData({
   const periodLabel =
     periodType === "monthly" ? `${monthName} ${targetYear}` : `${targetYear} Year in Review`;
 
+  const rawHandle =
+    targetUser.handle ||
+    targetUser.username ||
+    (isOwn && sessionUser && !sessionUser.isGuest ? sessionUser.username : "") ||
+    (targetUser.name || "user").toLowerCase().replace(/\s+/g, "");
+  const cleanHandle = String(rawHandle || "user").trim().replace(/^@/, "");
+  const formattedHandle = cleanHandle ? `@${cleanHandle}` : "@curator";
+
   return {
     isOwn,
     user: {
       id: targetUser.id,
       name: targetUser.name,
-      handle: targetUser.handle || `@${(targetUser.name || "user").toLowerCase().replace(/\s+/g, "")}`,
+      handle: formattedHandle,
       avatar: targetUser.avatar,
       archetype: targetUser.archetype || "The Cinephile",
       tasteMatch: targetUser.tasteMatch || 92,

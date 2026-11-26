@@ -592,13 +592,9 @@ export async function deleteAccount() {
   const currentSession = getSession();
 
   if (isSupabaseConfigured && currentSession?.user?.id && !currentSession.user.isGuest) {
-    // Delete user's profiles row first (cascades or cleans profile)
-    const { error: deleteErr } = await supabase
-      .from("profiles")
-      .delete()
-      .eq("id", currentSession.user.id);
-    if (deleteErr) {
-      console.warn("[authService] profile row delete warning:", deleteErr.message);
+    const { error: rpcErr } = await supabase.rpc("delete_own_account");
+    if (rpcErr) {
+      throw new Error(rpcErr.message || "Failed to delete account.");
     }
     await supabase.auth.signOut().catch(() => {});
   } else if (isBackendConfigured) {

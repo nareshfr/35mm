@@ -7,10 +7,15 @@ import {
 } from "lucide-react";
 import {
   getSocialDirectory,
+  getIncomingFollowRequests,
+  acceptFollowRequest,
+  declineFollowRequest,
   followUser,
   unfollowUser,
   subscribeSocial,
+  buildCircleItemsFromUsers,
 } from "../services/socialService";
+import { isRealSupabaseUser } from "../services/authService";
 import { openMediaDetail } from "../services/mediaDetails";
 import TasteFusionModal from "../components/TasteFusionModal";
 
@@ -19,6 +24,8 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   const [filterTab, setFilterTab] = useState("all"); // 'all' | 'following' | 'suggested'
   const [activeFusion, setActiveFusion] = useState(null);
   const [hoveredFollowId, setHoveredFollowId] = useState(null);
+  const [followRequests, setFollowRequests] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [directory, setDirectory] = useState({
     following: [],
     suggested: [],
@@ -29,11 +36,15 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
     let active = true;
 
     const load = () => {
-      getSocialDirectory().then((data) => {
-        if (active && data) {
-          setDirectory(data);
-        }
-      });
+      Promise.all([getSocialDirectory(), getIncomingFollowRequests()])
+        .then(([data, requests]) => {
+          if (!active) return;
+          if (data) setDirectory(data);
+          setFollowRequests(Array.isArray(requests) ? requests : []);
+        })
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
     };
 
     load();
@@ -47,36 +58,63 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
 
   const handleToggleFollow = async (person) => {
     if (!person?.id) return;
-    const wasFollowing = person.isFollowing;
+    const wasFollowing = Boolean(person.isFollowing);
+    const wasRequested = Boolean(person.isRequested || person.followStatus === "pending");
 
-    // Optimistically update directory so cards smoothly transition sections
-    setDirectory((prev) => {
-      const updatedPerson = {
-        ...person,
-        isFollowing: !wasFollowing,
-        isMutual: !wasFollowing && person.followsYou,
-      };
-
-      if (wasFollowing) {
+    if (wasFollowing || wasRequested) {
+      setDirectory((prev) => {
+        const updatedPerson = {
+          ...person,
+          isFollowing: false,
+          isRequested: false,
+          followStatus: null,
+          isMutual: false,
+        };
         return {
           following: prev.following.filter((u) => u.id !== person.id),
           suggested: [updatedPerson, ...prev.suggested.filter((u) => u.id !== person.id)],
           all: prev.all.map((u) => (u.id === person.id ? updatedPerson : u)),
         };
-      } else {
+      });
+      await unfollowUser(person.id);
+      return;
+    }
+
+    const willRequest = Boolean(person.isPrivate);
+    setDirectory((prev) => {
+      const updatedPerson = {
+        ...person,
+        isFollowing: !willRequest,
+        isRequested: willRequest,
+        followStatus: willRequest ? "pending" : "accepted",
+        isMutual: !willRequest && person.followsYou,
+      };
+
+      if (willRequest) {
         return {
-          following: [...prev.following.filter((u) => u.id !== person.id), updatedPerson],
-          suggested: prev.suggested.filter((u) => u.id !== person.id),
+          ...prev,
+          suggested: prev.suggested.map((u) => (u.id === person.id ? updatedPerson : u)),
           all: prev.all.map((u) => (u.id === person.id ? updatedPerson : u)),
         };
       }
+      return {
+        following: [...prev.following.filter((u) => u.id !== person.id), updatedPerson],
+        suggested: prev.suggested.filter((u) => u.id !== person.id),
+        all: prev.all.map((u) => (u.id === person.id ? updatedPerson : u)),
+      };
     });
 
-    if (wasFollowing) {
-      await unfollowUser(person.id);
-    } else {
-      await followUser(person.id);
-    }
+    await followUser(person.id);
+  };
+
+  const handleAcceptRequest = async (reqUser) => {
+    setFollowRequests((prev) => prev.filter((r) => r.id !== reqUser.id));
+    await acceptFollowRequest(reqUser.id);
+  };
+
+  const handleDeclineRequest = async (reqUser) => {
+    setFollowRequests((prev) => prev.filter((r) => r.id !== reqUser.id));
+    await declineFollowRequest(reqUser.id);
   };
 
   const filteredFollowing = useMemo(() => {
@@ -104,61 +142,14 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   }, [directory.suggested, search]);
 
   const circleItems = useMemo(() => {
-    const realFollowing = (directory.following || []).filter((u) => u.isRealUser);
-    const followed =
-      realFollowing.length > 0
-        ? realFollowing
-        : directory.following && directory.following.length > 0
-        ? directory.following
-        : directory.all;
+    const isSignedIn = isRealSupabaseUser();
+    const followed = isSignedIn
+      ? directory.following || []
+      : directory.following && directory.following.length > 0
+      ? directory.following
+      : directory.all || [];
 
-    const list = [];
-    const seenTitles = new Set();
-
-    followed.forEach((friend) => {
-      const friendFirstName = friend.name ? friend.name.split(" ")[0] : "Friend";
-      const friendAvatar = friend.avatar;
-
-      const candidates = [
-        ...(Array.isArray(friend.library) ? friend.library : []),
-        ...(Array.isArray(friend.favorites) ? friend.favorites : []),
-        ...(Array.isArray(friend.sharedFavorites) ? friend.sharedFavorites : []),
-      ];
-
-      candidates.forEach((media) => {
-        const rawRating =
-          media.rating !== null && media.rating !== undefined
-            ? Number(media.rating)
-            : Number(media.userRating || media.friendRating || 0);
-        const isCompleted = String(media.status || "").toLowerCase() === "completed";
-
-        if (friend.isRealUser) {
-          if (rawRating < 4.0 && !isCompleted) return;
-        } else {
-          const fallbackRating = rawRating > 0 ? rawRating : 4.5;
-          if (fallbackRating < 4.5) return;
-        }
-
-        const key = (media.title || "").toLowerCase().trim();
-        if (!key || seenTitles.has(key)) return;
-
-        seenTitles.add(key);
-        list.push({
-          ...media,
-          friendName: friendFirstName,
-          friendAvatar,
-          friendRating: rawRating > 0 ? rawRating : friend.isRealUser ? null : 4.5,
-        });
-      });
-    });
-
-    list.sort((a, b) => {
-      const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-      const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
-      if (tB !== tA) return tB - tA;
-      return (b.friendRating || 0) - (a.friendRating || 0);
-    });
-    return list.slice(0, 10);
+    return buildCircleItemsFromUsers(followed, { limit: 10 });
   }, [directory.following, directory.all]);
 
   const getConnectionContext = (person) => {
@@ -243,6 +234,17 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                 className="h-6 px-2.5 rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-muted)] hover:text-[var(--mv-text)] text-[11px] font-medium transition-colors duration-150 active:scale-95 shrink-0 inline-flex items-center justify-center cursor-pointer"
               >
                 Following
+              </button>
+            ) : person.isRequested || person.followStatus === "pending" ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleFollow(person);
+                }}
+                className="h-6 px-2.5 rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-muted)] hover:border-rose-400 hover:text-rose-500 text-[11px] font-medium transition-colors duration-150 active:scale-95 shrink-0 inline-flex items-center justify-center cursor-pointer"
+              >
+                Requested
               </button>
             ) : person.followsYou ? (
               <button
@@ -342,6 +344,17 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                     }`}
                   >
                     {isHovered ? "Unfollow" : "Following"}
+                  </button>
+                ) : person.isRequested || person.followStatus === "pending" ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleFollow(person);
+                    }}
+                    className="h-7 px-3 text-xs font-medium rounded-md inline-flex items-center justify-center border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:border-rose-400 hover:text-rose-500 transition-colors duration-150 active:scale-95 cursor-pointer"
+                  >
+                    Requested
                   </button>
                 ) : person.followsYou ? (
                   <button
@@ -532,6 +545,63 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
         </div>
       </div>
 
+      {/* Incoming Follow Requests Strip (hidden when 0) */}
+      {followRequests.length > 0 && (
+        <section className="space-y-2.5">
+          <h2 className="font-space-mono text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
+            FOLLOW REQUESTS · <span className="tabular-nums">{followRequests.length}</span>
+          </h2>
+          <div className="flex flex-col divide-y divide-[var(--mv-border)]/40 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 sm:px-4">
+            {followRequests.map((req) => (
+              <div
+                key={req.id}
+                onClick={() => onViewFriend?.(req.id)}
+                className="flex items-center justify-between gap-3 py-2.5 cursor-pointer"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <img
+                    src={req.avatar}
+                    alt={req.name}
+                    className="h-9 w-9 shrink-0 rounded-full border border-[var(--mv-border)] object-cover"
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs sm:text-sm font-bold text-[var(--mv-text)]">
+                      {req.name}
+                    </div>
+                    <div className="truncate text-[11px] text-[var(--mv-muted)]">
+                      {req.handle}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleAcceptRequest(req);
+                    }}
+                    className="h-7 rounded-md bg-[var(--mv-accent)] px-3 text-xs font-semibold text-[var(--mv-active-text)] hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeclineRequest(req);
+                    }}
+                    className="h-7 rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2.5 text-xs font-medium text-[var(--mv-muted)] hover:border-rose-400 hover:text-rose-500 active:scale-95 transition-all cursor-pointer"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 2. From Your Circle Strip */}
       {circleItems.length > 0 && (
         <section className="space-y-3">
@@ -547,7 +617,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             >
               {circleItems.map((item) => (
                 <article
-                  key={`circle-${item.id || item.title}-${item.friendName}`}
+                  key={`circle-${item.mediaKey || item.id || item.title}`}
                   onClick={() => openMediaDetail(item)}
                   className="group relative flex w-[120px] sm:w-[136px] shrink-0 cursor-pointer snap-start flex-col transition-all duration-200 hover:-translate-y-0.5"
                 >
@@ -568,17 +638,30 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                     <h4 className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors duration-150">
                       {item.title}
                     </h4>
-                    <div className="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-[var(--mv-muted)]">
-                      <img
-                        src={item.friendAvatar}
-                        alt={item.friendName}
-                        className="h-3.5 w-3.5 rounded-full object-cover shrink-0 border border-black/10 dark:border-white/10"
-                      />
-                      <span className="truncate">{item.friendName}</span>
-                      <span className="text-[var(--mv-muted)]/40">·</span>
-                      <span className="font-medium text-amber-400 shrink-0 tabular-nums">
-                        {Number(item.friendRating).toFixed(1)}★
-                      </span>
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums text-[var(--mv-muted)]">
+                      <div className="flex items-center">
+                        <div className="flex items-center -space-x-1.5">
+                          {(item.friends || []).slice(0, 3).map((f) => (
+                            <img
+                              key={f.id || f.name}
+                              src={f.avatar}
+                              alt={f.name}
+                              title={f.name}
+                              className="h-5 w-5 rounded-full object-cover ring-1 ring-[var(--mv-bg)] bg-black/20 shrink-0"
+                            />
+                          ))}
+                        </div>
+                        {(item.friends || []).length > 3 && (
+                          <span className="ml-1.5 text-[10px] font-semibold text-[var(--mv-muted)] tabular-nums">
+                            +{(item.friends || []).length - 3}
+                          </span>
+                        )}
+                      </div>
+                      {item.friendRating != null && (
+                        <span className="font-medium text-amber-400 shrink-0 tabular-nums">
+                          ★ {Number(item.friendRating).toFixed(1)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -589,6 +672,16 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
       )}
 
       {/* 3. Sectioned Social Content */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="h-40 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.04]"
+            />
+          ))}
+        </div>
+      ) : (
       <div className="space-y-8">
         {/* Section 1: Following */}
         {(filterTab === "all" || filterTab === "following") &&
@@ -642,6 +735,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           </div>
         )}
       </div>
+      )}
 
       {/* 3. Taste Fusion Modal */}
       {activeFusion && (

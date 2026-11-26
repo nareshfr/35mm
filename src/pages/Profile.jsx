@@ -40,7 +40,7 @@ import {
 } from "../services/socialService";
 import { isFriendWrapPublic } from "../services/wrapService";
 import { classifyArchetype } from "../services/tasteFusionEngine";
-import TasteChordDiagram from "../components/TasteChordDiagram";
+import TasteDnaSpectrum from "../components/TasteDnaSpectrum";
 import TasteFusionModal from "../components/TasteFusionModal";
 import SocialFollowModal from "../components/SocialFollowModal";
 import EditProfileModal from "../components/EditProfileModal";
@@ -58,6 +58,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const [seedStatus, setSeedStatus] = useState("");
   const [showFusionModal, setShowFusionModal] = useState(false);
   const [socialProfile, setSocialProfile] = useState(null);
+  const [loadedProfileKey, setLoadedProfileKey] = useState(null);
+  const [hasLoadedLibrary, setHasLoadedLibrary] = useState(false);
   const [mlArchetype, setMlArchetype] = useState(null);
   const [mutualFollowers, setMutualFollowers] = useState([]);
   const [showSocialModal, setShowSocialModal] = useState(false);
@@ -169,13 +171,28 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   };
 
   const sessionUser = getSession()?.user;
+  const normalizedFriendParam = String(friendId || "").replace(/^@/, "").toLowerCase();
   const isOwnProfile =
     !friendId ||
     friendId === currentUser.id ||
-    Boolean(sessionUser && !sessionUser.isGuest && friendId === sessionUser.id);
-  const mockFriend = !isOwnProfile ? friendsList.find((f) => f.id === friendId) : null;
+    Boolean(
+      sessionUser &&
+        !sessionUser.isGuest &&
+        (friendId === sessionUser.id ||
+          (sessionUser.username && normalizedFriendParam === sessionUser.username.toLowerCase()))
+    );
+  const mockFriend = !isOwnProfile
+    ? friendsList.find(
+        (f) =>
+          f.id === friendId ||
+          String(f.handle || "").replace(/^@/, "").toLowerCase() === normalizedFriendParam
+      )
+    : null;
   const activeFriend = !isOwnProfile ? (socialProfile || mockFriend) : null;
   const isFriendView = !isOwnProfile;
+  const targetId = friendId || currentUser.id;
+  const isLoadingProfile = loadedProfileKey !== targetId;
+  const isLoadingContent = isLoadingProfile || (isOwnProfile && isRealSupabaseUser() && !hasLoadedLibrary);
   const emptyFriendSkeleton = {
     id: friendId || "",
     name: "Explorer",
@@ -199,16 +216,19 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
   useEffect(() => {
     let active = true;
-    const targetId = friendId || currentUser.id;
 
-    getProfile(targetId).then((prof) => {
-      if (active && prof) {
-        setSocialProfile(prof);
-        if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
-          setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+    getProfile(targetId)
+      .then((prof) => {
+        if (active && prof) {
+          setSocialProfile(prof);
+          if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
+            setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+          }
         }
-      }
-    });
+      })
+      .finally(() => {
+        if (active) setLoadedProfileKey(targetId);
+      });
 
     if (friendId && !isOwnProfile) {
       getMutualFollowers(targetId).then((mutuals) => {
@@ -246,15 +266,19 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       active = false;
       unsubscribe();
     };
-  }, [friendId, isOwnProfile]);
+  }, [friendId, targetId, isOwnProfile]);
 
   useEffect(() => {
     let active = true;
-    getLibrary().then((items) => {
-      if (active && Array.isArray(items)) {
-        setLibraryItems(items);
-      }
-    });
+    getLibrary()
+      .then((items) => {
+        if (active && Array.isArray(items)) {
+          setLibraryItems(items);
+        }
+      })
+      .finally(() => {
+        if (active) setHasLoadedLibrary(true);
+      });
 
     const unsubscribe = subscribeLibrary(() => {
       getLibrary().then((items) => {
@@ -374,19 +398,33 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const handleToggleFollow = async () => {
     if (!profileUser?.id || isOwnProfile) return;
     const currentlyFollowing = Boolean(profileUser.isFollowing);
+    const currentlyRequested = Boolean(profileUser.isRequested || profileUser.followStatus === "pending");
 
-    // Optimistic state update
+    if (currentlyFollowing || currentlyRequested) {
+      setSocialProfile((prev) => ({
+        ...prev,
+        isFollowing: false,
+        isRequested: false,
+        followStatus: null,
+        followersCount: currentlyFollowing
+          ? Math.max(0, (prev?.followersCount || 0) - 1)
+          : (prev?.followersCount || 0),
+      }));
+      await unfollowUser(profileUser.id);
+      return;
+    }
+
+    const willRequest = Boolean(profileUser.isPrivate);
     setSocialProfile((prev) => ({
       ...prev,
-      isFollowing: !currentlyFollowing,
-      followersCount: Math.max(0, (prev?.followersCount || 100) + (currentlyFollowing ? -1 : 1)),
+      isFollowing: !willRequest,
+      isRequested: willRequest,
+      followStatus: willRequest ? "pending" : "accepted",
+      followersCount: !willRequest
+        ? (prev?.followersCount || 0) + 1
+        : (prev?.followersCount || 0),
     }));
-
-    if (currentlyFollowing) {
-      await unfollowUser(profileUser.id);
-    } else {
-      await followUser(profileUser.id);
-    }
+    await followUser(profileUser.id);
   };
 
   const handleSelectUserFromModal = (user) => {
@@ -401,7 +439,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     if (mutuals.length === 1) {
       return (
         <span>
-          Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong> (you follow)
+          Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong>
         </span>
       );
     }
@@ -413,15 +451,13 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
         </span>
       );
     }
-    const remaining = mutuals.length - 2;
+    const remaining = mutuals.length - 1;
     return (
       <span>
-        Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong>,{" "}
-        <strong className="font-semibold text-[var(--mv-text)]">{mutuals[1].name}</strong>, and{" "}
+        Followed by <strong className="font-semibold text-[var(--mv-text)]">{mutuals[0].name}</strong> &amp;{" "}
         <strong className="font-semibold text-[var(--mv-text)]">
           {remaining} other{remaining > 1 ? "s" : ""}
-        </strong>{" "}
-        you follow
+        </strong>
       </span>
     );
   };
@@ -756,7 +792,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               ) : (
                 /* Friend Profile: Horizontal 2-button row + compact 2026 Wrap strip */
                 <div className="mt-3 space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className={isNonFollowerOfPrivate ? "grid grid-cols-1" : "grid grid-cols-2 gap-2"}>
                     <button
                       type="button"
                       onClick={handleToggleFollow}
@@ -767,6 +803,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                           ? isHoveringFollow
                             ? "border border-[#e11d48]/40 bg-[#e11d48]/10 text-[#e11d48] hover:bg-[#e11d48]/20"
                             : "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] hover:border-[#e11d48]/40"
+                          : profileUser.isRequested || profileUser.followStatus === "pending"
+                          ? "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:border-[#e11d48]/40 hover:text-[#e11d48]"
                           : "bg-[var(--mv-accent)] text-[var(--mv-active-text)] hover:opacity-90"
                       }`}
                     >
@@ -782,6 +820,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                             <span>Following</span>
                           </>
                         )
+                      ) : profileUser.isRequested || profileUser.followStatus === "pending" ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Requested</span>
+                        </>
                       ) : (
                         <>
                           <UserPlus className="h-3.5 w-3.5" />
@@ -1025,6 +1068,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                         ? isHoveringFollow
                           ? "border border-[#e11d48]/40 bg-[#e11d48]/10 text-[#e11d48] hover:bg-[#e11d48]/20"
                           : "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] hover:border-[#e11d48]/40"
+                        : profileUser.isRequested || profileUser.followStatus === "pending"
+                        ? "border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:border-[#e11d48]/40 hover:text-[#e11d48]"
                         : "bg-[var(--mv-accent)] text-[var(--mv-active-text)] hover:opacity-90"
                     }`}
                   >
@@ -1040,6 +1085,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                           <span>Following</span>
                         </>
                       )
+                    ) : profileUser.isRequested || profileUser.followStatus === "pending" ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Requested</span>
+                      </>
                     ) : (
                       <>
                         <UserPlus className="h-3.5 w-3.5" />
@@ -1091,7 +1141,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             </div>
           </div>
 
-          {/* 4-Format Breakdown: Flush-left on desktop to match Avatar & Taste DNA column */}
+          {/* 4-Format Breakdown: Hidden for locked private accounts */}
+          {!isNonFollowerOfPrivate && (
           <div className="mt-4 grid grid-cols-4 gap-2 text-center md:flex md:items-center md:gap-10 md:text-left py-2">
             <div>
               <div className="font-bold tabular-nums text-[var(--mv-text)] text-sm sm:text-base">
@@ -1118,20 +1169,41 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               <div className="text-[11px] text-[var(--mv-muted)]">Manga</div>
             </div>
           </div>
+          )}
         </div>
 
-      {/* 2. Main Profile Content: Locked Private State if private and non-follower; otherwise Taste DNA & Favourites */}
+      {/* 2. Main Profile Content: Skeleton while loading; Locked Private State if private and non-follower; otherwise Taste DNA & Favourites */}
       <div className="relative z-10 space-y-6">
-        {isNonFollowerOfPrivate ? (
-          <section className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-10 sm:p-14 text-center shadow-xs">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] shadow-xs">
-              <Lock className="h-6 w-6 text-[var(--mv-muted)]" />
+        {isLoadingContent ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-pulse py-4">
+            <div className="lg:col-span-5 space-y-3">
+              <div className="h-4 w-40 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
+              <div className="h-3 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08]" />
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-9 rounded-lg bg-black/[0.04] dark:bg-white/[0.05]" />
+              ))}
             </div>
-            <h2 className="mt-4 text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 text-[var(--mv-text)]">
+            <div className="lg:col-span-7 space-y-3">
+              <div className="h-4 w-44 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-5 gap-4">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="aspect-[2/3] rounded-xl bg-black/[0.05] dark:bg-white/[0.06]" />
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : isNonFollowerOfPrivate ? (
+          <section className="py-16 sm:py-20 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
+              <Lock className="h-5 w-5 text-zinc-700 dark:text-zinc-300" />
+            </div>
+            <h2 className="mt-4 text-base font-bold text-zinc-900 dark:text-zinc-100">
               This account is private
             </h2>
-            <p className="mt-1.5 max-w-sm mx-auto text-xs text-zinc-600 dark:text-zinc-400 text-[var(--mv-muted)] leading-relaxed">
-              Follow <strong className="text-zinc-900 dark:text-zinc-100 text-[var(--mv-text)]">{profileUser.name}</strong> to view their Taste DNA matrix, all-time favourites, and library entries.
+            <p className="mt-1.5 max-w-sm mx-auto text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              {profileUser.isRequested || profileUser.followStatus === "pending"
+                ? `Request sent — waiting for @${String(profileUser.handle || profileUser.username || "").replace(/^@/, "")} to accept.`
+                : `Follow @${String(profileUser.handle || profileUser.username || "").replace(/^@/, "")} to see their archive, Taste DNA, and favourites.`}
             </p>
           </section>
         ) : (
@@ -1149,19 +1221,22 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       Taste DNA distribution
                     </h2>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate?.("Galaxy")}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
-                  >
-                    <GalaxyIcon className="h-3.5 w-3.5" />
-                    <span>Explore in 3D Galaxy ↗</span>
-                  </button>
+                  {isOwnProfile && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.("Galaxy")}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
+                    >
+                      <GalaxyIcon className="h-3.5 w-3.5" />
+                      <span>Explore in 3D Galaxy ↗</span>
+                    </button>
+                  )}
                 </div>
                 <div className="flex flex-col items-center">
-                  <TasteChordDiagram
+                  <TasteDnaSpectrum
                     chordData={chordData}
-                    onSelectGenre={(genre) => onNavigate?.("Galaxy", { genre })}
+                    canFilterGalaxy={isOwnProfile}
+                    onSelectGenre={isOwnProfile ? (genre) => onNavigate?.("Galaxy", { genre }) : undefined}
                     onExplore={() => onNavigate?.("Galaxy")}
                   />
                 </div>
@@ -1194,7 +1269,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   <div className="relative">
                     <div
                       className={`grid lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-all duration-300 ${
-                        showAllFavs
+                        orderedFavorites.length <= 5 || showAllFavs
                           ? "max-h-none"
                           : "max-h-[440px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)]"
                       }`}
@@ -1202,8 +1277,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       {orderedFavorites.map((media) => renderFavoriteCard(media))}
                     </div>
 
-                    {/* Understated Centered Expand / Collapse Button */}
-                    {orderedFavorites.length > 4 && (
+                    {/* Understated Centered Expand / Collapse Button (only when > 5 favourites) */}
+                    {orderedFavorites.length > 5 && (
                       <div className={`flex justify-center ${showAllFavs ? "mt-4" : "-mt-6 relative z-10"}`}>
                         <button
                           type="button"
@@ -1278,19 +1353,22 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                         {profileUser.name}'s taste DNA distribution
                       </h2>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate?.("Galaxy")}
-                      className="inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
-                    >
-                      <GalaxyIcon className="h-3 w-3" />
-                      <span>3D Galaxy ↗</span>
-                    </button>
+                    {isOwnProfile && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.("Galaxy")}
+                        className="inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
+                      >
+                        <GalaxyIcon className="h-3 w-3" />
+                        <span>3D Galaxy ↗</span>
+                      </button>
+                    )}
                   </div>
                   <div className="flex flex-col items-center">
-                    <TasteChordDiagram
+                    <TasteDnaSpectrum
                       chordData={chordData}
-                      onSelectGenre={(genre) => onNavigate?.("Galaxy", { genre })}
+                      canFilterGalaxy={isOwnProfile}
+                      onSelectGenre={isOwnProfile ? (genre) => onNavigate?.("Galaxy", { genre }) : undefined}
                       onExplore={() => onNavigate?.("Galaxy")}
                     />
                   </div>

@@ -1,31 +1,114 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 
-const items = [
-  {
-    name: "Home",
-    path: "M3 10.5 12 3l9 7.5M5 9v11h5v-6h4v6h5V9",
-  },
-  {
-    name: "My Library",
-    path: "M3 4h4v16H3zM10 4h4v16h-4zM17 5l3-1 3 15-3 1z",
-  },
-  {
-    name: "Friends",
-    path: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
-  },
-  {
-    name: "Galaxy",
-    path: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1M12 8l1.2 2.8L16 12l-2.8 1.2L12 16l-1.2-2.8L8 12l2.8-1.2Z",
-  },
-  {
-    name: "Taste Fusion",
-    path: "M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z",
-  },
-  {
-    name: "Profile",
-    path: "M19 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
-  },
-];
+const NAV_ITEMS = ["Home", "My Library", "Friends", "Galaxy", "Taste Fusion", "Profile"];
+
+function DockIcon({ name, active }) {
+  const commonProps = {
+    width: 20,
+    height: 20,
+    viewBox: "0 0 24 24",
+    "aria-hidden": true,
+    className: "h-5 w-5 md:h-[22px] md:w-[22px] pointer-events-none",
+  };
+
+  switch (name) {
+    case "Home":
+      return active ? (
+        <svg {...commonProps} fill="currentColor">
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M11.36 3.22a1 1 0 0 1 1.28 0l8 6.5a1 1 0 0 1 .36.78V19.5A1.5 1.5 0 0 1 19.5 21H14.5v-5.25a2.5 2.5 0 0 0-5 0V21H4.5A1.5 1.5 0 0 1 3 19.5V10.5a1 1 0 0 1 .36-.78l8-6.5Z"
+          />
+        </svg>
+      ) : (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 10.5 12 3.5l8.5 7v9a1.25 1.25 0 0 1-1.25 1.25H4.75A1.25 1.25 0 0 1 3.5 19.5v-9Z" />
+          <path d="M9.75 20.75v-5.25a2.25 2.25 0 0 1 4.5 0v5.25" />
+        </svg>
+      );
+
+    case "My Library":
+      return active ? (
+        <svg {...commonProps} fill="currentColor">
+          <rect x="3" y="4" width="4.4" height="16" rx="1.1" />
+          <rect x="9.3" y="4" width="4.4" height="16" rx="1.1" fillOpacity="0.72" />
+          <path d="M15.4 5.15a1 1 0 0 1 .76-1.18l2.5-.55a1 1 0 0 1 1.19.77l2.9 14.3a1 1 0 0 1-.76 1.18l-2.5.55a1 1 0 0 1-1.19-.77L15.4 5.15Z" />
+        </svg>
+      ) : (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3.25" y="4.25" width="4" height="15.5" rx="0.9" />
+          <rect x="9.5" y="4.25" width="4" height="15.5" rx="0.9" />
+          <path d="m15.75 4.8 3.5-.8 3 15-3.5.8-3-15Z" />
+        </svg>
+      );
+
+    case "Friends":
+      return active ? (
+        <svg {...commonProps} fill="currentColor">
+          <circle cx="9" cy="8" r="3.4" />
+          <path d="M2.75 19.5c0-3.1 2.8-5.25 6.25-5.25s6.25 2.15 6.25 5.25a.75.75 0 0 1-.75.75H3.5a.75.75 0 0 1-.75-.75Z" />
+          <circle cx="16.4" cy="8.6" r="2.6" fillOpacity="0.6" />
+          <path d="M16.1 14.4c2.85.22 5.15 2.1 5.15 4.85a.75.75 0 0 1-.75.75h-3.65a6.1 6.1 0 0 0-1.9-4.1c.35-.62.72-1.12 1.15-1.5Z" fillOpacity="0.6" />
+        </svg>
+      ) : (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="9" cy="8" r="3.25" />
+          <path d="M3 19.75c0-3.1 2.7-5.25 6-5.25s6 2.15 6 5.25" />
+          <circle cx="16.5" cy="8.75" r="2.4" />
+          <path d="M16.5 14.75c2.45.35 4.5 2.15 4.5 4.75" />
+        </svg>
+      );
+
+    case "Galaxy":
+      return active ? (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <ellipse cx="12" cy="12" rx="9.2" ry="3.9" transform="rotate(-28 12 12)" strokeOpacity="0.7" />
+          <path
+            d="M12 5.75 13.5 9.8 17.5 11.3l-4 1.5L12 16.85l-1.5-4.05-4-1.5 4-1.5L12 5.75Z"
+            fill="currentColor"
+            stroke="none"
+          />
+          <circle cx="18.6" cy="7.3" r="1.45" fill="currentColor" stroke="none" />
+        </svg>
+      ) : (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <ellipse cx="12" cy="12" rx="9.2" ry="3.9" transform="rotate(-28 12 12)" />
+          <path d="M12 6.8 13.15 10l3.2 1.15-3.2 1.15L12 15.5l-1.15-3.2-3.2-1.15 3.2-1.15L12 6.8Z" />
+          <circle cx="18.6" cy="7.3" r="1.1" fill="currentColor" stroke="none" />
+        </svg>
+      );
+
+    case "Taste Fusion":
+      return active ? (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="9.1" cy="12" r="5.6" strokeOpacity="0.85" />
+          <circle cx="14.9" cy="12" r="5.6" strokeOpacity="0.85" />
+          <path d="M12 7.2a5.6 5.6 0 0 1 0 9.6 5.6 5.6 0 0 1 0-9.6Z" fill="currentColor" stroke="none" />
+        </svg>
+      ) : (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="9.1" cy="12" r="5.6" />
+          <circle cx="14.9" cy="12" r="5.6" />
+          <path d="M12 7.2a5.6 5.6 0 0 1 0 9.6 5.6 5.6 0 0 1 0-9.6Z" fill="currentColor" fillOpacity="0.22" stroke="none" />
+        </svg>
+      );
+
+    case "Profile":
+    default:
+      return active ? (
+        <svg {...commonProps} fill="currentColor">
+          <circle cx="12" cy="8.1" r="3.8" />
+          <path d="M4.75 19.75c0-3.55 3.25-5.9 7.25-5.9s7.25 2.35 7.25 5.9a.75.75 0 0 1-.75.75h-13a.75.75 0 0 1-.75-.75Z" />
+        </svg>
+      ) : (
+        <svg {...commonProps} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="8.1" r="3.6" />
+          <path d="M5 20.25c0-3.45 3.1-5.75 7-5.75s7 2.3 7 5.75" />
+        </svg>
+      );
+  }
+}
 
 export default function Sidebar({ active, onChange, isGalaxy = false }) {
   const buttonRefs = useRef({});
@@ -147,7 +230,7 @@ export default function Sidebar({ active, onChange, isGalaxy = false }) {
       )}
 
       {/* Nav Buttons (previous design + transparent active background to prevent duplicate circle) */}
-      {items.map(({ name, path }) => {
+      {NAV_ITEMS.map((name) => {
         const isActive = active === name;
         return (
           <button
@@ -167,20 +250,7 @@ export default function Sidebar({ active, onChange, isGalaxy = false }) {
                   : "mv-inactive"
               }`}
           >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className="h-5 w-5 md:h-[22px] md:w-[22px] pointer-events-none"
-            >
-              <path d={path} />
-            </svg>
+            <DockIcon name={name} active={isActive} />
 
             <span
               aria-hidden="true"

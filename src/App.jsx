@@ -15,7 +15,74 @@ import {
   logout,
 } from "./services/authService";
 
+function parseInitialRoute() {
+  if (typeof window === "undefined") {
+    return { page: "Home", friendId: null, wrapUserId: null, fusionFriendId: "f1" };
+  }
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  const params = new URLSearchParams(window.location.search);
+
+  const uMatch = path.match(/^\/u\/([^/]+)$/i);
+  if (uMatch) {
+    return { page: "Profile", friendId: decodeURIComponent(uMatch[1]), wrapUserId: null, fusionFriendId: "f1" };
+  }
+  if (params.get("u")) {
+    return { page: "Profile", friendId: params.get("u"), wrapUserId: null, fusionFriendId: "f1" };
+  }
+
+  const wrapMatch = path.match(/^\/wrap\/([^/]+)$/i);
+  if (wrapMatch) {
+    return { page: "Wrap", friendId: null, wrapUserId: decodeURIComponent(wrapMatch[1]), fusionFriendId: "f1" };
+  }
+  if (path.toLowerCase() === "/wrap" || params.has("wrap")) {
+    return { page: "Wrap", friendId: null, wrapUserId: params.get("wrap") || null, fusionFriendId: "f1" };
+  }
+
+  const fusionMatch = path.match(/^\/fusion\/([^/]+)$/i);
+  if (fusionMatch) {
+    return { page: "Taste Fusion", friendId: null, wrapUserId: null, fusionFriendId: decodeURIComponent(fusionMatch[1]) };
+  }
+  if (path.toLowerCase() === "/fusion" || params.has("fusion")) {
+    return { page: "Taste Fusion", friendId: null, wrapUserId: null, fusionFriendId: params.get("fusion") || "f1" };
+  }
+
+  const lower = path.toLowerCase();
+  if (lower === "/library") return { page: "My Library", friendId: null, wrapUserId: null, fusionFriendId: "f1" };
+  if (lower === "/friends") return { page: "Friends", friendId: null, wrapUserId: null, fusionFriendId: "f1" };
+  if (lower === "/galaxy") return { page: "Galaxy", friendId: null, wrapUserId: null, fusionFriendId: "f1" };
+  if (lower === "/profile") return { page: "Profile", friendId: null, wrapUserId: null, fusionFriendId: "f1" };
+
+  return { page: "Home", friendId: null, wrapUserId: null, fusionFriendId: "f1" };
+}
+
+function syncBrowserUrl(page, { friendId = null, wrapUserId = null, fusionFriendId = null } = {}) {
+  if (typeof window === "undefined") return;
+  if (window.location.search.includes("code=") || window.location.hash.includes("access_token=")) {
+    return;
+  }
+  let targetPath = "/";
+  if (page === "Profile") {
+    targetPath = friendId ? `/u/${encodeURIComponent(String(friendId).replace(/^@/, ""))}` : "/profile";
+  } else if (page === "Wrap") {
+    targetPath = wrapUserId ? `/wrap/${encodeURIComponent(String(wrapUserId).replace(/^@/, ""))}` : "/wrap";
+  } else if (page === "Taste Fusion") {
+    targetPath = fusionFriendId && fusionFriendId !== "f1"
+      ? `/fusion/${encodeURIComponent(String(fusionFriendId).replace(/^@/, ""))}`
+      : "/fusion";
+  } else if (page === "My Library") {
+    targetPath = "/library";
+  } else if (page === "Friends") {
+    targetPath = "/friends";
+  } else if (page === "Galaxy") {
+    targetPath = "/galaxy";
+  }
+  if (window.location.pathname !== targetPath) {
+    window.history.replaceState({}, "", targetPath);
+  }
+}
+
 export default function App() {
+  const [initialRoute] = useState(() => parseInitialRoute());
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     if (typeof window !== "undefined") {
       return Boolean(getSession()) || sessionStorage.getItem("35mm-auth") === "true";
@@ -23,11 +90,11 @@ export default function App() {
     return false;
   });
 
-  const [activePage, setActivePage] = useState("Home");
+  const [activePage, setActivePage] = useState(initialRoute.page);
   const [searchQuery, setSearchQuery] = useState("");
-  const [viewedFriendId, setViewedFriendId] = useState(null);
-  const [fusionFriendId, setFusionFriendId] = useState("f1");
-  const [wrapUserId, setWrapUserId] = useState(null);
+  const [viewedFriendId, setViewedFriendId] = useState(initialRoute.friendId);
+  const [fusionFriendId, setFusionFriendId] = useState(initialRoute.fusionFriendId);
+  const [wrapUserId, setWrapUserId] = useState(initialRoute.wrapUserId);
   const [galaxyGenre, setGalaxyGenre] = useState(null);
 
   const handleLogin = () => {
@@ -44,19 +111,38 @@ export default function App() {
     await logout();
     setIsAuthenticated(false);
     setViewedFriendId(null);
+    setWrapUserId(null);
     setActivePage("Home");
+    if (typeof window !== "undefined") {
+      window.history.replaceState({}, "", "/");
+    }
   };
 
   const handleViewFriend = (id) => {
     setViewedFriendId(id);
     setActivePage("Profile");
+    syncBrowserUrl("Profile", { friendId: id });
   };
+
+  // Sync URL on browser back/forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      const next = parseInitialRoute();
+      setActivePage(next.page);
+      setViewedFriendId(next.friendId);
+      setWrapUserId(next.wrapUserId);
+      setFusionFriendId(next.fusionFriendId);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   // Wire custom event for navigating to friend profiles from anywhere
   useEffect(() => {
     const handleViewUserEvent = (e) => {
-      if (e.detail?.id) {
-        handleViewFriend(e.detail.id);
+      const target = e.detail?.id || e.detail?.handle;
+      if (target) {
+        handleViewFriend(target);
       }
     };
     window.addEventListener("35mm:view-user", handleViewUserEvent);
@@ -88,15 +174,18 @@ export default function App() {
   }, []);
 
   const handleOpenFusion = (friendId) => {
+    const target = friendId || fusionFriendId;
     if (friendId) {
       setFusionFriendId(friendId);
     }
     setActivePage("Taste Fusion");
+    syncBrowserUrl("Taste Fusion", { fusionFriendId: target });
   };
 
   const handleOpenWrap = (userId) => {
     setWrapUserId(userId || null);
     setActivePage("Wrap");
+    syncBrowserUrl("Wrap", { wrapUserId: userId || null });
   };
 
   const handlePageChange = (page, params = {}) => {
@@ -107,6 +196,11 @@ export default function App() {
       setGalaxyGenre(params?.genre || null);
     }
     setActivePage(page);
+    syncBrowserUrl(page, {
+      friendId: page === "Profile" ? null : viewedFriendId,
+      wrapUserId,
+      fusionFriendId,
+    });
   };
 
   // Login Page

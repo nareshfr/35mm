@@ -8,6 +8,7 @@ import {
   Search,
   SlidersHorizontal,
   Film,
+  Share2,
 } from "lucide-react";
 import { currentUser, friendsList, allMedia } from "../data/mockData";
 import { getSocialDirectory, getProfile, subscribeSocial } from "../services/socialService";
@@ -15,6 +16,7 @@ import { getLibrary, addWatchlistItems, subscribeLibrary } from "../services/lib
 import { computeTasteFusion } from "../services/tasteFusionEngine";
 import { openMediaDetail } from "../services/mediaDetails";
 import { resolveMediaPoster, isInvalidPoster } from "../services/posterHydration";
+import BlendStoryModal from "../components/BlendStoryModal";
 
 /**
  * Poster Thumbnail with Lightweight Dynamic Hydration
@@ -89,7 +91,9 @@ export default function TasteFusion({
   }
 
   const [userLibrary, setUserLibrary] = useState([]);
+  const [viewerProfile, setViewerProfile] = useState(currentUser);
   const [fusionResult, setFusionResult] = useState(null);
+  const [showStoryModal, setShowStoryModal] = useState(false);
   const [viewMode, setViewMode] = useState("shelves"); // 'shelves' | 'ledger'
   const [searchQuery, setSearchQuery] = useState("");
   const [tonightPickIdx, setTonightPickIdx] = useState(0);
@@ -115,12 +119,16 @@ export default function TasteFusion({
 
     async function loadData() {
       try {
-        const [dir, lib] = await Promise.all([
+        const [dir, lib, prof] = await Promise.all([
           getSocialDirectory(),
           getLibrary(),
+          getProfile().catch(() => null),
         ]);
         if (!active) return;
 
+        if (prof) {
+          setViewerProfile(prof);
+        }
         if (dir && Array.isArray(dir.all) && dir.all.length > 0) {
           setAllFriends(dir.all);
           if (initialFriendId === "f1" && dir.all[0]?.isRealUser) {
@@ -169,8 +177,17 @@ export default function TasteFusion({
   const [hydratedFriend, setHydratedFriend] = useState(null);
 
   const currentFriend = useMemo(() => {
-    const found = allFriends.find((f) => f.id === selectedFriendId);
-    if (hydratedFriend && hydratedFriend.id === selectedFriendId) {
+    const cleanSel = String(selectedFriendId || "").replace(/^@/, "").toLowerCase();
+    const found = allFriends.find(
+      (f) =>
+        f.id === selectedFriendId ||
+        String(f.handle || "").replace(/^@/, "").toLowerCase() === cleanSel
+    );
+    if (
+      hydratedFriend &&
+      (hydratedFriend.id === selectedFriendId ||
+        String(hydratedFriend.handle || "").replace(/^@/, "").toLowerCase() === cleanSel)
+    ) {
       return hydratedFriend;
     }
     return found || allFriends[0] || friendsList[0];
@@ -220,8 +237,7 @@ export default function TasteFusion({
   const {
     overallMatchPct = 74,
     formatMatches = {},
-    fusionArchetype = "Drama & Sci-Fi Curators",
-    plainLanguageSummary = "You both love drama. You differ on psychological thriller.",
+    explainability = {},
     shelves = {},
   } = fusionResult || {};
 
@@ -232,6 +248,64 @@ export default function TasteFusion({
     mutualFavorites = [],
     biggestDisagreements = [],
   } = shelves;
+
+  const sharedItemsPool = useMemo(() => {
+    const merged = [...mutualFavorites, ...biggestDisagreements];
+    const seen = new Set();
+    const out = [];
+    for (const item of merged) {
+      const key = (item?.title || "").toLowerCase().trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const catalogMatch = allMedia.find(
+        (m) => (m.title || "").toLowerCase().trim() === key
+      );
+      out.push({
+        ...item,
+        poster: posterOverrides[key] || item.poster || catalogMatch?.poster,
+        backdrop: item.backdrop || catalogMatch?.backdrop || posterOverrides[key] || item.poster,
+      });
+    }
+    return out;
+  }, [mutualFavorites, biggestDisagreements, posterOverrides]);
+
+  const sharedCount = Number(explainability?.sharedTitleCount ?? sharedItemsPool.length ?? 0);
+  const topSharedTitle = sharedItemsPool[0]?.title || "";
+
+  const formatStatsOnly = useMemo(() => {
+    const parts = [];
+    if (formatMatches.Movies) parts.push(`MOV ${formatMatches.Movies}%`);
+    if (formatMatches.Shows) parts.push(`TV ${formatMatches.Shows}%`);
+    if (formatMatches.Books) parts.push(`BKS ${formatMatches.Books}%`);
+    if (formatMatches.Manga) parts.push(`MNG ${formatMatches.Manga}%`);
+    return parts.join(" · ");
+  }, [formatMatches]);
+
+  const activeFormatStatLine = useMemo(() => {
+    const parts = [];
+    if (formatMatches.Movies) parts.push(`MOV ${formatMatches.Movies}%`);
+    if (formatMatches.Shows) parts.push(`TV ${formatMatches.Shows}%`);
+    if (formatMatches.Books) parts.push(`BKS ${formatMatches.Books}%`);
+    if (formatMatches.Manga) parts.push(`MNG ${formatMatches.Manga}%`);
+    if (sharedCount > 0) parts.push(`${sharedCount} SHARED`);
+    return parts.join(" · ");
+  }, [formatMatches, sharedCount]);
+
+  const storySharedStills = useMemo(() => {
+    if (sharedItemsPool.length > 0) return sharedItemsPool.slice(0, 6);
+    const fallbackPool = [...watchTogether, ...stealFromFriend];
+    return fallbackPool.slice(0, 4).map((item) => {
+      const key = (item?.title || "").toLowerCase().trim();
+      const catalogMatch = allMedia.find(
+        (m) => (m.title || "").toLowerCase().trim() === key
+      );
+      return {
+        ...item,
+        poster: posterOverrides[key] || item.poster || catalogMatch?.poster,
+        backdrop: item.backdrop || catalogMatch?.backdrop || posterOverrides[key] || item.poster,
+      };
+    });
+  }, [sharedItemsPool, watchTogether, stealFromFriend, posterOverrides]);
 
   // Lightweight poster-hydration across all shelf items
   useEffect(() => {
@@ -455,8 +529,8 @@ export default function TasteFusion({
   }, [viewMode, allMixItems.length]);
 
   return (
-    <div className="space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none px-4 pb-32 md:pb-12 w-full max-w-full overflow-hidden">
-      {/* Top Micro-Row */}
+    <div className="max-w-6xl mx-auto px-4 md:px-8 overflow-x-clip w-full space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none pb-32 md:pb-12">
+      {/* Top Action Row */}
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -468,44 +542,53 @@ export default function TasteFusion({
           <ArrowLeft className="h-4 w-4" />
         </button>
 
-        <span className="text-[11px] font-sans uppercase tracking-widest text-[var(--mv-muted)] opacity-75 truncate">
-          35mm · Taste fusion
+        <span className="hidden sm:inline font-space-mono text-[11px] uppercase tracking-widest text-[var(--mv-muted)] opacity-75 truncate">
+          35MM · TASTE FUSION
         </span>
+
+        <button
+          type="button"
+          onClick={() => setShowStoryModal(true)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/35 bg-gradient-to-b from-[#e11d48] to-[#be123c] px-3.5 py-1.5 text-xs font-bold text-white shadow-[0_0_24px_-4px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all hover:brightness-105 active:scale-95 outline-none focus:outline-none cursor-pointer shrink-0"
+        >
+          <Share2 className="h-3.5 w-3.5" />
+          <span>Share Story</span>
+        </button>
       </div>
 
-      {/* 1. SINGLE COMPACT HORIZONTAL HERO BAND (12-Col Grid) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-4">
+      {/* 1. BALANCED 12-COLUMN HERO GRID */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-8 border-b border-black/10 dark:border-white/10">
         {/* Left Column (lg:col-span-7) */}
-        <div className="lg:col-span-7 space-y-4">
-          {/* Row 1: Overlapping Avatars (36px) + User × Friend */}
+        <div className="lg:col-span-7 min-w-0 space-y-4">
+          {/* Row 1: Blended Overlapping PFPs (40px) + User × Friend */}
           <div className="flex items-center gap-3">
             <div className="relative inline-flex items-center shrink-0">
               <img
-                src={currentUser.avatar}
-                alt={currentUser.name}
-                className="h-9 w-9 rounded-full border-2 border-[var(--mv-accent-deep)] object-cover shadow-xs ring-2 ring-[var(--mv-bg)]"
+                src={viewerProfile.avatar || currentUser.avatar}
+                alt={viewerProfile.name || currentUser.name}
+                className="h-10 w-10 rounded-full ring-2 ring-[#e11d48]/80 border-2 border-[var(--mv-bg)] object-cover shadow-xs"
               />
               <button
                 type="button"
                 onClick={() => onViewFriend?.(currentFriend.id)}
                 title={`View ${currentFriend.name}'s Profile`}
-                className="-ml-2 focus-visible:ring-2 focus-visible:ring-cyan-500 rounded-full focus:outline-none"
+                className="-ml-3 focus-visible:ring-2 focus-visible:ring-white/80 rounded-full focus:outline-none"
               >
                 <img
                   src={currentFriend.avatar}
                   alt={currentFriend.name}
-                  className="h-9 w-9 rounded-full border-2 border-cyan-500 dark:border-cyan-400 object-cover shadow-xs ring-2 ring-[var(--mv-bg)] hover:opacity-90 transition-opacity duration-150"
+                  className="h-10 w-10 rounded-full ring-2 ring-zinc-300 dark:ring-white/85 border-2 border-[var(--mv-bg)] object-cover shadow-xs hover:opacity-90 transition-opacity duration-150"
                 />
               </button>
             </div>
 
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[var(--mv-text)] inline-flex flex-wrap items-center gap-2">
-              <span>{currentUser.name}</span>
+            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[var(--mv-text)] inline-flex flex-wrap items-center gap-2 min-w-0">
+              <span className="truncate">{viewerProfile.name || currentUser.name}</span>
               <span className="text-[var(--mv-muted)] font-normal">×</span>
               <div className="relative inline-flex items-center group cursor-pointer">
-                <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 text-[var(--mv-text)] group-hover:text-cyan-600 dark:group-hover:text-cyan-400">
+                <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 text-[var(--mv-text)] group-hover:text-[#e11d48]">
                   {currentFriend.name}
-                  <ChevronDown className="h-4 w-4 text-[var(--mv-muted)] group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors duration-150" />
+                  <ChevronDown className="h-4 w-4 text-[var(--mv-muted)] group-hover:text-[#e11d48] transition-colors duration-150" />
                 </span>
                 <select
                   value={selectedFriendId}
@@ -523,40 +606,45 @@ export default function TasteFusion({
             </h1>
           </div>
 
-          {/* Row 2: Large Match Percentage */}
-          <div className="flex items-baseline gap-2 pt-1">
-            <span className="text-5xl font-bold tracking-tighter tabular-nums leading-none text-[var(--mv-text)]">
+          {/* Row 2: Wide Display Match % + TASTE MATCH */}
+          <div className="flex flex-wrap items-baseline gap-3 pt-1">
+            <span
+              className="text-5xl sm:text-6xl font-black tracking-tight tabular-nums leading-none text-[var(--mv-text)]"
+              style={{
+                fontFamily:
+                  '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
+              }}
+            >
               {overallMatchPct}%
             </span>
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--mv-muted)]">
-              Match
+            <span className="font-space-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#e11d48]">
+              TASTE MATCH
             </span>
           </div>
 
-          {/* Row 3: Dynamic Verdict + 4-Format Strip */}
+          {/* Row 3: Real Shared Title Anchor + Space Mono Overlap Micro-Stats */}
           <div className="space-y-1.5 pt-1">
-            <p className="text-xs sm:text-sm text-[var(--mv-muted)] leading-relaxed">
-              <span className="font-semibold text-[var(--mv-text)]">{fusionArchetype}</span>
-              <span className="mx-2 opacity-40">—</span>
-              <span>{plainLanguageSummary}</span>
-            </p>
+            {sharedCount > 0 && topSharedTitle && (
+              <p className="text-xs sm:text-sm text-[var(--mv-muted)] leading-relaxed">
+                Brought together by{" "}
+                <span className="font-semibold text-[var(--mv-text)]">
+                  {topSharedTitle}
+                </span>
+              </p>
+            )}
 
-            <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-[var(--mv-muted)] opacity-75">
-              <span>Movies {formatMatches.Movies ? `${formatMatches.Movies}%` : "—"}</span>
-              <span>·</span>
-              <span>Shows {formatMatches.Shows ? `${formatMatches.Shows}%` : "—"}</span>
-              <span>·</span>
-              <span>Books {formatMatches.Books ? `${formatMatches.Books}%` : "—"}</span>
-              <span>·</span>
-              <span>Manga {formatMatches.Manga ? `${formatMatches.Manga}%` : "—"}</span>
-            </div>
+            {activeFormatStatLine && (
+              <div className="font-space-mono text-[11px] uppercase tracking-wider tabular-nums text-[var(--mv-muted)] opacity-80">
+                {activeFormatStatLine}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Right Column (lg:col-span-5) — Cinematic Tonight's Pick Feature */}
-        <div className="lg:col-span-5 flex justify-center lg:justify-end w-full">
+        {/* Right Column (lg:col-span-5) — Compact Aligned Tonight's Pick Card */}
+        <div className="lg:col-span-5 min-w-0 flex justify-center lg:justify-end w-full">
           {tonightPick && (
-            <div className="relative w-full max-w-md rounded-2xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] p-4 sm:p-5 mx-auto lg:mx-0 shadow-xs">
+            <div className="relative w-full max-w-md lg:ml-auto rounded-2xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] p-4 sm:p-5 shadow-xs">
               {/* Subtle blurred atmospheric tint pulled from active pick poster */}
               <div
                 className="absolute inset-0 bg-cover bg-center blur-2xl opacity-15 pointer-events-none transition-all duration-700 ease-out scale-110"
@@ -584,8 +672,8 @@ export default function TasteFusion({
                 <div className="min-w-0 flex-1 flex flex-col justify-between self-stretch py-0.5">
                   <div>
                     <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--mv-accent-deep)]">
-                      <Film className="h-3 w-3" />
-                      <span>Tonight's pick · <span className="tabular-nums">{((tonightPickIdx % tonightCandidates.length) + 1)}/{tonightCandidates.length}</span></span>
+                      <Film className="h-3 w-3 shrink-0" />
+                      <span className="truncate">Tonight's pick · <span className="tabular-nums">{((tonightPickIdx % tonightCandidates.length) + 1)}/{tonightCandidates.length}</span></span>
                     </div>
 
                     <h2
@@ -606,7 +694,7 @@ export default function TasteFusion({
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center gap-2">
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={(e) => handleAddWatchlist(e, tonightPick)}
@@ -1049,6 +1137,21 @@ export default function TasteFusion({
           </div>
         )}
       </div>
+
+      <BlendStoryModal
+        open={showStoryModal}
+        onClose={() => setShowStoryModal(false)}
+        matchPct={overallMatchPct}
+        userAName={viewerProfile.name || currentUser.name}
+        userBName={currentFriend.name}
+        userAAvatar={viewerProfile.avatar || currentUser.avatar}
+        userBAvatar={currentFriend.avatar}
+        shareHandle={currentFriend.handle || currentFriend.username || currentFriend.id}
+        sharedCount={sharedCount}
+        sharedStills={storySharedStills}
+        topSharedTitle={topSharedTitle}
+        formatLine={formatStatsOnly}
+      />
     </div>
   );
 }

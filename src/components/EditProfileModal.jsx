@@ -6,11 +6,14 @@ import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import { getWrapPrivacy, setWrapPrivacy } from "../services/wrapService";
 
 const BANNER_PRESETS = [
-  { id: "blade-runner", label: "Blade Runner", url: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80" },
-  { id: "nocturne", label: "Nocturne Fog", url: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200&auto=format&fit=crop&q=80" },
-  { id: "solaris", label: "Solaris Orbit", url: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=1200&auto=format&fit=crop&q=80" },
-  { id: "cinema-red", label: "Cinema Red", url: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1200&auto=format&fit=crop&q=80" },
-  { id: "obsidian", label: "Obsidian Wave", url: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80" },
+  { id: "dune", label: "Dune: Arrakis", url: "https://image.tmdb.org/t/p/w1280/xOMo8BRK7PfcJv9JCnx7s5200bm.jpg" },
+  { id: "arcane", label: "Arcane: Piltover", url: "https://image.tmdb.org/t/p/w1280/5cvnxEHT3e39DvT6ARw4GNCFrB0.jpg" },
+  { id: "dark", label: "Dark: Winden", url: "https://image.tmdb.org/t/p/w1280/3jDXL4Xvj3AzDOF6UH1xeyHW8MH.jpg" },
+  { id: "severance", label: "Severance: Lumon", url: "https://image.tmdb.org/t/p/w1280/ixgFmf1X59PUZam2qbAfskx2gQr.jpg" },
+  { id: "edgerunners", label: "Night City", url: "https://image.tmdb.org/t/p/w1280/bknKZO7DWVYKeByuJMnGI46PFZg.jpg" },
+  { id: "shogun", label: "Shōgun: Edo", url: "https://image.tmdb.org/t/p/w1280/bwSmgmd90hCWwqOKQYTEraeOZhJ.jpg" },
+  { id: "chernobyl", label: "Chernobyl: 1986", url: "https://image.tmdb.org/t/p/w1280/900tHlUYUkp7Ol04XFSoAaEIXcT.jpg" },
+  { id: "cinema-noir", label: "Cinema Projector", url: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1200&auto=format&fit=crop&q=80" },
 ];
 
 export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogout }) {
@@ -155,8 +158,8 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
       onClose();
       if (typeof window !== "undefined") {
         setTimeout(() => {
-          window.location.href = window.location.pathname;
-        }, 80);
+          window.history.replaceState({}, "", "/");
+        }, 50);
       }
     } catch (err) {
       console.error("Account deletion failed:", err);
@@ -333,25 +336,30 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                     </div>
                   </div>
 
-                  {/* Preset Thumbnails */}
-                  <div className="grid grid-cols-5 gap-1.5">
+                  {/* Curated Cinema Banner Presets */}
+                  <div className="grid grid-cols-4 gap-1.5">
                     {BANNER_PRESETS.map((preset) => (
                       <button
                         key={preset.id}
                         type="button"
                         onClick={() => setBanner(preset.url)}
                         title={preset.label}
-                        className={`relative h-8 rounded-lg overflow-hidden border transition-all cursor-pointer ${
+                        className={`group relative h-10 rounded-lg overflow-hidden border transition-all cursor-pointer ${
                           banner === preset.url
-                            ? "border-[var(--mv-accent)] ring-2 ring-[var(--mv-accent)]/30"
+                            ? "border-[var(--mv-accent)] ring-2 ring-[var(--mv-accent)]/35"
                             : "border-[var(--mv-border)] hover:border-[var(--mv-text)]/40"
                         }`}
                       >
                         <img
                           src={preset.url}
                           alt={preset.label}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-1.5 py-0.5 text-left opacity-0 group-hover:opacity-100 transition-opacity">
+                          <span className="block truncate text-[9px] font-medium text-white/90">
+                            {preset.label}
+                          </span>
+                        </div>
                       </button>
                     ))}
                   </div>

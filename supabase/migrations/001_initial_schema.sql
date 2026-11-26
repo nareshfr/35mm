@@ -78,10 +78,32 @@ CREATE TABLE IF NOT EXISTS public.watch_progress (
 CREATE TABLE IF NOT EXISTS public.follows (
   follower_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   following_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'accepted' CHECK (status IN ('pending', 'accepted')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (follower_id, following_id),
   CHECK (follower_id <> following_id)
 );
+
+-- Secure account self-deletion RPC (deletes profile + auth user row)
+CREATE OR REPLACE FUNCTION public.delete_own_account()
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+  uid UUID := auth.uid();
+BEGIN
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+  DELETE FROM public.profiles WHERE id = uid;
+  DELETE FROM auth.users WHERE id = uid;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_own_account() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.delete_own_account() TO authenticated;
 
 -- 5. Annual & Monthly Wrap Snapshots (`35mm_wrap_state`, `35mm_wrap_customization`)
 CREATE TABLE IF NOT EXISTS public.user_wraps (
@@ -130,7 +152,7 @@ CREATE POLICY "profiles_update_own" ON public.profiles
 CREATE POLICY "profiles_delete_own" ON public.profiles
   FOR DELETE USING (auth.uid() = id);
 
--- Library items: readable by owner, or followers if profile is public/followed; writable by owner only
+-- Library items: readable by owner, or accepted followers if profile is private; writable by owner only
 CREATE POLICY "library_select_visible" ON public.library_items
   FOR SELECT USING (
     auth.uid() = user_id
@@ -141,7 +163,9 @@ CREATE POLICY "library_select_visible" ON public.library_items
           p.is_private = false
           OR EXISTS (
             SELECT 1 FROM public.follows f
-            WHERE f.follower_id = auth.uid() AND f.following_id = p.id
+            WHERE f.follower_id = auth.uid()
+              AND f.following_id = p.id
+              AND f.status = 'accepted'
           )
         )
     )
@@ -154,14 +178,20 @@ CREATE POLICY "library_modify_own" ON public.library_items
 CREATE POLICY "watch_progress_own" ON public.watch_progress
   FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
--- Social follows: readable by authenticated users; insert/delete by follower only
+-- Social follows: readable by authenticated; insert by follower; update by target; delete by either
 CREATE POLICY "follows_select_all" ON public.follows
   FOR SELECT USING (auth.role() = 'authenticated');
 
-CREATE POLICY "follows_modify_own" ON public.follows
-  FOR ALL USING (auth.uid() = follower_id) WITH CHECK (auth.uid() = follower_id);
+CREATE POLICY "follows_insert_own" ON public.follows
+  FOR INSERT WITH CHECK (auth.uid() = follower_id);
 
--- User wraps: readable by owner or if owner enabled wrap_public (and not private)
+CREATE POLICY "follows_update_target" ON public.follows
+  FOR UPDATE USING (auth.uid() = following_id) WITH CHECK (auth.uid() = following_id);
+
+CREATE POLICY "follows_delete_participant" ON public.follows
+  FOR DELETE USING (auth.uid() = follower_id OR auth.uid() = following_id);
+
+-- User wraps: readable by owner or if owner enabled wrap_public (and public or accepted follower)
 CREATE POLICY "wraps_select_visible" ON public.user_wraps
   FOR SELECT USING (
     auth.uid() = user_id
@@ -173,7 +203,9 @@ CREATE POLICY "wraps_select_visible" ON public.user_wraps
           p.is_private = false
           OR EXISTS (
             SELECT 1 FROM public.follows f
-            WHERE f.follower_id = auth.uid() AND f.following_id = p.id
+            WHERE f.follower_id = auth.uid()
+              AND f.following_id = p.id
+              AND f.status = 'accepted'
           )
         )
     )

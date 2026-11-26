@@ -21,7 +21,11 @@ import Toast from "../components/Toast";
 import Carousel from "../components/Carousel";
 import SegmentedTabs from "../components/SegmentedTabs";
 import { getTrendingMovies, getTrendingShows } from "../lib/trakt";
-import { getSocialDirectory, subscribeSocial } from "../services/socialService";
+import {
+  getSocialDirectory,
+  subscribeSocial,
+  buildCircleItemsFromUsers,
+} from "../services/socialService";
 import {
   getActiveTrackingItems,
   markItemComplete,
@@ -36,15 +40,30 @@ import { isRealSupabaseUser } from "../services/authService";
 import { openMediaDetail } from "../services/mediaDetails";
 import GlobalTrendingModal from "../components/GlobalTrendingModal";
 
+function formatRelativeActivityTime(iso, nowMs) {
+  if (!iso) return "recent";
+  const diffMs = Math.max(0, nowMs - new Date(iso).getTime());
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return `${Math.floor(days / 7)}w ago`;
+}
+
 export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWrap }) {
   const [traktTrendingMovies, setTraktTrendingMovies] = useState([]);
   const [traktTrendingShows, setTraktTrendingShows] = useState([]);
   const [trendingTab, setTrendingTab] = useState("movies"); // 'movies' | 'shows'
   const [trackingItems, setTrackingItems] = useState([]);
   const [libraryItems, setLibraryItems] = useState([]);
+  const [hasLoadedLibrary, setHasLoadedLibrary] = useState(false);
   const [toast, setToast] = useState(null);
   const [showTrendingModal, setShowTrendingModal] = useState(false);
   const [socialDirectory, setSocialDirectory] = useState({ following: [], suggested: [], all: [] });
+  const [activityNowMs, setActivityNowMs] = useState(() => Date.now());
   const railRef = useRef(null);
 
   useEffect(() => {
@@ -54,6 +73,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
         const dir = await getSocialDirectory();
         if (active && dir) {
           setSocialDirectory(dir);
+          setActivityNowMs(Date.now());
         }
       } catch (err) {
         console.warn("Failed to load social directory:", err);
@@ -67,62 +87,120 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     };
   }, []);
 
+  const isSignedIn = isRealSupabaseUser();
+
   const circleItems = useMemo(() => {
-    const realFollowing = (socialDirectory.following || []).filter((u) => u.isRealUser);
-    const hasRealDirectory = (socialDirectory.all || []).some((u) => u.isRealUser);
-    const followed =
-      realFollowing.length > 0
-        ? realFollowing
-        : socialDirectory.following && socialDirectory.following.length > 0
-        ? socialDirectory.following
-        : hasRealDirectory
-        ? []
-        : friendsList;
+    const followed = isSignedIn
+      ? socialDirectory.following || []
+      : socialDirectory.following && socialDirectory.following.length > 0
+      ? socialDirectory.following
+      : friendsList;
 
-    const list = [];
-    const seenTitles = new Set();
+    return buildCircleItemsFromUsers(followed, { limit: 6 });
+  }, [isSignedIn, socialDirectory.following]);
 
-    followed.forEach((friend) => {
-      const friendFirstName = friend.name ? friend.name.split(" ")[0] : "Friend";
-      const friendAvatar = friend.avatar;
+  const friendsActivityFeed = useMemo(() => {
+    if (!isSignedIn) {
+      return friendsList.map((friend) => ({
+        id: friend.id,
+        friendId: friend.id,
+        name: friend.name,
+        avatar: friend.avatar,
+        tasteMatch: friend.tasteMatch,
+        actionText: friend.recentActivity,
+        timeLabel:
+          friend.activityTime
+            ?.replace(" hours ago", "h ago")
+            .replace(" hour ago", "h ago") || "2h ago",
+      }));
+    }
 
-      const candidates = [
-        ...(Array.isArray(friend.library) ? friend.library : []),
-        ...(Array.isArray(friend.favorites) ? friend.favorites : []),
-        ...(Array.isArray(friend.sharedFavorites) ? friend.sharedFavorites : []),
-      ];
-
-      candidates.forEach((media) => {
+    const events = [];
+    (socialDirectory.following || []).forEach((friend) => {
+      const lib = Array.isArray(friend.library) ? friend.library : [];
+      lib.forEach((item) => {
+        if (!item?.title) return;
         const rating =
-          media.rating !== null && media.rating !== undefined ? Number(media.rating) : 0;
-        const isCompleted = String(media.status || "").toLowerCase() === "completed";
-        if (friend.isRealUser) {
-          if (rating < 4.0 && !isCompleted) return;
-        } else if (rating < 4.5 && !isCompleted) {
-          return;
+          item.rating !== null && item.rating !== undefined
+            ? Number(item.rating)
+            : 0;
+        let actionText = `Logged ${item.title}`;
+        if (rating > 0) {
+          actionText = `Rated ${rating.toFixed(1)}★ ${item.title}`;
+        } else if (item.status === "Completed") {
+          actionText = `Completed ${item.title}`;
+        } else if (item.status === "Currently Watching") {
+          actionText = `Watching ${item.title}`;
         }
 
-        const key = (media.title || "").toLowerCase().trim();
-        if (!key || seenTitles.has(key)) return;
-
-        seenTitles.add(key);
-        list.push({
-          ...media,
-          friendName: friendFirstName,
-          friendAvatar,
-          friendRating: rating > 0 ? rating : null,
+        events.push({
+          id: `${friend.id}-${item.mediaKey || item.id || item.title}`,
+          friendId: friend.id,
+          name: friend.name,
+          avatar: friend.avatar,
+          tasteMatch: friend.tasteMatch ?? 75,
+          actionText,
+          updatedAt: item.updatedAt || null,
+          timeLabel: formatRelativeActivityTime(item.updatedAt, activityNowMs),
         });
       });
     });
 
-    list.sort((a, b) => {
+    events.sort((a, b) => {
       const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
       const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
-      if (tB !== tA) return tB - tA;
-      return (b.friendRating || 0) - (a.friendRating || 0);
+      return tB - tA;
     });
-    return list.slice(0, 6);
-  }, [socialDirectory.following, socialDirectory.all]);
+
+    return events.slice(0, 5);
+  }, [isSignedIn, socialDirectory.following, activityNowMs]);
+
+  const topFusionFriend = useMemo(() => {
+    if (!isSignedIn) {
+      const f = friendsList[0];
+      return f
+        ? {
+            id: f.id,
+            name: f.name,
+            archetype: f.archetype,
+            tasteMatch: f.tasteMatch ?? 94,
+            genresLabel: "Science Fiction and Thrillers",
+            posters: f.sharedFavorites || [],
+          }
+        : null;
+    }
+
+    const following = [...(socialDirectory.following || [])].sort(
+      (a, b) => (b.tasteMatch || 0) - (a.tasteMatch || 0)
+    );
+    const best = following[0];
+    if (!best) return null;
+
+    const myKeys = new Set(
+      libraryItems.map((m) => String(m.title || "").toLowerCase().trim()).filter(Boolean)
+    );
+    const friendLib = Array.isArray(best.library) ? best.library : [];
+    const friendFavs = Array.isArray(best.favorites) ? best.favorites : [];
+    const overlap = friendLib.filter((m) =>
+      myKeys.has(String(m.title || "").toLowerCase().trim())
+    );
+    const posters = (
+      overlap.length > 0 ? overlap : friendFavs.length > 0 ? friendFavs : friendLib
+    )
+      .filter((m) => m?.poster)
+      .slice(0, 4);
+
+    const genresList = Array.isArray(best.topGenres) ? best.topGenres.slice(0, 2) : [];
+
+    return {
+      id: best.id,
+      name: best.name,
+      archetype: best.archetype || "",
+      tasteMatch: best.tasteMatch ?? 76,
+      genresLabel: genresList.join(" & "),
+      posters,
+    };
+  }, [isSignedIn, socialDirectory.following, libraryItems]);
 
   const loadTrackingItems = useCallback(() => {
     getActiveTrackingItems().then((items) => {
@@ -136,11 +214,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   );
 
   const loadLibrary = useCallback(() => {
-    getLibrary().then((items) => {
-      if (Array.isArray(items)) {
-        setLibraryItems(items);
-      }
-    });
+    getLibrary()
+      .then((items) => {
+        if (Array.isArray(items)) {
+          setLibraryItems(items);
+        }
+      })
+      .finally(() => {
+        setHasLoadedLibrary(true);
+      });
   }, []);
 
   useEffect(() => {
@@ -340,7 +422,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
 
               {/* Tiny mono film-credit metadata */}
               <div className="font-mono tabular-nums text-[10px] sm:text-[11px] tracking-wider text-[var(--mv-muted)]">
-                {heroStats.movies} MOVIES · {heroStats.shows} SHOWS · {heroStats.books} BOOKS · {heroStats.manga} MANGA
+                {isRealSupabaseUser() && !hasLoadedLibrary ? (
+                  <span className="inline-block h-3 w-48 rounded bg-black/[0.08] dark:bg-white/[0.1] animate-pulse align-middle" />
+                ) : (
+                  `${heroStats.movies} MOVIES · ${heroStats.shows} SHOWS · ${heroStats.books} BOOKS · ${heroStats.manga} MANGA`
+                )}
               </div>
             </div>
 
@@ -380,7 +466,16 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               </button>
             </div>
 
-            {visibleTrackingItems.length === 0 ? (
+            {isRealSupabaseUser() && !hasLoadedLibrary ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-pulse">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-32 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.04]"
+                  />
+                ))}
+              </div>
+            ) : visibleTrackingItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-card)]/50 p-8 text-center">
                 <Bookmark className="h-8 w-8 text-[var(--mv-muted)] opacity-60" />
                 <h4 className="mt-2 text-sm font-bold text-[var(--mv-text)]">
@@ -855,20 +950,29 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       <h4 className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
                         {item.title}
                       </h4>
-                      <div className="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-[var(--mv-muted)]">
-                        <img
-                          src={item.friendAvatar}
-                          alt={item.friendName}
-                          className="h-3.5 w-3.5 rounded-full object-cover shrink-0 border border-black/10 dark:border-white/10"
-                        />
-                        <span className="truncate">{item.friendName}</span>
-                        {item.friendRating != null && (
-                          <>
-                            <span className="text-[var(--mv-muted)]/40">·</span>
-                            <span className="font-medium text-amber-400">
-                              {Number(item.friendRating).toFixed(1)}★
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums text-[var(--mv-muted)]">
+                        <div className="flex items-center">
+                          <div className="flex items-center -space-x-1.5">
+                            {(item.friends || []).slice(0, 3).map((f) => (
+                              <img
+                                key={f.id || f.name}
+                                src={f.avatar}
+                                alt={f.name}
+                                title={f.name}
+                                className="h-5 w-5 rounded-full object-cover ring-1 ring-[var(--mv-bg)] bg-black/20 shrink-0"
+                              />
+                            ))}
+                          </div>
+                          {(item.friends || []).length > 3 && (
+                            <span className="ml-1.5 text-[10px] font-semibold text-[var(--mv-muted)] tabular-nums">
+                              +{(item.friends || []).length - 3}
                             </span>
-                          </>
+                          )}
+                        </div>
+                        {item.friendRating != null && (
+                          <span className="font-medium text-amber-400 shrink-0 tabular-nums">
+                            ★ {Number(item.friendRating).toFixed(1)}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -899,38 +1003,54 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             </div>
 
             <div className="mt-3 divide-y divide-[var(--mv-border)]">
-              {friendsList.map((friend) => (
-                <div
-                  key={friend.id}
-                  onClick={() => onViewFriend?.(friend.id)}
-                  className="group -mx-1.5 flex cursor-pointer items-center gap-3 rounded-xl px-1.5 py-2.5 transition-colors hover:bg-[var(--mv-accent-bg)]/30"
-                >
-                  <img
-                    src={friend.avatar}
-                    alt={friend.name}
-                    className="h-8 w-8 shrink-0 rounded-full border border-[var(--mv-border)] object-cover shadow-2xs"
-                  />
-                  <div className="min-w-0 flex-1">
-                    {/* Line 1: Name + Compact Match Pill */}
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
-                        {friend.name}
-                      </h4>
-                      <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--mv-accent-deep)]">
-                        {friend.tasteMatch}%
-                      </span>
-                    </div>
+              {friendsActivityFeed.length > 0 ? (
+                friendsActivityFeed.map((activity) => (
+                  <div
+                    key={activity.id}
+                    onClick={() => onViewFriend?.(activity.friendId)}
+                    className="group -mx-1.5 flex cursor-pointer items-center gap-3 rounded-xl px-1.5 py-2.5 transition-colors hover:bg-[var(--mv-accent-bg)]/30"
+                  >
+                    <img
+                      src={activity.avatar}
+                      alt={activity.name}
+                      className="h-8 w-8 shrink-0 rounded-full border border-[var(--mv-border)] object-cover shadow-2xs"
+                    />
+                    <div className="min-w-0 flex-1">
+                      {/* Line 1: Name + Compact Match Pill */}
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
+                          {activity.name}
+                        </h4>
+                        <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--mv-accent-deep)]">
+                          {activity.tasteMatch}%
+                        </span>
+                      </div>
 
-                    {/* Line 2: Activity + Timestamp */}
-                    <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-[var(--mv-muted)]">
-                      <span className="truncate">{friend.recentActivity}</span>
-                      <span className="shrink-0 text-[10px] opacity-75 tabular-nums">
-                        {friend.activityTime?.replace(" hours ago", "h ago").replace(" hour ago", "h ago") || "2h ago"}
-                      </span>
+                      {/* Line 2: Activity + Timestamp */}
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-[var(--mv-muted)]">
+                        <span className="truncate">{activity.actionText}</span>
+                        <span className="shrink-0 text-[10px] opacity-75 tabular-nums">
+                          {activity.timeLabel}
+                        </span>
+                      </div>
                     </div>
                   </div>
+                ))
+              ) : (
+                <div className="py-5 text-center space-y-2.5">
+                  <p className="text-xs text-[var(--mv-muted)]">
+                    Follow friends to see their activity
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.("Friends")}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-3 py-1 text-[11px] font-medium text-[var(--mv-text)] hover:border-[var(--mv-accent)]/50 hover:text-[var(--mv-accent-deep)] transition-colors cursor-pointer"
+                  >
+                    <UserPlus className="h-3 w-3 text-[var(--mv-accent-deep)]" />
+                    <span>Find friends</span>
+                  </button>
                 </div>
-              ))}
+              )}
             </div>
           </div>
 
@@ -940,43 +1060,90 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               <Flame className="h-4 w-4 fill-current" />
               <span>Taste Fusion</span>
             </div>
-            <h4 className="mt-2 text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-base">
-              Compare taste with Elena Rostova
-            </h4>
-            <p className="mt-1 text-xs text-[var(--mv-muted)] leading-relaxed">
-              Elena is <strong className="font-semibold text-[var(--mv-text)]">{friendsList[0].archetype}</strong>. You both share <span className="tabular-nums font-semibold text-[var(--mv-text)]">94%</span> compatibility in Science Fiction and Thrillers
-            </p>
+            {topFusionFriend ? (
+              <>
+                <h4 className="mt-2 text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-base">
+                  Compare taste with {topFusionFriend.name}
+                </h4>
+                <p className="mt-1 text-xs text-[var(--mv-muted)] leading-relaxed">
+                  {topFusionFriend.archetype ? (
+                    <>
+                      {topFusionFriend.name.split(" ")[0]} is{" "}
+                      <strong className="font-semibold text-[var(--mv-text)]">
+                        {topFusionFriend.archetype}
+                      </strong>
+                      .{" "}
+                    </>
+                  ) : null}
+                  You both share{" "}
+                  <span className="tabular-nums font-semibold text-[var(--mv-text)]">
+                    {topFusionFriend.tasteMatch}%
+                  </span>{" "}
+                  compatibility
+                  {topFusionFriend.genresLabel
+                    ? ` in ${topFusionFriend.genresLabel}`
+                    : ""}
+                </p>
 
-            {/* Dedicated Taste Match Bar Capsule */}
-            <div className="mt-3">
-              <TasteMatchBar score={94} size="md" showLabel={false} />
-            </div>
+                {/* Dedicated Taste Match Bar Capsule */}
+                <div className="mt-3">
+                  <TasteMatchBar
+                    score={topFusionFriend.tasteMatch}
+                    size="md"
+                    showLabel={false}
+                  />
+                </div>
 
-            {/* Overlapping Shared Posters */}
-            <div className="mt-4 flex -space-x-3">
-              {friendsList[0].sharedFavorites.map((fav) => (
-                <img
-                  key={fav.title}
-                  src={fav.poster}
-                  alt={fav.title}
-                  title={fav.title}
-                  onError={(e) => {
-                    e.currentTarget.src =
-                      "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
-                  }}
-                  className="h-14 w-10 rounded-lg border-2 border-[var(--mv-card)] bg-black/40 object-cover shadow-xs transition-transform duration-200 hover:scale-105"
-                />
-              ))}
-            </div>
+                {/* Overlapping Shared Posters */}
+                {topFusionFriend.posters.length > 0 && (
+                  <div className="mt-4 flex -space-x-3">
+                    {topFusionFriend.posters.map((fav) => (
+                      <img
+                        key={fav.id || fav.title}
+                        src={fav.poster}
+                        alt={fav.title}
+                        title={fav.title}
+                        onError={(e) => {
+                          e.currentTarget.src =
+                            "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+                        }}
+                        className="h-14 w-10 rounded-lg border-2 border-[var(--mv-card)] bg-black/40 object-cover shadow-xs transition-transform duration-200 hover:scale-105"
+                      />
+                    ))}
+                  </div>
+                )}
 
-            <button
-              type="button"
-              onClick={() => (onOpenFusion ? onOpenFusion("f1") : onNavigate?.("Taste Fusion"))}
-              className="mt-4 w-full h-8 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer hover:opacity-90 flex items-center justify-center gap-1.5"
-            >
-              <span>Compare taste</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenFusion
+                      ? onOpenFusion(topFusionFriend.id)
+                      : onNavigate?.("Taste Fusion")
+                  }
+                  className="mt-4 w-full h-8 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer hover:opacity-90 flex items-center justify-center gap-1.5"
+                >
+                  <span>Compare taste</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </>
+            ) : (
+              <>
+                <h4 className="mt-2 text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-base">
+                  Compare taste DNA
+                </h4>
+                <p className="mt-1 text-xs text-[var(--mv-muted)] leading-relaxed">
+                  Follow a friend to compare taste DNA
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.("Friends")}
+                  className="mt-4 w-full h-8 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer hover:opacity-90 flex items-center justify-center gap-1.5"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Find friends</span>
+                </button>
+              </>
+            )}
           </div>
         </aside>
       </div>
