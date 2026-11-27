@@ -22,6 +22,7 @@ import {
   hydrateLibraryPosters,
   markItemComplete,
   toggleFavoriteItem,
+  getShowProgress,
 } from "../services/libraryStore";
 import { searchMedia } from "../services/mediaSearch";
 import { openMediaDetail } from "../services/mediaDetails";
@@ -357,19 +358,24 @@ function FramelessPosterCard({
     media.status === "Currently Watching" ||
     media.status === "Currently Reading";
 
+  const showProgress = useMemo(
+    () => (media.category === "Shows" ? getShowProgress(media) : null),
+    [media]
+  );
+
   const progressPct =
-    media.progressPct ??
-    (media.totalEpisodes && media.currentEpisode
-      ? Math.round((media.currentEpisode / media.totalEpisodes) * 100)
-      : media.totalPages && media.currentPage
-      ? Math.round((media.currentPage / media.totalPages) * 100)
-      : 0);
+    media.category === "Shows" && showProgress
+      ? showProgress.progressPct
+      : media.progressPct ??
+        (media.totalEpisodes && media.currentEpisode
+          ? Math.round((media.currentEpisode / media.totalEpisodes) * 100)
+          : media.totalPages && media.currentPage
+          ? Math.round((media.currentPage / media.totalPages) * 100)
+          : 0);
 
   const progressText = useMemo(() => {
-    if (media.category === "Shows") {
-      if (media.season && media.currentEpisode) return `S${media.season}:E${media.currentEpisode}`;
-      if (progressPct) return `${progressPct}%`;
-      return "Watching";
+    if (media.category === "Shows" && showProgress) {
+      return `S${showProgress.activeSeason} · ${showProgress.watchedInSeason}/${showProgress.totalInSeason} eps`;
     }
     if (media.category === "Books" || media.category === "Manga") {
       if (media.currentPage) return `p. ${media.currentPage}`;
@@ -378,7 +384,7 @@ function FramelessPosterCard({
     }
     if (progressPct) return `${progressPct}%`;
     return "Watching";
-  }, [media, progressPct]);
+  }, [media, progressPct, showProgress]);
 
   return (
     <article
@@ -448,14 +454,38 @@ function FramelessPosterCard({
           </button>
         )}
 
-        {/* Shelf 1 — In Progress: Thin subtle progress bar directly along bottom edge */}
-        {isInProgress && (
-          <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50 overflow-hidden">
-            <div
-              className="h-full bg-[var(--accent-crimson,#f43f5e)] transition-all duration-300"
-              style={{ width: `${Math.min(100, progressPct || 25)}%` }}
-            />
+        {/* Shelf 1 — In Progress: Segmented season bar for Shows, continuous bar for Books/Manga */}
+        {isInProgress && media.category === "Shows" && showProgress ? (
+          <div className="absolute inset-x-0 bottom-0 flex h-1.5 gap-[2px] bg-black/55 px-[1px] py-[1px]">
+            {showProgress.seasons.map((s) => {
+              const segFillPct = s.isCompleted
+                ? 100
+                : s.totalCount > 0
+                ? Math.min(100, Math.round((s.watchedCount / s.totalCount) * 100))
+                : 0;
+              return (
+                <div
+                  key={`seg-s${s.seasonNumber}`}
+                  className="h-full flex-1 overflow-hidden rounded-full bg-white/25"
+                  title={`Season ${s.seasonNumber}: ${s.watchedCount}/${s.totalCount} eps`}
+                >
+                  <div
+                    className="h-full rounded-full bg-[var(--accent-crimson,#f43f5e)] transition-all duration-300"
+                    style={{ width: `${segFillPct}%` }}
+                  />
+                </div>
+              );
+            })}
           </div>
+        ) : (
+          isInProgress && (
+            <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50 overflow-hidden">
+              <div
+                className="h-full bg-[var(--accent-crimson,#f43f5e)] transition-all duration-300"
+                style={{ width: `${Math.min(100, progressPct || 25)}%` }}
+              />
+            </div>
+          )
         )}
       </div>
 
@@ -478,9 +508,10 @@ function FramelessPosterCard({
             </>
           ) : isPlanned ? (
             <>
-              <span className="tabular-nums">
-                {media.year ? `${media.year} · ` : ""}
-                {media.category}
+              <span className="tabular-nums truncate">
+                {media.category === "Shows" && showProgress
+                  ? `S${showProgress.activeSeason} · ${showProgress.watchedInSeason}/${showProgress.totalInSeason}`
+                  : `${media.year ? `${media.year} · ` : ""}${media.category}`}
               </span>
               <button
                 type="button"
@@ -488,7 +519,7 @@ function FramelessPosterCard({
                   e.stopPropagation();
                   onMarkComplete?.();
                 }}
-                className="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 transition-colors"
+                className="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 transition-colors shrink-0"
               >
                 Complete
               </button>
@@ -520,12 +551,24 @@ function FramelessPosterCard({
           ) : (
             <>
               <span className="tabular-nums truncate">
-                {media.status === "Completed" && media.completedAt
-                  ? `${formatCompletedDate(media.completedAt, media.completedPrecision || "day")} · `
-                  : media.year
-                  ? `${media.year} · `
-                  : ""}
-                {media.category}
+                {media.category === "Shows" && showProgress ? (
+                  <>
+                    {media.status === "Completed" && media.completedAt
+                      ? `${formatCompletedDate(media.completedAt, media.completedPrecision || "day")} · `
+                      : ""}
+                    {showProgress.totalSeasons}{" "}
+                    {showProgress.totalSeasons === 1 ? "Season" : "Seasons"}
+                  </>
+                ) : (
+                  <>
+                    {media.status === "Completed" && media.completedAt
+                      ? `${formatCompletedDate(media.completedAt, media.completedPrecision || "day")} · `
+                      : media.year
+                      ? `${media.year} · `
+                      : ""}
+                    {media.category}
+                  </>
+                )}
               </span>
               {media.rating && (
                 <span className="tabular-nums text-amber-400 font-medium shrink-0">★ {media.rating}</span>
@@ -810,69 +853,80 @@ export default function Library({ searchQuery = "" }) {
         /* GROUPED SHELVES LAYOUT                                       */
         /* ------------------------------------------------------------ */
         <div className="space-y-10">
-          {/* Shelf 1 — In Progress */}
-          {inProgressItems.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)]">
-                    In Progress
-                  </h3>
-                  <span className="text-xs text-[var(--mv-muted)] tabular-nums">
-                    ({inProgressItems.length})
-                  </span>
-                </div>
-              </div>
-
-              {/* Horizontal Scrollable Poster Rail */}
-              <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                {inProgressItems.map((media) => (
-                  <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
-                    <FramelessPosterCard
-                      media={media}
-                      type="inProgress"
-                      isFavorite={Boolean(media.favorite)}
-                      onToggleFavorite={() => toggleFavorite(media.id)}
-                      onOpenDetail={() => openMediaDetail(media)}
-                    />
+          {/* Shelves 1 & 2 — In Progress + Planned (side by side on browser/desktop) */}
+          {(inProgressItems.length > 0 || plannedItems.length > 0) && (
+            <div
+              className={
+                inProgressItems.length > 0 && plannedItems.length > 0
+                  ? "grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-10 items-start"
+                  : ""
+              }
+            >
+              {/* Shelf 1 — In Progress */}
+              {inProgressItems.length > 0 && (
+                <section className="space-y-3 min-w-0">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)]">
+                        In Progress
+                      </h3>
+                      <span className="text-xs text-[var(--mv-muted)] tabular-nums">
+                        ({inProgressItems.length})
+                      </span>
+                    </div>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
 
-          {/* Shelf 2 — Planned */}
-          {plannedItems.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)]">
-                    Planned
-                  </h3>
-                  <span className="text-xs text-[var(--mv-muted)] tabular-nums">
-                    ({plannedItems.length})
-                  </span>
-                </div>
-              </div>
-
-              {/* Horizontal Scrollable Poster Rail */}
-              <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                {plannedItems.map((media) => (
-                  <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
-                    <FramelessPosterCard
-                      media={media}
-                      type="planned"
-                      isFavorite={Boolean(media.favorite)}
-                      onToggleFavorite={() => toggleFavorite(media.id)}
-                      onOpenDetail={() => openMediaDetail(media)}
-                      onMarkComplete={async () => {
-                        await markItemComplete(media.id);
-                      }}
-                    />
+                  {/* Horizontal Scrollable Poster Rail */}
+                  <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                    {inProgressItems.map((media) => (
+                      <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
+                        <FramelessPosterCard
+                          media={media}
+                          type="inProgress"
+                          isFavorite={Boolean(media.favorite)}
+                          onToggleFavorite={() => toggleFavorite(media.id)}
+                          onOpenDetail={() => openMediaDetail(media)}
+                        />
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </section>
+                </section>
+              )}
+
+              {/* Shelf 2 — Planned */}
+              {plannedItems.length > 0 && (
+                <section className="space-y-3 min-w-0">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--mv-text)]">
+                        Planned
+                      </h3>
+                      <span className="text-xs text-[var(--mv-muted)] tabular-nums">
+                        ({plannedItems.length})
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Horizontal Scrollable Poster Rail */}
+                  <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                    {plannedItems.map((media) => (
+                      <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
+                        <FramelessPosterCard
+                          media={media}
+                          type="planned"
+                          isFavorite={Boolean(media.favorite)}
+                          onToggleFavorite={() => toggleFavorite(media.id)}
+                          onOpenDetail={() => openMediaDetail(media)}
+                          onMarkComplete={async () => {
+                            await markItemComplete(media.id);
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
           )}
 
           {/* Shelf 3 — Completed */}
@@ -916,7 +970,7 @@ export default function Library({ searchQuery = "" }) {
               </div>
 
               {completedViewMode === "reel" ? (
-                <div className="relative left-1/2 -translate-x-1/2 w-screen max-w-[100vw] overflow-hidden">
+                <div className="relative left-1/2 -translate-x-1/2 md:-translate-x-[calc(50%+3rem)] w-screen max-w-[100vw] overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)] md:[mask-image:linear-gradient(to_right,transparent_0%,black_104px,black_calc(100%-64px),transparent_100%)] md:[-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_104px,black_calc(100%-64px),transparent_100%)]">
                   <div className="relative h-[calc(100dvh-200px)] min-h-[460px] max-h-[580px] md:h-[calc(100dvh-165px)] md:min-h-[540px] md:max-h-none w-full">
                     {!isFullscreen ? (
                       <FlexCarousel
@@ -1040,7 +1094,7 @@ export default function Library({ searchQuery = "" }) {
 
           {classicFilteredMedia.length ? (
             statusFilter === "Completed" && completedViewMode === "reel" ? (
-              <div className="relative left-1/2 -translate-x-1/2 w-screen max-w-[100vw] overflow-hidden">
+              <div className="relative left-1/2 -translate-x-1/2 md:-translate-x-[calc(50%+3rem)] w-screen max-w-[100vw] overflow-hidden [mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_5%,black_95%,transparent_100%)] md:[mask-image:linear-gradient(to_right,transparent_0%,black_104px,black_calc(100%-64px),transparent_100%)] md:[-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_104px,black_calc(100%-64px),transparent_100%)]">
                 <div className="relative h-[calc(100dvh-200px)] min-h-[460px] max-h-[580px] md:h-[calc(100dvh-165px)] md:min-h-[540px] md:max-h-none w-full">
                   {!isFullscreen ? (
                     <FlexCarousel

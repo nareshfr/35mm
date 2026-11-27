@@ -270,6 +270,8 @@ export default function App() {
     <Layout
       activePage={activePage}
       onPageChange={handlePageChange}
+      onOpenFusion={handleOpenFusion}
+      onOpenWrap={handleOpenWrap}
       searchQuery={searchQuery}
       onSearchChange={(value) => {
         setSearchQuery(value);

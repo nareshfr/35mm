@@ -6,11 +6,14 @@ import Shuffle from "./Shuffle";
 import AppearanceMenu from "./AppearanceMenu";
 import Toast from "./Toast";
 import MediaDetailDrawer from "./MediaDetailDrawer";
+import CinemaSprite from "./CinemaSprite";
 import { OPEN_MEDIA_EVENT } from "../services/mediaDetails";
 
 export default function Layout({
   activePage,
   onPageChange,
+  onOpenFusion,
+  onOpenWrap,
   searchQuery,
   onSearchChange,
   onLogout,
@@ -179,6 +182,12 @@ export default function Layout({
           onToast={handleToast}
         />
       )}
+
+      <CinemaSprite
+        onNavigate={onPageChange}
+        onOpenFusion={onOpenFusion}
+        onOpenWrap={onOpenWrap}
+      />
     </div>
   );
 }

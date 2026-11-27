@@ -136,7 +136,216 @@ function toUiStatus(dbStatus, mediaType) {
   return "Planned";
 }
 
+// ---------------------------------------------------------------------------
+// Season-Aware TV Show JSONB Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalizes `watched_episodes` (JSONB object `{ "1": [1,2], "_seasons": { "1": 8 } }`
+ * or legacy flat array `[1, 2, ...]`) into a deterministic per-season map.
+ */
+export function normalizeWatchedEpisodesMap(rawWatched, item = null) {
+  const seasonsMeta = {};
+  const episodesBySeason = {};
+
+  if (item?.seasonEpisodeCounts && typeof item.seasonEpisodeCounts === "object") {
+    Object.entries(item.seasonEpisodeCounts).forEach(([k, v]) => {
+      const sNum = parseInt(k, 10);
+      const count = parseInt(v, 10);
+      if (sNum > 0 && count > 0) seasonsMeta[String(sNum)] = count;
+    });
+  }
+
+  if (rawWatched && typeof rawWatched === "object" && !Array.isArray(rawWatched)) {
+    if (rawWatched._seasons && typeof rawWatched._seasons === "object") {
+      Object.entries(rawWatched._seasons).forEach(([k, v]) => {
+        const sNum = parseInt(k, 10);
+        const count = parseInt(v, 10);
+        if (sNum > 0 && count > 0) {
+          seasonsMeta[String(sNum)] = Math.max(seasonsMeta[String(sNum)] || 0, count);
+        }
+      });
+    }
+    Object.entries(rawWatched).forEach(([k, v]) => {
+      if (k === "_seasons") return;
+      const sNum = parseInt(k, 10);
+      if (sNum > 0 && Array.isArray(v)) {
+        const cleaned = Array.from(
+          new Set(v.map((ep) => parseInt(ep, 10)).filter((ep) => Number.isFinite(ep) && ep > 0))
+        ).sort((a, b) => a - b);
+        episodesBySeason[String(sNum)] = cleaned;
+      }
+    });
+  } else {
+    // Legacy flat array `[1, 2, ...]` or progress string inference
+    const str = typeof item?.progress === "string" ? item.progress : "";
+    const showMatch = str.match(/S(\d+)\s*:\s*E(\d+)\s*\/\s*(\d+)/i);
+    if (showMatch) {
+      const sNum = parseInt(showMatch[1], 10);
+      const epNum = parseInt(showMatch[2], 10);
+      const totalInS = parseInt(showMatch[3], 10);
+      if (totalInS > 0) seasonsMeta[String(sNum)] = totalInS;
+      for (let prevS = 1; prevS < sNum; prevS++) {
+        const prevCount = seasonsMeta[String(prevS)] || 9;
+        seasonsMeta[String(prevS)] = prevCount;
+        episodesBySeason[String(prevS)] = Array.from({ length: prevCount }, (_, i) => i + 1);
+      }
+      if (Array.isArray(rawWatched) && rawWatched.length > 0 && sNum === 1) {
+        episodesBySeason["1"] = Array.from(
+          new Set(rawWatched.map((ep) => parseInt(ep, 10)).filter((ep) => ep > 0))
+        ).sort((a, b) => a - b);
+      } else if (epNum > 0) {
+        episodesBySeason[String(sNum)] = Array.from({ length: epNum }, (_, i) => i + 1);
+      }
+    } else if (Array.isArray(rawWatched) && rawWatched.length > 0) {
+      episodesBySeason["1"] = Array.from(
+        new Set(rawWatched.map((ep) => parseInt(ep, 10)).filter((ep) => ep > 0))
+      ).sort((a, b) => a - b);
+    }
+  }
+
+  return {
+    ...episodesBySeason,
+    _seasons: seasonsMeta,
+  };
+}
+
+function inferTotalSeasonsCount(item, map) {
+  let maxS = 1;
+  Object.keys(map).forEach((k) => {
+    if (k === "_seasons") return;
+    const s = parseInt(k, 10);
+    if (s > maxS) maxS = s;
+  });
+  Object.keys(map._seasons || {}).forEach((k) => {
+    const s = parseInt(k, 10);
+    if (s > maxS) maxS = s;
+  });
+  if (item?.totalSeasons && !isNaN(Number(item.totalSeasons))) {
+    maxS = Math.max(maxS, Number(item.totalSeasons));
+  }
+  if (typeof item?.runtime === "string") {
+    const match = item.runtime.match(/(\d+)\s*Season/i);
+    if (match) maxS = Math.max(maxS, parseInt(match[1], 10));
+  }
+  return maxS;
+}
+
+/**
+ * Computes season-aware TV Show progress from an item (`watchedEpisodes`, `progress`, etc.).
+ * Returns `{ activeSeason, watchedInSeason, totalInSeason, completedSeasonsCount, totalSeasons, totalWatchedEps, totalEps, nextUpLabel, progressPct, seasons }`.
+ */
+export function getShowProgress(item) {
+  if (!item) {
+    return {
+      activeSeason: 1,
+      watchedInSeason: 0,
+      totalInSeason: 8,
+      completedSeasonsCount: 0,
+      totalSeasons: 1,
+      totalWatchedEps: 0,
+      totalEps: 8,
+      nextUpLabel: "S1 · E1",
+      progressPct: 0,
+      seasons: [{ seasonNumber: 1, watchedCount: 0, totalCount: 8, isCompleted: false, isPartial: false, watchedList: [] }],
+    };
+  }
+
+  const map = normalizeWatchedEpisodesMap(item.watchedEpisodes ?? item.watched_episodes, item);
+  const totalSeasons = inferTotalSeasonsCount(item, map);
+  const isDbCompleted = toDbStatus(item.status) === "Completed";
+
+  const seasons = [];
+  let completedSeasonsCount = 0;
+  let totalWatchedEps = 0;
+  let totalEps = 0;
+
+  for (let s = 1; s <= totalSeasons; s++) {
+    const key = String(s);
+    const rawList = Array.isArray(map[key]) ? map[key] : [];
+    const maxEp = rawList.length > 0 ? rawList[rawList.length - 1] : 0;
+    const knownTotal =
+      map._seasons?.[key] ||
+      (totalSeasons === 1 && typeof item.progressTotal === "number" && item.progressTotal > 0
+        ? item.progressTotal
+        : null) ||
+      Math.max(maxEp, 8);
+    const watchedList = isDbCompleted && rawList.length === 0
+      ? Array.from({ length: knownTotal }, (_, i) => i + 1)
+      : rawList;
+    const watchedCount = watchedList.length;
+    const isCompleted = knownTotal > 0 && watchedCount >= knownTotal;
+    const isPartial = !isCompleted && watchedCount > 0;
+
+    if (isCompleted) completedSeasonsCount += 1;
+    totalWatchedEps += watchedCount;
+    totalEps += knownTotal;
+
+    seasons.push({
+      seasonNumber: s,
+      watchedCount,
+      totalCount: knownTotal,
+      isCompleted,
+      isPartial,
+      watchedList,
+    });
+  }
+
+  // Pick first incomplete season (preferring an already-started season if any skipped earlier ones)
+  const startedIncomplete = seasons.find((s) => !s.isCompleted && s.watchedCount > 0);
+  const firstIncomplete = seasons.find((s) => !s.isCompleted);
+  const activeObj = startedIncomplete || firstIncomplete || seasons[seasons.length - 1];
+
+  const activeSeason = activeObj?.seasonNumber || 1;
+  const watchedInSeason = activeObj?.watchedCount || 0;
+  const totalInSeason = activeObj?.totalCount || 8;
+  const activeSet = new Set(activeObj?.watchedList || []);
+
+  let nextEp = totalInSeason;
+  for (let e = 1; e <= totalInSeason; e++) {
+    if (!activeSet.has(e)) {
+      nextEp = e;
+      break;
+    }
+  }
+
+  const progressPct = isDbCompleted
+    ? 100
+    : totalEps > 0
+    ? Math.min(100, Math.round((totalWatchedEps / totalEps) * 100))
+    : 0;
+
+  return {
+    activeSeason,
+    watchedInSeason,
+    totalInSeason,
+    completedSeasonsCount,
+    totalSeasons,
+    totalWatchedEps,
+    totalEps,
+    nextUpLabel: `S${activeSeason} · E${nextEp}`,
+    progressPct,
+    seasons,
+  };
+}
+
 function parseProgressNumbers(item, mediaType) {
+  if (mediaType === "Shows") {
+    const rawWatched = item.watchedEpisodes ?? item.watched_episodes;
+    const isStructuredObj =
+      rawWatched && typeof rawWatched === "object" && !Array.isArray(rawWatched);
+
+    if (isStructuredObj) {
+      const normalized = normalizeWatchedEpisodesMap(rawWatched, item);
+      const sp = getShowProgress({ ...item, watchedEpisodes: normalized });
+      return {
+        progress_current: sp.totalWatchedEps,
+        progress_total: sp.totalEps,
+        watched_episodes: normalized,
+      };
+    }
+  }
+
   let cur =
     typeof item.progressCurrent === "number"
       ? item.progressCurrent
@@ -178,18 +387,18 @@ function parseProgressNumbers(item, mediaType) {
     total = 1;
   }
 
-  let watchedEpisodes = Array.isArray(item.watchedEpisodes)
-    ? item.watchedEpisodes
-    : Array.isArray(item.watched_episodes)
-    ? item.watched_episodes
-    : null;
-
-  if (!watchedEpisodes) {
-    if (mediaType === "Shows" && typeof cur === "number" && cur > 0) {
-      watchedEpisodes = Array.from({ length: cur }, (_, i) => i + 1);
-    } else {
-      watchedEpisodes = [];
-    }
+  let watchedEpisodes;
+  if (mediaType === "Shows") {
+    watchedEpisodes = normalizeWatchedEpisodesMap(
+      item.watchedEpisodes ?? item.watched_episodes,
+      item
+    );
+  } else {
+    watchedEpisodes = Array.isArray(item.watchedEpisodes)
+      ? item.watchedEpisodes
+      : Array.isArray(item.watched_episodes)
+      ? item.watched_episodes
+      : [];
   }
 
   return {
@@ -199,13 +408,27 @@ function parseProgressNumbers(item, mediaType) {
   };
 }
 
-function formatProgressDisplay(mediaType, dbStatus, cur, total) {
+function formatProgressDisplay(mediaType, dbStatus, cur, total, watchedEpisodes = null, base = null) {
   if (mediaType === "Movies") {
     return {
       progress: null,
       progressPct: dbStatus === "Completed" ? 100 : 0,
     };
   }
+  if (mediaType === "Shows" && watchedEpisodes && typeof watchedEpisodes === "object" && !Array.isArray(watchedEpisodes)) {
+    const sp = getShowProgress({
+      status: dbStatus,
+      watchedEpisodes,
+      progressTotal: total,
+      totalSeasons: base?.totalSeasons,
+      runtime: base?.runtime,
+    });
+    return {
+      progress: `S${sp.activeSeason}: E${sp.watchedInSeason} / ${sp.totalInSeason}`,
+      progressPct: sp.progressPct,
+    };
+  }
+
   const safeTotal = total && total > 0 ? total : null;
   const safeCur = Number.isFinite(cur) ? cur : 0;
   const pct =
@@ -294,11 +517,30 @@ export function mapDbRowToUiItem(row) {
 
   const cur = typeof row.progress_current === "number" ? row.progress_current : 0;
   const total = typeof row.progress_total === "number" ? row.progress_total : null;
+  const watchedEpisodes =
+    mediaType === "Shows"
+      ? row.watched_episodes && typeof row.watched_episodes === "object"
+        ? normalizeWatchedEpisodesMap(row.watched_episodes, {
+            progressTotal: total,
+            runtime: base?.runtime,
+            totalSeasons: base?.totalSeasons,
+          })
+        : normalizeWatchedEpisodesMap(null, {
+            progressCurrent: cur,
+            progressTotal: total,
+            progress: cur > 0 && total ? `S1: E${cur} / ${total}` : null,
+          })
+      : Array.isArray(row.watched_episodes)
+      ? row.watched_episodes
+      : [];
+
   const { progress, progressPct } = formatProgressDisplay(
     mediaType,
     row.status,
     cur,
-    total
+    total,
+    watchedEpisodes,
+    base
   );
 
   const poster =
@@ -322,7 +564,10 @@ export function mapDbRowToUiItem(row) {
     year: row.year ?? base?.year ?? null,
     rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
     status: toUiStatus(row.status, mediaType),
-    season: mediaType === "Shows" ? base?.season ?? 1 : null,
+    season:
+      mediaType === "Shows"
+        ? getShowProgress({ status: row.status, watchedEpisodes, progressTotal: total }).activeSeason
+        : null,
     genres: Array.isArray(row.genres) ? row.genres : base?.genres || [],
     poster,
     backdrop: base?.backdrop || poster || "",
@@ -331,7 +576,7 @@ export function mapDbRowToUiItem(row) {
     progressPct,
     progressCurrent: cur,
     progressTotal: total,
-    watchedEpisodes: Array.isArray(row.watched_episodes) ? row.watched_episodes : [],
+    watchedEpisodes,
     favorite: Boolean(row.is_favourite),
     note: row.note || "",
     review: row.note || "",
@@ -1135,6 +1380,34 @@ export async function getActiveTrackingItems() {
     const override = overrides[item.id] || {};
     const defaultMeta = DEFAULT_PROGRESS_BY_ID[item.id] || {};
 
+    if (item.category === "Shows") {
+      const sp = getShowProgress(item);
+      const hasExplicitMap =
+        item.watchedEpisodes &&
+        typeof item.watchedEpisodes === "object" &&
+        !Array.isArray(item.watchedEpisodes) &&
+        Object.keys(item.watchedEpisodes).some((k) => k !== "_seasons");
+
+      const progress = hasExplicitMap
+        ? `S${sp.activeSeason}: E${sp.watchedInSeason} / ${sp.totalInSeason}`
+        : override.progress !== undefined
+        ? override.progress
+        : item.progress || defaultMeta.progress || `S${sp.activeSeason}: E${sp.watchedInSeason} / ${sp.totalInSeason}`;
+
+      const progressPct = hasExplicitMap
+        ? sp.progressPct
+        : override.progressPct !== undefined
+        ? override.progressPct
+        : item.progressPct ?? defaultMeta.progressPct ?? sp.progressPct;
+
+      return {
+        ...item,
+        season: sp.activeSeason,
+        progress,
+        progressPct: typeof progressPct === "number" ? progressPct : 0,
+      };
+    }
+
     let progress =
       override.progress !== undefined
         ? override.progress
@@ -1148,10 +1421,7 @@ export async function getActiveTrackingItems() {
       progress = null;
       progressPct = null;
     } else if (!progress) {
-      if (item.category === "Shows") {
-        progress = "S1: E0 / 10";
-        progressPct = 0;
-      } else if (item.category === "Books") {
+      if (item.category === "Books") {
         progress = "p. 0 / 300";
         progressPct = 0;
       } else if (item.category === "Manga") {
@@ -1250,7 +1520,196 @@ export async function restoreItemStatus(id, previousStatus = "Currently Watching
 }
 
 /**
+ * Internal helper applying a mutator to a TV Show's `watchedEpisodes` map,
+ * recomputing Smart Auto-Status, progress numbers, and syncing to Supabase / localStorage.
+ */
+async function mutateShowSeasons(mediaKeyOrItem, seasonNumber, totalEpisodesInSeason, mutator, meta = {}) {
+  const uid = getActiveUserId();
+  const library = uid ? await ensureSupabaseItems(uid) : readRawLibrary();
+  const nextLibrary = [...library];
+
+  const isObj = typeof mediaKeyOrItem === "object" && mediaKeyOrItem !== null;
+  const keyStr = isObj
+    ? mediaKeyOrItem.mediaKey || mediaKeyOrItem.id
+    : String(mediaKeyOrItem || "");
+
+  let idx = isObj
+    ? findMatchingIndex(nextLibrary, mediaKeyOrItem)
+    : nextLibrary.findIndex(
+        (it) =>
+          it.mediaKey === keyStr ||
+          it.id === keyStr ||
+          (it.traktId && String(it.traktId) === keyStr)
+      );
+
+  let baseItem;
+  if (idx >= 0) {
+    baseItem = { ...nextLibrary[idx] };
+  } else if (isObj && mediaKeyOrItem.title) {
+    baseItem = normalizeToLibraryItem({ ...mediaKeyOrItem, category: "Shows" }, "Currently Watching");
+  } else {
+    return null;
+  }
+
+  const mergedCandidate = {
+    ...baseItem,
+    ...(meta.totalSeasons ? { totalSeasons: meta.totalSeasons } : {}),
+    ...(meta.seasonEpisodeCounts
+      ? {
+          seasonEpisodeCounts: {
+            ...(baseItem.seasonEpisodeCounts || {}),
+            ...meta.seasonEpisodeCounts,
+          },
+        }
+      : {}),
+  };
+
+  const sNum = Math.max(1, parseInt(seasonNumber, 10) || 1);
+  const sKey = String(sNum);
+  const map = normalizeWatchedEpisodesMap(baseItem.watchedEpisodes ?? baseItem.watched_episodes, mergedCandidate);
+
+  const safeSeasonTotal =
+    totalEpisodesInSeason && parseInt(totalEpisodesInSeason, 10) > 0
+      ? parseInt(totalEpisodesInSeason, 10)
+      : map._seasons?.[sKey] || 8;
+  map._seasons[sKey] = safeSeasonTotal;
+
+  if (meta.seasonEpisodeCounts && typeof meta.seasonEpisodeCounts === "object") {
+    Object.entries(meta.seasonEpisodeCounts).forEach(([k, v]) => {
+      const sn = parseInt(k, 10);
+      const cnt = parseInt(v, 10);
+      if (sn > 0 && cnt > 0) {
+        map._seasons[String(sn)] = cnt;
+      }
+    });
+  }
+
+  const nextSeasonEps = mutator(Array.isArray(map[sKey]) ? [...map[sKey]] : [], safeSeasonTotal);
+  map[sKey] = Array.from(new Set(nextSeasonEps.filter((n) => Number.isFinite(n) && n > 0))).sort(
+    (a, b) => a - b
+  );
+
+  // Build next show item and compute Smart Auto-Status
+  const candidateForProgress = {
+    ...mergedCandidate,
+    status: "Currently Watching",
+    watchedEpisodes: map,
+  };
+  const sp = getShowProgress(candidateForProgress);
+
+  const isAllDone =
+    sp.totalWatchedEps > 0 &&
+    sp.totalSeasons > 0 &&
+    sp.completedSeasonsCount >= sp.totalSeasons &&
+    sp.totalWatchedEps >= sp.totalEps;
+
+  let nextStatus;
+  let nextCompletedAt = null;
+  let nextCompletedPrecision = null;
+
+  if (isAllDone) {
+    nextStatus = "Completed";
+    nextCompletedAt = baseItem.completedAt || getTodayDateString();
+    nextCompletedPrecision = baseItem.completedPrecision || "day";
+  } else if (sp.totalWatchedEps > 0) {
+    nextStatus = "Currently Watching";
+  } else {
+    nextStatus = "Planned";
+  }
+
+  const now = new Date().toISOString();
+  const updatedItem = {
+    ...mergedCandidate,
+    category: "Shows",
+    status: nextStatus,
+    season: sp.activeSeason,
+    watchedEpisodes: map,
+    progressCurrent: sp.totalWatchedEps,
+    progressTotal: sp.totalEps,
+    progress: `S${sp.activeSeason}: E${sp.watchedInSeason} / ${sp.totalInSeason}`,
+    progressPct: isAllDone ? 100 : sp.progressPct,
+    completedAt: nextCompletedAt,
+    completedPrecision: nextCompletedPrecision,
+    updatedAt: now,
+  };
+
+  if (idx >= 0) {
+    nextLibrary[idx] = updatedItem;
+  } else {
+    nextLibrary.unshift(updatedItem);
+  }
+
+  if (uid) {
+    sbCache.items = nextLibrary;
+    emitLibraryUpdated();
+    syncUpsertToSupabase(uid, [updatedItem]);
+  } else {
+    writeRawLibrary(nextLibrary);
+    saveContinueProgressOverride(updatedItem.id, {
+      progress: updatedItem.progress,
+      progressPct: updatedItem.progressPct,
+      status: updatedItem.status,
+      watchedEpisodes: map,
+    });
+  }
+
+  return {
+    item: updatedItem,
+    showProgress: sp,
+    seasonCompleted: Boolean(map[sKey].length >= safeSeasonTotal),
+    allCompleted: isAllDone,
+  };
+}
+
+/**
+ * Toggle watched state of an episode within a specific TV season.
+ */
+export async function toggleEpisodeWatched(
+  mediaKey,
+  seasonNumber,
+  episodeNumber,
+  totalEpisodesInSeason,
+  meta = {}
+) {
+  const epNum = Math.max(1, parseInt(episodeNumber, 10) || 1);
+  return mutateShowSeasons(
+    mediaKey,
+    seasonNumber,
+    totalEpisodesInSeason,
+    (currentList) =>
+      currentList.includes(epNum)
+        ? currentList.filter((n) => n !== epNum)
+        : [...currentList, epNum],
+    meta
+  );
+}
+
+/**
+ * Toggle full completion of an entire TV season (marks 1..N watched, or clears if already complete).
+ */
+export async function markSeasonCompleted(
+  mediaKey,
+  seasonNumber,
+  totalEpisodesInSeason,
+  meta = {}
+) {
+  return mutateShowSeasons(
+    mediaKey,
+    seasonNumber,
+    totalEpisodesInSeason,
+    (currentList, totalN) => {
+      const isAlreadyComplete = totalN > 0 && currentList.length >= totalN;
+      return isAlreadyComplete
+        ? []
+        : Array.from({ length: totalN }, (_, i) => i + 1);
+    },
+    meta
+  );
+}
+
+/**
  * Update continue-watching progress for an item.
+ * For TV Shows, delegates to `toggleEpisodeWatched` on the exact next unwatched episode.
  */
 export async function updateItemProgress(id, patch = null) {
   const uid = getActiveUserId();
@@ -1258,6 +1717,26 @@ export async function updateItemProgress(id, patch = null) {
   const idx = library.findIndex((item) => item.id === id || item.mediaKey === id);
 
   const baseItem = idx >= 0 ? library[idx] : null;
+  if (!patch && baseItem?.category === "Shows") {
+    const sp = getShowProgress(baseItem);
+    const activeSeasonObj = sp.seasons.find((s) => s.seasonNumber === sp.activeSeason);
+    const watchedSet = new Set(activeSeasonObj?.watchedList || []);
+    let nextEp = sp.totalInSeason;
+    for (let e = 1; e <= sp.totalInSeason; e++) {
+      if (!watchedSet.has(e)) {
+        nextEp = e;
+        break;
+      }
+    }
+    const res = await toggleEpisodeWatched(
+      baseItem,
+      sp.activeSeason,
+      nextEp,
+      sp.totalInSeason
+    );
+    return res ? res.item : null;
+  }
+
   let itemForCalc = baseItem;
   if (baseItem && !baseItem.progress) {
     if (baseItem.category === "Shows") itemForCalc = { ...baseItem, progress: "S1: E0 / 10" };

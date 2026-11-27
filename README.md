@@ -11,10 +11,8 @@ A full-stack multi-media archive for **Movies, TV Shows, Books, and Manga** — 
 
 ## Architecture & Tech Stack
 - **Frontend:** React, Vite, Tailwind CSS
-- **3D & Graphics:** Three.js (`react-force-graph-3d`), OGL, custom WebGL2 shaders, HTML5 Canvas (`1080×1920` export)
-- **Database, Auth & Storage:** Supabase (PostgreSQL, Row Level Security, Auth, Storage)
-- **ML & Recommendation Service:** Python, FastAPI, `scikit-learn` (TF-IDF, Cosine Similarity, K-Means), NumPy
-- **Media Metadata APIs:** TMDB, Trakt v2, Jikan / AniList, Google Books / Open Library
+- **3D & WebGL:** Three.js (`react-force-graph-3d`), OGL, custom WebGL2 shaders, HTML5 Canvas
+- **Media APIs:** TMDB, Trakt v2, Jikan / AniList, Google Books / Open Library
 
 ## Project Structure
 ```text

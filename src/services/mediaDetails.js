@@ -322,7 +322,7 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
   // Check sessionStorage
   if (typeof window !== "undefined") {
     try {
-      const stored = sessionStorage.getItem(`35mm-details-${cacheKey}`);
+      const stored = sessionStorage.getItem(`35mm-details-v2-${cacheKey}`);
       if (stored) {
         const parsed = JSON.parse(stored);
         tmdbDetailsCache.set(cacheKey, parsed);
@@ -391,6 +391,15 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
       .filter((cr) => cr.job === "Director" || cr.job === "Executive Producer")
       .map((cr) => cr.name);
 
+    const seasonEpisodeCounts = {};
+    if (isTv && Array.isArray(data.seasons)) {
+      data.seasons.forEach((s) => {
+        if (s && s.season_number > 0 && s.episode_count > 0) {
+          seasonEpisodeCounts[String(s.season_number)] = s.episode_count;
+        }
+      });
+    }
+
     const result = {
       trailerId: trailerVideo?.key || null,
       runtime: data.runtime
@@ -398,6 +407,9 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
         : data.number_of_seasons
         ? `${data.number_of_seasons} ${data.number_of_seasons === 1 ? "Season" : "Seasons"}`
         : null,
+      totalSeasons: data.number_of_seasons || null,
+      seasonEpisodeCounts:
+        Object.keys(seasonEpisodeCounts).length > 0 ? seasonEpisodeCounts : null,
       cast: cast.length > 0 ? cast : null,
       directors: directors.length > 0 ? directors : null,
       synopsis: data.overview || null,
@@ -406,7 +418,7 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
     tmdbDetailsCache.set(cacheKey, result);
     if (typeof window !== "undefined") {
       try {
-        sessionStorage.setItem(`35mm-details-${cacheKey}`, JSON.stringify(result));
+        sessionStorage.setItem(`35mm-details-v2-${cacheKey}`, JSON.stringify(result));
       } catch {
         // ignore
       }
@@ -553,6 +565,9 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
     trailerUrl: trailerId ? `https://www.youtube.com/embed/${trailerId}?autoplay=1&modestbranding=1` : null,
     totalUnits: localEnriched?.totalUnits || (category === "Books" ? 400 : category === "Manga" ? 200 : 10),
     unitType: localEnriched?.unitType || (category === "Books" ? "p" : category === "Manga" ? "Ch" : "Ep"),
+    totalSeasons: liveTmdb?.totalSeasons || localEnriched?.totalSeasons || candidate.totalSeasons || null,
+    seasonEpisodeCounts: liveTmdb?.seasonEpisodeCounts || localEnriched?.seasonEpisodeCounts || null,
+    watchedEpisodes: userItem?.watchedEpisodes || null,
     // Tracking state
     inLibrary,
     userStatus,

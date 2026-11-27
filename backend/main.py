@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
 from taste_engine import classify_archetype, compute_galaxy_graph, compute_taste_fusion
+from agent import AssistantContext, AssistantResponse, run_assistant_agent
 
 app = FastAPI(title="35mm Taste Engine API", version="1.0.0")
 
@@ -74,6 +75,11 @@ class ArchetypeRequest(BaseModel):
     items: List[MediaItemPayload] = Field(default_factory=list)
 
 
+class AssistantRequest(BaseModel):
+    message: str = Field(default="", max_length=1000)
+    context: Optional[AssistantContext] = None
+
+
 @app.get("/health")
 def health() -> Dict[str, str]:
     return {"status": "ok", "engine": "35mm-sklearn-v1"}
@@ -98,3 +104,15 @@ def api_galaxy(req: GalaxyRequest) -> Dict[str, Any]:
 @app.post("/api/archetype")
 def api_archetype(req: ArchetypeRequest) -> Dict[str, Any]:
     return classify_archetype([it.model_dump() for it in req.items])
+
+
+@app.post("/api/assistant", response_model=AssistantResponse)
+def api_assistant(req: AssistantRequest) -> Dict[str, Any]:
+    try:
+        return run_assistant_agent(req.message, req.context)
+    except Exception:
+        # Never expose raw tracebacks or environment secrets to client
+        return AssistantResponse(
+            actions=[],
+            reply="Could not process request right now. Try a direct command like 'Add LOST to watchlist'.",
+        ).model_dump()

@@ -2,6 +2,15 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react
 
 const NAV_ITEMS = ["Home", "My Library", "Friends", "Galaxy", "Taste Fusion", "Profile"];
 
+const NAV_DATA_IDS = {
+  Home: "home",
+  "My Library": "library",
+  Friends: "friends",
+  Galaxy: "galaxy",
+  "Taste Fusion": "fusion",
+  Profile: "profile",
+};
+
 function DockIcon({ name, active }) {
   const commonProps = {
     width: 20,
@@ -237,6 +246,7 @@ export default function Sidebar({ active, onChange, isGalaxy = false }) {
             key={name}
             ref={(el) => (buttonRefs.current[name] = el)}
             type="button"
+            data-nav-id={NAV_DATA_IDS[name]}
             aria-label={name}
             aria-current={isActive ? "page" : undefined}
             onClick={() => onChange(name)}

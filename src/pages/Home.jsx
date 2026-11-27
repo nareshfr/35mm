@@ -286,6 +286,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   const handleQuickUpdate = async (id) => {
     const updated = await updateItemProgress(id);
     if (!updated) return;
+    if (updated.status === "Completed") {
+      setTrackingItems((prev) => prev.filter((item) => item.id !== id));
+      setToast({
+        title: `Marked "${updated.title || "Title"}" as complete`,
+        subtitle: "Saved to your completed library",
+      });
+      return;
+    }
     setTrackingItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...updated } : item))
     );

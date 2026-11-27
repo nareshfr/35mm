@@ -21,6 +21,10 @@ import {
   saveLibraryItem,
   removeLibraryItem,
   subscribeLibrary,
+  toggleEpisodeWatched,
+  markSeasonCompleted,
+  getShowProgress,
+  normalizeWatchedEpisodesMap,
 } from "../services/libraryStore";
 import {
   getTodayDateString,
@@ -83,6 +87,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
   const statusMenuRef = useRef(null);
   const datePopoverRef = useRef(null);
   const seasonContainerRef = useRef(null);
+  const initializedMediaKeyRef = useRef(null);
   const [seasonIndicator, setSeasonIndicator] = useState({ left: 0, width: 0, ready: false });
 
   // Close status popover / date popover when clicking outside
@@ -117,8 +122,15 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
   useEffect(() => {
     if (!initialMedia) return undefined;
     let active = true;
+    const targetIdentity =
+      initialMedia.mediaKey || initialMedia.id || initialMedia.tmdbId || initialMedia.title;
+    const isNewMedia = initializedMediaKeyRef.current !== targetIdentity;
+    if (isNewMedia) {
+      initializedMediaKeyRef.current = targetIdentity;
+      setEpisodes(null);
+    }
 
-    const applyData = (data) => {
+    const applyData = (data, resetSeasonToActive = false) => {
       if (!active || !data) return;
       setDetails(data);
       setFailedAvatars(new Set());
@@ -134,9 +146,22 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       }
       setIsStatusMenuOpen(false);
       setIsDatePopoverOpen(false);
-      setActiveSeason(1);
 
-      if (data.userProgress) {
+      const isTv = data.category === "Shows" || data.mediaType === "tv";
+      if (resetSeasonToActive) {
+        if (isTv) {
+          const sp = getShowProgress(data.libraryItem || data);
+          setActiveSeason(sp.activeSeason || 1);
+          setCurrentUnitProgress(sp.totalWatchedEps);
+        } else {
+          setActiveSeason(1);
+        }
+      }
+
+      if (isTv) {
+        const sp = getShowProgress(data.libraryItem || data);
+        setCurrentUnitProgress(sp.totalWatchedEps);
+      } else if (data.userProgress) {
         const numMatch = data.userProgress.match(/(\d+)\s*\/\s*(\d+)/);
         if (numMatch) {
           setCurrentUnitProgress(parseInt(numMatch[1], 10));
@@ -152,10 +177,10 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       }
     };
 
-    getMediaDetails(initialMedia).then(applyData);
+    getMediaDetails(initialMedia).then((data) => applyData(data, isNewMedia));
 
     const unsubscribe = subscribeLibrary(() => {
-      getMediaDetails(initialMedia).then(applyData);
+      getMediaDetails(initialMedia).then((data) => applyData(data, false));
     });
 
     return () => {
@@ -258,6 +283,36 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
   const loadingEpisodes = isShow && episodes === null;
   const currentEpisodesList = episodes || [];
 
+  const watchedMap = useMemo(
+    () =>
+      normalizeWatchedEpisodesMap(
+        details?.libraryItem?.watchedEpisodes ?? details?.watchedEpisodes,
+        details?.libraryItem || details
+      ),
+    [details]
+  );
+
+  const mergedSeasonCounts = useMemo(() => {
+    const counts = {
+      ...(watchedMap._seasons || {}),
+      ...(details?.seasonEpisodeCounts || {}),
+    };
+    if (currentEpisodesList.length > 0) {
+      counts[String(activeSeason)] = currentEpisodesList.length;
+    }
+    return counts;
+  }, [watchedMap, details?.seasonEpisodeCounts, currentEpisodesList.length, activeSeason]);
+
+  const showProgress = useMemo(() => {
+    if (!isShow || !details) return null;
+    return getShowProgress({
+      ...(details.libraryItem || details),
+      watchedEpisodes: watchedMap,
+      seasonEpisodeCounts: mergedSeasonCounts,
+      totalSeasons,
+    });
+  }, [isShow, details, watchedMap, mergedSeasonCounts, totalSeasons]);
+
   if (!initialMedia) return null;
 
   const isReadingCategory = details?.category === "Books" || details?.category === "Manga";
@@ -272,16 +327,19 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
     isInLibrary &&
     !isMovie &&
     isWatchingOrReading &&
-    Boolean(details?.totalUnits);
+    Boolean(isShow || details?.totalUnits);
 
-  const progressPct = details?.totalUnits
-    ? Math.min(100, Math.round((currentUnitProgress / details.totalUnits) * 100))
-    : 0;
+  const progressPct =
+    isShow && showProgress
+      ? showProgress.progressPct
+      : details?.totalUnits
+      ? Math.min(100, Math.round((currentUnitProgress / details.totalUnits) * 100))
+      : 0;
 
   const formatProgressLabel = () => {
     if (!details) return "";
-    if (details.category === "Shows") {
-      return `S1 · E${currentUnitProgress} / ${details.totalUnits}`;
+    if (details.category === "Shows" && showProgress) {
+      return `S${showProgress.activeSeason} · E${showProgress.watchedInSeason} / ${showProgress.totalInSeason}`;
     }
     if (details.category === "Books") {
       return `p. ${currentUnitProgress} / ${details.totalUnits}`;
@@ -337,10 +395,19 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       ...details,
       status: nextStatus,
       rating: nextRating > 0 ? nextRating : details.rating,
-      progress: progressStr,
-      progressPct: nextPct,
-      progressCurrent: isMovie ? (nextStatus === "Completed" ? 1 : 0) : clampedUnit,
-      progressTotal: isMovie ? 1 : total,
+      ...(isShow
+        ? {
+            watchedEpisodes:
+              details.libraryItem?.watchedEpisodes ?? details.watchedEpisodes ?? watchedMap,
+            totalSeasons,
+            seasonEpisodeCounts: mergedSeasonCounts,
+          }
+        : {
+            progress: progressStr,
+            progressPct: nextPct,
+            progressCurrent: isMovie ? (nextStatus === "Completed" ? 1 : 0) : clampedUnit,
+            progressTotal: isMovie ? 1 : total,
+          }),
       favorite: nextFav,
       note: nextNote,
       review: nextNote,
@@ -411,6 +478,57 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
   };
 
   const handleProgressStep = async (delta) => {
+    if (isShow && showProgress && details) {
+      const activeObj = showProgress.seasons.find(
+        (s) => s.seasonNumber === showProgress.activeSeason
+      );
+      const watchedSet = new Set(activeObj?.watchedList || []);
+      const totalInS = showProgress.totalInSeason || 8;
+      let targetSeason = showProgress.activeSeason;
+      let targetEp = 1;
+      let targetTotal = totalInS;
+
+      if (delta > 0) {
+        let found = null;
+        for (let e = 1; e <= totalInS; e++) {
+          if (!watchedSet.has(e)) {
+            found = e;
+            break;
+          }
+        }
+        if (found === null) return;
+        targetEp = found;
+      } else {
+        if (activeObj?.watchedList?.length > 0) {
+          targetEp = activeObj.watchedList[activeObj.watchedList.length - 1];
+        } else {
+          const prevStarted = [...showProgress.seasons]
+            .reverse()
+            .find((s) => s.watchedCount > 0);
+          if (!prevStarted) return;
+          targetSeason = prevStarted.seasonNumber;
+          targetEp = prevStarted.watchedList[prevStarted.watchedList.length - 1];
+          targetTotal = prevStarted.totalCount;
+        }
+      }
+
+      const res = await toggleEpisodeWatched(
+        details,
+        targetSeason,
+        targetEp,
+        targetTotal,
+        { totalSeasons, seasonEpisodeCounts: mergedSeasonCounts }
+      );
+      if (res?.item) {
+        setIsInLibrary(true);
+        setCurrentStatus(res.item.status);
+        setCurrentUnitProgress(res.item.progressCurrent || 0);
+        setCompletedAt(res.item.completedAt ?? null);
+        setCompletedPrecision(res.item.completedPrecision ?? null);
+      }
+      return;
+    }
+
     const total = details.totalUnits || 10;
     const next = Math.max(0, Math.min(total, currentUnitProgress + delta));
     setCurrentUnitProgress(next);
@@ -460,28 +578,68 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
     });
   };
 
+  const totalInActiveSeason =
+    currentEpisodesList.length ||
+    mergedSeasonCounts[String(activeSeason)] ||
+    8;
+  const activeWatchedSet = new Set(
+    Array.isArray(watchedMap[String(activeSeason)]) ? watchedMap[String(activeSeason)] : []
+  );
+  const activeWatchedCount =
+    currentEpisodesList.length > 0
+      ? currentEpisodesList.filter((ep) => activeWatchedSet.has(ep.episodeNumber)).length
+      : activeWatchedSet.size;
+  const isActiveSeasonCompleted =
+    totalInActiveSeason > 0 && activeWatchedCount >= totalInActiveSeason;
+
   const handleToggleEpisodeWatched = async (ep, e) => {
     e?.stopPropagation();
-    const isWatched = currentUnitProgress >= ep.episodeNumber;
-    const nextProgress = isWatched ? ep.episodeNumber - 1 : ep.episodeNumber;
-    setCurrentUnitProgress(nextProgress);
-
-    const isAllWatched = nextProgress >= (details?.totalUnits || currentEpisodesList.length);
-    const nextStatus = isAllWatched ? "Completed" : "Currently Watching";
-    if (isAllWatched) {
-      setCurrentStatus("Completed");
-    } else if (currentStatus !== "Currently Watching") {
-      setCurrentStatus("Currently Watching");
+    if (!details) return;
+    const wasWatched = activeWatchedSet.has(ep.episodeNumber);
+    const res = await toggleEpisodeWatched(
+      details,
+      activeSeason,
+      ep.episodeNumber,
+      totalInActiveSeason,
+      { totalSeasons, seasonEpisodeCounts: mergedSeasonCounts }
+    );
+    if (res?.item) {
+      setIsInLibrary(true);
+      setCurrentStatus(res.item.status);
+      setCurrentUnitProgress(res.item.progressCurrent || 0);
+      setCompletedAt(res.item.completedAt ?? null);
+      setCompletedPrecision(res.item.completedPrecision ?? null);
     }
 
-    await persistChanges({
-      unitProgress: nextProgress,
-      status: nextStatus,
+    onToast?.({
+      title: wasWatched
+        ? `Unmarked S${activeSeason} E${ep.episodeNumber}`
+        : `Watched S${activeSeason} E${ep.episodeNumber}`,
+      subtitle: ep.title,
     });
+  };
+
+  const handleToggleSeasonCompleted = async () => {
+    if (!details) return;
+    const res = await markSeasonCompleted(
+      details,
+      activeSeason,
+      totalInActiveSeason,
+      { totalSeasons, seasonEpisodeCounts: mergedSeasonCounts }
+    );
+    if (res?.item) {
+      setIsInLibrary(true);
+      setCurrentStatus(res.item.status);
+      setCurrentUnitProgress(res.item.progressCurrent || 0);
+      setCompletedAt(res.item.completedAt ?? null);
+      setCompletedPrecision(res.item.completedPrecision ?? null);
+    }
 
     onToast?.({
-      title: isWatched ? `Unmarked E${ep.episodeNumber}` : `Watched E${ep.episodeNumber}`,
-      subtitle: ep.title,
+      title: res?.seasonCompleted
+        ? `Marked Season ${activeSeason} watched`
+        : `Cleared Season ${activeSeason}`,
+      subtitle: details.title,
     });
   };
 
@@ -1224,6 +1382,16 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
 
                   {Array.from({ length: totalSeasons }, (_, i) => i + 1).map((sNum) => {
                     const isActive = activeSeason === sNum;
+                    const sWatchedLen = Array.isArray(watchedMap[String(sNum)])
+                      ? watchedMap[String(sNum)].length
+                      : 0;
+                    const sTotal =
+                      mergedSeasonCounts[String(sNum)] ||
+                      (sNum === activeSeason ? currentEpisodesList.length : 0) ||
+                      8;
+                    const sComplete = sTotal > 0 && sWatchedLen >= sTotal;
+                    const sPartial = !sComplete && sWatchedLen > 0;
+
                     return (
                       <button
                         key={sNum}
@@ -1233,18 +1401,56 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                           setEpisodes(null);
                           setActiveSeason(sNum);
                         }}
-                        className={`relative z-10 shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`relative z-10 inline-flex items-center gap-1.5 shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                           isActive
                             ? `text-[var(--mv-active-text)] font-bold ${!seasonIndicator.ready ? "bg-[var(--mv-accent)]" : ""}`
                             : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
                         }`}
                       >
-                        Season {sNum}
+                        <span>Season {sNum}</span>
+                        {sComplete ? (
+                          <Check
+                            className={`h-3 w-3 shrink-0 stroke-[2.5] ${
+                              isActive ? "text-[var(--mv-active-text)]" : "text-emerald-500"
+                            }`}
+                          />
+                        ) : sPartial ? (
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                              isActive ? "bg-[var(--mv-active-text)]" : "bg-[#e11d48]"
+                            }`}
+                          />
+                        ) : null}
                       </button>
                     );
                   })}
                 </div>
               )}
+
+              {/* Season Action Header */}
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-xs font-medium text-[var(--mv-muted)] tabular-nums">
+                  Season {activeSeason} · {activeWatchedCount} / {totalInActiveSeason} watched
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleSeasonCompleted}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all active:scale-95 cursor-pointer ${
+                    isActiveSeasonCompleted
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/15"
+                      : "border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-text)] hover:border-[var(--mv-accent)]/50 hover:text-[var(--mv-accent-deep)]"
+                  }`}
+                >
+                  {isActiveSeasonCompleted ? (
+                    <>
+                      <Check className="h-3 w-3 stroke-[2.5]" />
+                      <span>S{activeSeason} Completed</span>
+                    </>
+                  ) : (
+                    <span>Mark S{activeSeason} Watched</span>
+                  )}
+                </button>
+              </div>
 
               {/* Episode list */}
               <div className="rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/60 space-y-1 p-1.5 overflow-hidden">
@@ -1258,7 +1464,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                   </div>
                 ) : (
                   currentEpisodesList.map((ep) => {
-                    const isWatched = currentUnitProgress >= ep.episodeNumber;
+                    const isWatched = activeWatchedSet.has(ep.episodeNumber);
                     const isExpanded = expandedEpisodeId === ep.id;
 
                     return (
