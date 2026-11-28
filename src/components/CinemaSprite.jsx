@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Aperture, ArrowUp, Mic, MicOff, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Aperture, ArrowUp, Check, Mic, MicOff, Plus, X } from "lucide-react";
 import { executeAssistantCommand } from "../services/assistantService";
 import { openMediaDetail } from "../services/mediaDetails";
+import { saveLibraryItem } from "../services/libraryStore";
 
-const SPRITE_SIZE = 64;
-const SPRITE_SCALE = 0.48;
+const FLOATING_SPRITE_SIZE = 64;
+const FLOATING_SPRITE_SCALE = 0.48;
+const DOCK_SPRITE_SIZE = 54;
+const DOCK_SPRITE_SCALE = 0.42;
 
 const HINT_CHIPS = [
   "Add LOST to watchlist",
@@ -41,16 +45,42 @@ function drawPill(ctx, x, y, w, h) {
   ctx.fill();
 }
 
-export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
+export default function CinemaSprite({
+  onNavigate,
+  onOpenFusion,
+  onOpenWrap,
+  variant = "floating",
+  isCommandOpen: controlledOpen,
+  onCommandOpenChange,
+}) {
+  const isDock = variant === "dock";
+  const spriteSize = isDock ? DOCK_SPRITE_SIZE : FLOATING_SPRITE_SIZE;
+  const spriteScale = isDock ? DOCK_SPRITE_SCALE : FLOATING_SPRITE_SCALE;
+
   const containerRef = useRef(null);
+  const chipsPortalRef = useRef(null);
   const restSlotRef = useRef(null);
   const canvasRef = useRef(null);
   const inputRef = useRef(null);
   const recognitionRef = useRef(null);
   const voiceCancelledRef = useRef(false);
   const timersRef = useRef([]);
+  const voiceHintTimerRef = useRef(null);
 
-  const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isCommandOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
+  const setIsCommandOpen = useCallback(
+    (updater) => {
+      if (controlledOpen !== undefined) {
+        const next = typeof updater === "function" ? updater(controlledOpen) : updater;
+        onCommandOpenChange?.(next);
+      } else {
+        setUncontrolledOpen(updater);
+      }
+    },
+    [controlledOpen, onCommandOpenChange]
+  );
+
   const [isBarMounted, setIsBarMounted] = useState(false);
   const [isBarVisible, setIsBarVisible] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
@@ -68,6 +98,9 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
   const [speechBubble, setSpeechBubble] = useState(null); // { text, ok } | null
   const [recommendations, setRecommendations] = useState([]);
   const [recommendationReply, setRecommendationReply] = useState("");
+  const [chatReply, setChatReply] = useState("");
+  const [addedWatchlistKeys, setAddedWatchlistKeys] = useState({});
+  const [voiceHint, setVoiceHint] = useState("");
 
   const speechCtor =
     typeof window !== "undefined"
@@ -139,6 +172,7 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
         setIsInputFocused(false);
         setRecommendations([]);
         setRecommendationReply("");
+        setChatReply("");
       }, 190);
     }
 
@@ -277,7 +311,7 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
 
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
-      const px = Math.round(SPRITE_SIZE * dpr);
+      const px = Math.round(spriteSize * dpr);
       canvas.width = px;
       canvas.height = px;
       offCanvas.width = px;
@@ -330,10 +364,12 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       let targetEyeY = isThinking ? -4 : 0;
       let normX = 0;
 
+      const centerYOffset = isDock ? 23 : 27;
+
       if (s.mouseX !== null && s.mouseY !== null && !isThinking) {
         const rect = canvas.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2 - 4 + hoverOffset * SPRITE_SCALE;
+        const centerY = rect.top + rect.height / 2 - 4 + hoverOffset * spriteScale;
         const dx = s.mouseX - centerX;
         const dy = s.mouseY - centerY;
         const dist = Math.hypot(dx, dy);
@@ -364,10 +400,10 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
 
       // 1. Render unified 3D satin-clay body into scratch canvas
       offCtx.globalCompositeOperation = "source-over";
-      offCtx.clearRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+      offCtx.clearRect(0, 0, spriteSize, spriteSize);
       offCtx.save();
-      offCtx.translate(SPRITE_SIZE / 2, 27);
-      offCtx.scale(SPRITE_SCALE, SPRITE_SCALE);
+      offCtx.translate(spriteSize / 2, centerYOffset);
+      offCtx.scale(spriteScale, spriteScale);
       offCtx.translate(0, hoverOffset);
       offCtx.rotate(bodyTilt);
       offCtx.scale(s.bodyScaleX, s.bodyScaleY);
@@ -418,11 +454,11 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       offCtx.globalCompositeOperation = "source-over";
 
       // 2. Main canvas pass
-      ctx.clearRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+      ctx.clearRect(0, 0, spriteSize, spriteSize);
 
       // Diffused ground shadow pill
       ctx.save();
-      ctx.translate(SPRITE_SIZE / 2, 27 + 61 * SPRITE_SCALE);
+      ctx.translate(spriteSize / 2, centerYOffset + 61 * spriteScale);
       ctx.scale(shadowScale, shadowScale * 0.28);
       const shadowMaxAlpha = s.isDark ? 0.55 : 0.28;
       const shadowAlpha = shadowMaxAlpha * (0.58 + hoverNorm * 0.42);
@@ -442,12 +478,12 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       ctx.fill();
       ctx.restore();
 
-      ctx.drawImage(offCanvas, 0, 0, SPRITE_SIZE, SPRITE_SIZE);
+      ctx.drawImage(offCanvas, 0, 0, spriteSize, spriteSize);
 
       // Expressive eyes
       ctx.save();
-      ctx.translate(SPRITE_SIZE / 2, 27);
-      ctx.scale(SPRITE_SCALE, SPRITE_SCALE);
+      ctx.translate(spriteSize / 2, centerYOffset);
+      ctx.scale(spriteScale, spriteScale);
       ctx.translate(0, hoverOffset);
       ctx.rotate(bodyTilt);
       ctx.scale(s.bodyScaleX, s.bodyScaleY);
@@ -502,12 +538,13 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       window.removeEventListener("mousemove", onPointerMove);
       window.removeEventListener("touchmove", onTouchMove);
     };
-  }, []);
+  }, [isDock, spriteSize, spriteScale]);
 
   // Unmount timer & recognition cleanup
   useEffect(() => {
     return () => {
       clearScheduledTimers();
+      if (voiceHintTimerRef.current) window.clearTimeout(voiceHintTimerRef.current);
       try {
         recognitionRef.current?.abort();
       } catch {
@@ -551,13 +588,13 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       if (restRect && targetRect) {
         const restCx = restRect.left + restRect.width / 2;
         const restCy = restRect.top + restRect.height / 2;
-        const isLeftDock = targetRect.left < window.innerWidth * 0.35;
         const isBottomDock = targetRect.top > window.innerHeight * 0.65;
+        const isLeftDock = !isBottomDock && targetRect.left < window.innerWidth * 0.35;
 
-        let destX = isLeftDock
-          ? targetRect.right + 44
-          : isBottomDock
+        let destX = isBottomDock
           ? targetRect.left + targetRect.width / 2
+          : isLeftDock
+          ? targetRect.right + 44
           : targetRect.left - 44;
         let destY = isBottomDock
           ? targetRect.top - 52
@@ -630,6 +667,7 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       stopVoiceInput();
       setRecommendations([]);
       setRecommendationReply("");
+      setChatReply("");
       setSpeechBubble(null);
       setSpriteState("thinking");
 
@@ -643,16 +681,31 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       if (recItems.length > 0) {
         setRecommendations(recItems.slice(0, 3));
         setRecommendationReply(result.message || "Curated picks for you");
+        setAddedWatchlistKeys({});
         setInputValue("");
         setIsCommandOpen(true);
         setSpriteState("happy");
         scheduleTimer(() => {
           setSpriteState("idle");
         }, 1500);
+      } else if (result.isChatReply) {
+        setChatReply(result.message || "Here's what I found.");
+        setInputValue("");
+        setIsCommandOpen(true);
+        setSpriteState("happy");
+        scheduleTimer(() => {
+          setSpriteState("idle");
+        }, 1200);
       } else if (result.ok && result.targetNavId) {
         setIsCommandOpen(false);
         setInputValue("");
-        flyToNavAndCelebrate(result.targetNavId, result.message);
+        if (isDock) {
+          scheduleTimer(() => {
+            flyToNavAndCelebrate(result.targetNavId, result.message);
+          }, 90);
+        } else {
+          flyToNavAndCelebrate(result.targetNavId, result.message);
+        }
       } else if (result.ok) {
         setIsCommandOpen(false);
         setInputValue("");
@@ -675,10 +728,12 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
     [
       clearScheduledTimers,
       flyToNavAndCelebrate,
+      isDock,
       onNavigate,
       onOpenFusion,
       onOpenWrap,
       scheduleTimer,
+      setIsCommandOpen,
       spriteState,
       stopVoiceInput,
     ]
@@ -726,9 +781,13 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
     };
 
     const onPointerDownOutside = (e) => {
-      if (isCommandOpen && containerRef.current && !containerRef.current.contains(e.target)) {
+      const inContainer = containerRef.current?.contains(e.target);
+      const inChips = chipsPortalRef.current?.contains(e.target);
+      if (isCommandOpen && !inContainer && !inChips) {
         setIsCommandOpen(false);
         stopVoiceInput();
+        setVoiceHint("");
+        setChatReply("");
       }
     };
 
@@ -738,10 +797,30 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("mousedown", onPointerDownOutside);
     };
-  }, [clearScheduledTimers, isCommandOpen, speechBubble, stopVoiceInput]);
+  }, [clearScheduledTimers, isCommandOpen, setIsCommandOpen, speechBubble, stopVoiceInput]);
+
+  const handleQuickAddWatchlist = async (rec, e) => {
+    e.stopPropagation();
+    const key = rec.id || rec.title;
+    if (!key || addedWatchlistKeys[key]) return;
+    setAddedWatchlistKeys((prev) => ({ ...prev, [key]: true }));
+    await saveLibraryItem({ ...rec, status: "Planned" }).catch(() => {});
+    window.dispatchEvent(
+      new CustomEvent("35mm:toast", {
+        detail: { title: `Added ${rec.title}`, subtitle: "Saved to Planned watchlist" },
+      })
+    );
+  };
 
   const handleToggleVoice = () => {
-    if (!speechCtor) return;
+    if (!speechCtor) {
+      inputRef.current?.focus();
+      setVoiceHint("Voice requires HTTPS — use your keyboard mic or deploy live");
+      if (voiceHintTimerRef.current) window.clearTimeout(voiceHintTimerRef.current);
+      voiceHintTimerRef.current = window.setTimeout(() => setVoiceHint(""), 3800);
+      return;
+    }
+    setVoiceHint("");
     if (spriteState === "listening") {
       // Stop cleanly without aborting so any already-spoken words submit
       stopVoiceInput(false);
@@ -828,6 +907,8 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
         window.setTimeout(() => inputRef.current?.focus(), 30);
       } else {
         stopVoiceInput();
+        setVoiceHint("");
+        setChatReply("");
       }
       return next;
     });
@@ -838,12 +919,334 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
     runCommand(inputValue);
   };
 
+  const showChipsStrip =
+    recommendations.length === 0 && !chatReply && !inputValue.trim() && spriteState !== "thinking";
+
+  const slimChipsStrip = showChipsStrip ? (
+    <div
+      className={
+        isDock
+          ? "flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar px-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,transparent_0%,black_6%,black_94%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_6%,black_94%,transparent_100%)]"
+          : "flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+      }
+    >
+      {HINT_CHIPS.map((chip) => (
+        <button
+          key={chip}
+          type="button"
+          onClick={() => runCommand(chip)}
+          className="shrink-0 whitespace-nowrap rounded-full border border-black/[0.08] dark:border-white/[0.1] bg-white/75 dark:bg-[#141115]/80 px-2.5 py-1 text-[11px] font-medium text-[var(--mv-muted)] backdrop-blur-xl shadow-xs hover:border-[#e11d48]/45 hover:bg-[#e11d48]/10 hover:text-[#e11d48] transition-colors duration-150 cursor-pointer"
+        >
+          {chip}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  const chatReplyBlock = chatReply ? (
+    <div className="flex items-start justify-between gap-2.5">
+      <p className="text-sm leading-relaxed text-[var(--mv-text)]">{chatReply}</p>
+      <button
+        type="button"
+        onClick={() => setChatReply("")}
+        aria-label="Clear reply"
+        className="text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer shrink-0 pt-1"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  ) : null;
+
+  const micButton = (
+    <button
+      type="button"
+      onClick={handleToggleVoice}
+      aria-label={spriteState === "listening" ? "Stop voice input" : "Start voice command"}
+      title={
+        speechCtor
+          ? spriteState === "listening"
+            ? "Listening… click to stop"
+            : "Voice command"
+          : "Voice requires HTTPS"
+      }
+      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border transition-all cursor-pointer ${
+        spriteState === "listening"
+          ? "border-[#e11d48] bg-[#e11d48] text-white shadow-[0_0_12px_rgba(225,29,72,0.5)] animate-pulse"
+          : "border-black/10 dark:border-white/10 bg-black/[0.04] dark:bg-white/[0.06] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+      }`}
+    >
+      {spriteState === "listening" ? (
+        <MicOff className="h-3.5 w-3.5" />
+      ) : (
+        <Mic className="h-3.5 w-3.5" />
+      )}
+    </button>
+  );
+
+  const renderPosterGrid = (compactMobile = false) =>
+    recommendations.length > 0 ? (
+      <div className={compactMobile ? "space-y-2.5" : "mb-3.5 space-y-3"}>
+        <div className="flex items-start justify-between gap-2.5">
+          <p className="text-sm font-medium leading-relaxed text-[var(--mv-text)]">
+            {recommendationReply}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setRecommendations([]);
+              setRecommendationReply("");
+            }}
+            aria-label="Clear recommendations"
+            className="text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer shrink-0 pt-1"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          {recommendations.map((rec) => {
+            const recKey = rec.id || rec.title;
+            const posterSrc = rec.posterUrl || rec.poster;
+            const isAdded = Boolean(addedWatchlistKeys[recKey]);
+            return (
+              <div
+                key={recKey}
+                onClick={() => {
+                  openMediaDetail(rec);
+                  setIsCommandOpen(false);
+                  setRecommendations([]);
+                  setRecommendationReply("");
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openMediaDetail(rec);
+                    setIsCommandOpen(false);
+                    setRecommendations([]);
+                    setRecommendationReply("");
+                  }
+                }}
+                title={`${rec.title}${rec.year ? ` (${rec.year})` : ""}`}
+                className="group flex flex-col text-left cursor-pointer outline-none"
+              >
+                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-zinc-900/20 dark:bg-black/40 shadow-xs transition-all duration-150 group-hover:border-[#e11d48]/60 group-hover:-translate-y-0.5">
+                  {posterSrc ? (
+                    <img
+                      src={posterSrc}
+                      alt={rec.title}
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center p-2 text-center text-[11px] font-semibold text-[var(--mv-muted)]">
+                      {rec.title}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={(e) => handleQuickAddWatchlist(rec, e)}
+                    aria-label={isAdded ? `Added ${rec.title} to watchlist` : `Add ${rec.title} to watchlist`}
+                    title={isAdded ? "In Watchlist" : "Add to Watchlist"}
+                    className={`absolute top-1.5 right-1.5 z-10 grid h-6 w-6 place-items-center rounded-full backdrop-blur-md transition-all cursor-pointer ${
+                      isAdded
+                        ? "bg-[#e11d48] text-white opacity-100 shadow-sm"
+                        : "bg-black/65 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#e11d48]"
+                    }`}
+                  >
+                    {isAdded ? <Check className="h-3 w-3" /> : <Plus className="h-3.5 w-3.5" />}
+                  </button>
+
+                  {rec.rating != null && (
+                    <span className="absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 tabular-nums backdrop-blur-xs">
+                      ★ {Number(rec.rating).toFixed(1)}
+                    </span>
+                  )}
+                </div>
+
+                <span className="mt-1.5 line-clamp-1 text-xs font-semibold text-[var(--mv-text)] group-hover:text-[#e11d48] transition-colors">
+                  {rec.title}
+                </span>
+                {rec.year && (
+                  <span className="text-[10px] text-[var(--mv-muted)] tabular-nums">
+                    {rec.year}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
+
+  const bubblePosClass =
+    isDock && flightPos.dx === 0 && flightPos.dy === 0
+      ? "left-1/2 -translate-x-1/2"
+      : flightPos.bubbleRightAlign
+      ? "right-0"
+      : "left-0";
+
+  // Mobile (< md): Symmetrical dock slot morphing smoothly into frosted-glass Chat Input Bar
+  if (isDock) {
+    const mobilePortalElements =
+      isCommandOpen && showChipsStrip && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={chipsPortalRef}
+              className="fixed bottom-[82px] left-0 right-0 z-50 pointer-events-auto"
+            >
+              {slimChipsStrip}
+            </div>,
+            document.body
+          )
+        : null;
+
+    return (
+      <div
+        ref={containerRef}
+        className={
+          isCommandOpen
+            ? "relative z-20 flex w-full items-center overflow-visible"
+            : "relative z-20 flex h-10 w-[54px] shrink-0 items-center justify-center overflow-visible"
+        }
+      >
+        {mobilePortalElements}
+
+        {/* Floating Results Card / Conversational Reply / Voice Hint directly above morphed input bar */}
+        {isCommandOpen && (voiceHint || recommendations.length > 0 || chatReply) && (
+          <div className="pointer-events-none absolute bottom-full left-0 right-0 mb-2.5 flex flex-col gap-2">
+            {voiceHint && (
+              <div
+                role="status"
+                className="pointer-events-auto self-center rounded-full border border-black/10 dark:border-white/12 bg-white/85 dark:bg-[#141115]/90 px-3 py-1 text-[11px] font-medium text-[var(--mv-muted)] shadow-lg backdrop-blur-xl"
+              >
+                {voiceHint}
+              </div>
+            )}
+
+            {(recommendations.length > 0 || chatReply) && (
+              <div className="pointer-events-auto rounded-2xl border border-black/10 dark:border-white/12 bg-white/80 dark:bg-[#141115]/86 p-3.5 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.22)] dark:shadow-[0_16px_40px_-14px_rgba(0,0,0,0.7)] backdrop-blur-2xl max-h-[60vh] overflow-y-auto">
+                {recommendations.length > 0 ? renderPosterGrid(true) : chatReplyBlock}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Morphed Input Bar Layout (tap left Sprite or outside backdrop to close; no extra X button) */}
+        <div
+          className={
+            isCommandOpen
+              ? "flex w-full items-center gap-2"
+              : "flex items-center justify-center"
+          }
+        >
+          <div
+            ref={restSlotRef}
+            className={
+              isCommandOpen
+                ? "relative h-8 w-8 shrink-0 flex items-center justify-center"
+                : "relative h-[54px] w-[54px] shrink-0 -translate-y-3 drop-shadow-[0_6px_12px_rgba(225,29,72,0.28)]"
+            }
+          >
+            <div
+              style={{
+                opacity: flightPos.opacity,
+                transform: isCommandOpen
+                  ? "scale(0.62)"
+                  : `translate3d(${flightPos.dx}px, ${flightPos.dy}px, 0) scale(${flightPos.scale})`,
+                transition: flightPos.transitionStyle,
+              }}
+              className="relative h-[54px] w-[54px] shrink-0"
+            >
+              {!isCommandOpen && speechBubble && (
+                <div
+                  role="status"
+                  className={`pointer-events-auto absolute bottom-full mb-2 w-max max-w-[240px] rounded-2xl border px-3 py-1.5 text-[11px] font-semibold shadow-xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 flex items-center gap-2 ${bubblePosClass} ${
+                    speechBubble.ok
+                      ? "border-black/10 dark:border-white/15 bg-white/92 dark:bg-[#141216]/92 text-[var(--mv-text)]"
+                      : "border-rose-500/30 bg-white/95 dark:bg-[#1b1216]/95 text-[var(--mv-text)]"
+                  }`}
+                >
+                  <span className="leading-snug">{speechBubble.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSpeechBubble(null)}
+                    aria-label="Dismiss bubble"
+                    className="text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer shrink-0"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+
+              {spriteState === "listening" && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-1 rounded-full bg-[#e11d48]/30 blur-md animate-ping"
+                />
+              )}
+
+              <button
+                type="button"
+                onClick={handleSpriteClick}
+                aria-label={isCommandOpen ? "Close 35mm bar" : "35mm Assistant Sprite (Cmd+J)"}
+                aria-expanded={isCommandOpen}
+                title={isCommandOpen ? "Back to navigation dock" : "Ask 35mm"}
+                className={`pointer-events-auto relative h-[54px] w-[54px] rounded-full flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#e11d48]/70 transition-transform active:scale-95 ${
+                  spriteState === "listening"
+                    ? "ring-2 ring-[#e11d48] ring-offset-2 ring-offset-transparent"
+                    : ""
+                }`}
+              >
+                <canvas
+                  ref={canvasRef}
+                  style={{ width: `${spriteSize}px`, height: `${spriteSize}px` }}
+                  className="block pointer-events-none"
+                />
+              </button>
+            </div>
+          </div>
+
+          {isCommandOpen && (
+            <form onSubmit={handleFormSubmit} className="flex min-w-0 flex-1 items-center gap-1.5">
+              <input
+                ref={inputRef}
+                type="text"
+                value={inputValue}
+                onFocus={() => setIsInputFocused(true)}
+                onBlur={() => setIsInputFocused(false)}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder="Ask 35mm…"
+                aria-label="35mm command input"
+                className="min-w-0 flex-1 bg-transparent px-1 py-1 text-xs font-medium text-[var(--mv-text)] placeholder:text-[var(--mv-muted)]/70 outline-none"
+              />
+              {micButton}
+              <button
+                type="submit"
+                disabled={!inputValue.trim() || spriteState === "thinking"}
+                aria-label="Run command"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#e11d48] text-white shadow-xs transition-all hover:brightness-110 active:scale-95 disabled:opacity-40 cursor-pointer"
+              >
+                <ArrowUp className="h-3.5 w-3.5 stroke-[2.5]" />
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Desktop (md:+): Floating bottom-right Sprite + spacious Glass Output Panel
   return (
     <div
       ref={containerRef}
-      className="pointer-events-none fixed bottom-24 right-4 md:bottom-6 md:right-6 z-40 flex items-end gap-2.5"
+      className="pointer-events-none fixed bottom-6 right-6 z-40 flex items-end gap-3"
     >
-      {/* Floating Glass Command Bar */}
       {isBarMounted && (
         <div
           style={{
@@ -851,107 +1254,26 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
             opacity: isBarVisible ? 1 : 0,
             transform: isBarVisible
               ? "translate3d(0, 0, 0) scale(1)"
-              : "translate3d(12px, 10px, 0) scale(0.88)",
+              : "translate3d(12px, 10px, 0) scale(0.9)",
             transition: isBarVisible
               ? "transform 280ms cubic-bezier(0.22, 1.25, 0.36, 1), opacity 220ms ease-out"
               : "transform 180ms ease-in, opacity 160ms ease-in",
           }}
-          className="pointer-events-auto mb-1 w-[min(calc(100vw-6.25rem),340px)] rounded-2xl border border-black/10 dark:border-white/12 bg-white/72 dark:bg-[#141115]/78 p-2.5 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.18)] dark:shadow-[0_16px_40px_-14px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+          className="pointer-events-auto mb-1 w-[420px] lg:w-[460px] max-h-[72vh] overflow-y-auto rounded-2xl border border-black/10 dark:border-white/12 bg-white/76 dark:bg-[#141115]/82 p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.18)] dark:shadow-[0_16px_40px_-14px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
         >
-          {/* Verified Recommendations Mini-Poster Row */}
-          {recommendations.length > 0 && (
-            <div className="mb-2.5 space-y-2">
-              <div className="flex items-start justify-between gap-2 px-0.5">
-                <p className="text-[11px] font-medium leading-snug text-[var(--mv-text)]">
-                  {recommendationReply}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRecommendations([]);
-                    setRecommendationReply("");
-                  }}
-                  aria-label="Clear recommendations"
-                  className="text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer shrink-0 pt-0.5"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-              <div className="flex items-start gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
-                {recommendations.map((rec) => {
-                  const posterSrc = rec.posterUrl || rec.poster;
-                  return (
-                    <button
-                      key={rec.id || rec.title}
-                      type="button"
-                      onClick={() => {
-                        openMediaDetail(rec);
-                        setIsCommandOpen(false);
-                        setRecommendations([]);
-                        setRecommendationReply("");
-                      }}
-                      title={`${rec.title}${rec.year ? ` (${rec.year})` : ""}`}
-                      className="group w-[76px] sm:w-20 shrink-0 flex flex-col text-left cursor-pointer outline-none"
-                    >
-                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg border border-black/10 dark:border-white/10 bg-zinc-900/20 dark:bg-black/40 shadow-xs transition-all duration-150 group-hover:border-[#e11d48]/60 group-hover:-translate-y-0.5">
-                        {posterSrc ? (
-                          <img
-                            src={posterSrc}
-                            alt={rec.title}
-                            loading="lazy"
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
-                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center p-1.5 text-center text-[10px] font-semibold text-[var(--mv-muted)]">
-                            {rec.title}
-                          </div>
-                        )}
-                        {rec.rating != null && (
-                          <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 py-0.5 text-[9px] font-bold text-amber-300 tabular-nums backdrop-blur-xs">
-                            ★ {Number(rec.rating).toFixed(1)}
-                          </span>
-                        )}
-                      </div>
-                      <span className="mt-1 line-clamp-1 text-[10px] font-semibold text-[var(--mv-text)] group-hover:text-[#e11d48] transition-colors">
-                        {rec.title}
-                      </span>
-                      {rec.year && (
-                        <span className="text-[9px] text-[var(--mv-muted)] tabular-nums">
-                          {rec.year}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {renderPosterGrid(false)}
+
+          {chatReply && <div className="mb-3">{chatReplyBlock}</div>}
+
+          {showChipsStrip && <div className="mb-2.5">{slimChipsStrip}</div>}
+
+          {voiceHint && (
+            <p className="mb-2 text-[11px] font-medium text-[var(--mv-muted)]">
+              {voiceHint}
+            </p>
           )}
 
-          {/* Quick Hint Chips when input empty */}
-          {recommendations.length === 0 && !inputValue.trim() && spriteState !== "thinking" && (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {HINT_CHIPS.map((chip, idx) => (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => runCommand(chip)}
-                  style={{
-                    transitionDelay: isBarVisible ? `${idx * 40}ms` : "0ms",
-                    opacity: isBarVisible ? 1 : 0,
-                    transform: isBarVisible ? "translateY(0)" : "translateY(4px)",
-                  }}
-                  className="rounded-full border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.04] dark:bg-white/[0.06] px-2.5 py-1 text-[10px] font-medium text-[var(--mv-muted)] hover:border-[#e11d48]/45 hover:bg-[#e11d48]/10 hover:text-[#e11d48] transition-all duration-200 cursor-pointer"
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <form onSubmit={handleFormSubmit} className="flex items-center gap-1.5">
+          <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
             <Aperture
               size={16}
               strokeWidth={2}
@@ -961,7 +1283,7 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
                     ? "rotate(45deg)"
                     : "rotate(0deg)",
               }}
-              className="shrink-0 text-[#e11d48] ml-1 transition-transform duration-300"
+              className="shrink-0 text-[#e11d48] ml-0.5 transition-transform duration-300"
             />
             <input
               ref={inputRef}
@@ -972,29 +1294,9 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
               onChange={(e) => setInputValue(e.target.value)}
               placeholder="Ask 35mm…"
               aria-label="35mm command input"
-              className="min-w-0 flex-1 bg-transparent px-1 py-1 text-xs font-medium text-[var(--mv-text)] placeholder:text-[var(--mv-muted)]/70 outline-none"
+              className="min-w-0 flex-1 bg-transparent px-1 py-1 text-sm font-medium text-[var(--mv-text)] placeholder:text-[var(--mv-muted)]/70 outline-none"
             />
-
-            {speechCtor && (
-              <button
-                type="button"
-                onClick={handleToggleVoice}
-                aria-label={spriteState === "listening" ? "Stop voice input" : "Start voice command"}
-                title={spriteState === "listening" ? "Listening… click to stop" : "Voice command"}
-                className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border transition-all cursor-pointer ${
-                  spriteState === "listening"
-                    ? "border-[#e11d48] bg-[#e11d48] text-white shadow-[0_0_12px_rgba(225,29,72,0.5)] animate-pulse"
-                    : "border-black/10 dark:border-white/10 bg-black/[0.04] dark:bg-white/[0.06] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                }`}
-              >
-                {spriteState === "listening" ? (
-                  <MicOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Mic className="h-3.5 w-3.5" />
-                )}
-              </button>
-            )}
-
+            {micButton}
             <button
               type="submit"
               disabled={!inputValue.trim() || spriteState === "thinking"}
@@ -1018,13 +1320,10 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
           }}
           className="relative h-16 w-16"
         >
-          {/* Floating Speech Confirmation / Hint Bubble */}
           {speechBubble && (
             <div
               role="status"
-              className={`pointer-events-auto absolute bottom-full mb-2 w-max max-w-[240px] rounded-2xl border px-3 py-1.5 text-[11px] font-semibold shadow-xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 flex items-center gap-2 ${
-                flightPos.bubbleRightAlign ? "right-0" : "left-0"
-              } ${
+              className={`pointer-events-auto absolute bottom-full mb-2 w-max max-w-[260px] rounded-2xl border px-3 py-1.5 text-xs font-semibold shadow-xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 flex items-center gap-2 ${bubblePosClass} ${
                 speechBubble.ok
                   ? "border-black/10 dark:border-white/15 bg-white/92 dark:bg-[#141216]/92 text-[var(--mv-text)]"
                   : "border-rose-500/30 bg-white/95 dark:bg-[#1b1216]/95 text-[var(--mv-text)]"
@@ -1042,7 +1341,6 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
             </div>
           )}
 
-          {/* Listening Halo */}
           {spriteState === "listening" && (
             <span
               aria-hidden="true"
@@ -1064,8 +1362,8 @@ export default function CinemaSprite({ onNavigate, onOpenFusion, onOpenWrap }) {
           >
             <canvas
               ref={canvasRef}
-              style={{ width: `${SPRITE_SIZE}px`, height: `${SPRITE_SIZE}px` }}
-              className="block h-16 w-16 pointer-events-none"
+              style={{ width: `${spriteSize}px`, height: `${spriteSize}px` }}
+              className="block pointer-events-none"
             />
           </button>
         </div>

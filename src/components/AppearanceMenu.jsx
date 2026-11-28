@@ -73,6 +73,18 @@ export default function AppearanceMenu({
     localStorage.setItem("mv-theme", theme);
   }, [theme]);
 
+  // Sync when theme is changed externally (e.g. CinemaSprite voice/text command or Profile modal)
+  useEffect(() => {
+    const handleExternalTheme = (e) => {
+      const next = e?.detail;
+      if (next === "dark" || next === "light") {
+        setTheme(next);
+      }
+    };
+    window.addEventListener("mv-theme-changed", handleExternalTheme);
+    return () => window.removeEventListener("mv-theme-changed", handleExternalTheme);
+  }, []);
+
   // Apply font
   useEffect(() => {
     let cancelled = false;

@@ -1,6 +1,12 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { currentUser } from "../data/mockData";
+import { getSession, isRealSupabaseUser, subscribeAuth } from "../services/authService";
+import { getProfile, subscribeSocial } from "../services/socialService";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 
-const NAV_ITEMS = ["Home", "My Library", "Friends", "Galaxy", "Taste Fusion", "Profile"];
+const DESKTOP_NAV_ITEMS = ["Home", "My Library", "Friends", "Galaxy", "Taste Fusion", "Profile"];
+const MOBILE_LEFT_ITEMS = ["Home", "My Library"];
+const MOBILE_RIGHT_ITEMS = ["Friends", "Profile"];
 
 const NAV_DATA_IDS = {
   Home: "home",
@@ -119,12 +125,59 @@ function DockIcon({ name, active }) {
   }
 }
 
-export default function Sidebar({ active, onChange, isGalaxy = false }) {
+export default function Sidebar({
+  active,
+  onChange,
+  isGalaxy = false,
+  isMorphedChat = false,
+  centerSlot = null,
+}) {
   const buttonRefs = useRef({});
   const [indicator, setIndicator] = useState(null);
   const [isStretching, setIsStretching] = useState(false);
   const isFirstRender = useRef(true);
   const stretchTimerRef = useRef(null);
+
+  const [profileMeta, setProfileMeta] = useState(() => {
+    const session = getSession();
+    const isReal = isRealSupabaseUser();
+    const fallbackAvatar = !isReal ? currentUser.avatar : "";
+    const rawAvatar = session?.user?.avatar || fallbackAvatar;
+    return {
+      avatar: sanitizeImageUrl(rawAvatar) || "",
+      name: session?.user?.name || (!isReal ? currentUser.name : "You"),
+    };
+  });
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    let activeMount = true;
+
+    const refreshProfile = () => {
+      const session = getSession();
+      const isReal = isRealSupabaseUser();
+      getProfile()
+        .then((prof) => {
+          if (!activeMount) return;
+          const nextAvatar =
+            sanitizeImageUrl(prof?.avatar || session?.user?.avatar || (!isReal ? currentUser.avatar : "")) ||
+            "";
+          const nextName = prof?.name || session?.user?.name || (!isReal ? currentUser.name : "You");
+          setAvatarFailed(false);
+          setProfileMeta({ avatar: nextAvatar, name: nextName });
+        })
+        .catch(() => {});
+    };
+
+    refreshProfile();
+    const unsubSocial = subscribeSocial(refreshProfile);
+    const unsubAuth = subscribeAuth(refreshProfile);
+    return () => {
+      activeMount = false;
+      unsubSocial();
+      unsubAuth();
+    };
+  }, []);
 
   const [reducedMotion, setReducedMotion] = useState(() => {
     if (typeof window !== "undefined") {
@@ -167,9 +220,21 @@ export default function Sidebar({ active, onChange, isGalaxy = false }) {
     });
   }, [active]);
 
+  const showIndicator =
+    Boolean(indicator) &&
+    active !== "Profile" &&
+    !(!isDesktop && isMorphedChat) &&
+    (isDesktop || MOBILE_LEFT_ITEMS.includes(active) || MOBILE_RIGHT_ITEMS.includes(active));
+
   useLayoutEffect(() => {
     updateIndicator();
   }, [updateIndicator]);
+
+  useEffect(() => {
+    if (isMorphedChat) return undefined;
+    const rafId = requestAnimationFrame(() => updateIndicator());
+    return () => cancelAnimationFrame(rafId);
+  }, [isDesktop, isMorphedChat, updateIndicator]);
 
   useEffect(() => {
     window.addEventListener("resize", updateIndicator);
@@ -197,17 +262,91 @@ export default function Sidebar({ active, onChange, isGalaxy = false }) {
     };
   }, [active, reducedMotion]);
 
+  const profileInitial = (profileMeta.name || "U").trim().charAt(0).toUpperCase() || "U";
+  const hasProfileAvatar = Boolean(profileMeta.avatar) && !avatarFailed;
+
+  const renderNavButton = (name) => {
+    const isActive = active === name;
+    const isProfileBtn = name === "Profile";
+
+    return (
+      <button
+        key={name}
+        ref={(el) => (buttonRefs.current[name] = el)}
+        type="button"
+        data-nav-id={NAV_DATA_IDS[name]}
+        aria-label={name}
+        aria-current={isActive ? "page" : undefined}
+        onClick={() => onChange(name)}
+        className={`mv-nav-button group relative z-10 grid h-10 w-10 md:h-12 md:w-12
+          shrink-0 place-items-center rounded-full border
+          ${
+            isProfileBtn
+              ? "!bg-transparent !border-transparent !shadow-none"
+              : isActive
+              ? indicator
+                ? "!bg-transparent !border-transparent !shadow-none text-[var(--mv-active-text)]"
+                : "mv-active"
+              : "mv-inactive"
+          }`}
+      >
+        {isProfileBtn ? (
+          hasProfileAvatar ? (
+            <img
+              src={profileMeta.avatar}
+              alt={profileMeta.name || "Profile"}
+              onError={() => setAvatarFailed(true)}
+              className={`h-7 w-7 rounded-full object-cover transition-all duration-150 ${
+                isActive
+                  ? "ring-2 ring-[#e11d48] ring-offset-2 ring-offset-transparent scale-105"
+                  : "opacity-90 group-hover:opacity-100 group-hover:scale-105"
+              }`}
+            />
+          ) : (
+            <span
+              className={`flex h-7 w-7 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-800 text-[11px] font-bold text-[var(--mv-text)] transition-all duration-150 ${
+                isActive
+                  ? "ring-2 ring-[#e11d48] ring-offset-2 ring-offset-transparent scale-105"
+                  : "opacity-90 group-hover:opacity-100 group-hover:scale-105"
+              }`}
+            >
+              {profileInitial}
+            </span>
+          )
+        ) : (
+          <DockIcon name={name} active={isActive} />
+        )}
+
+        <span
+          aria-hidden="true"
+          className="mv-tooltip pointer-events-none absolute left-full
+            ml-5 whitespace-nowrap rounded-xl px-3 py-2 text-xs
+            opacity-0 group-hover:opacity-100
+            group-focus-visible:opacity-100 hidden md:block"
+        >
+          {name}
+        </span>
+      </button>
+    );
+  };
+
+  const morphedMobile = !isDesktop && isMorphedChat;
+
   return (
     <nav
-      aria-label="Main navigation"
-      className={`mv-glass fixed bottom-4 left-1/2 -translate-x-1/2 translate-y-0 z-40 flex flex-row items-center gap-1 px-2.5 py-1.5 rounded-full backdrop-blur-xl border border-white/10 shadow-2xl md:bottom-auto md:top-1/2 md:left-6 md:-translate-y-1/2 md:translate-x-0 md:flex-col md:gap-3 md:p-2 md:px-2 md:py-2 md:z-50 transition-all duration-200 ${
+      aria-label={morphedMobile ? "35mm companion input" : "Main navigation"}
+      className={`mv-glass fixed bottom-4 left-1/2 -translate-x-1/2 translate-y-0 z-40 flex flex-row items-center overflow-visible rounded-full backdrop-blur-xl border border-white/10 shadow-2xl md:bottom-auto md:top-1/2 md:left-6 md:-translate-y-1/2 md:translate-x-0 md:flex-col md:gap-3 md:p-2 md:px-2 md:py-2 md:z-50 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        morphedMobile
+          ? "w-[calc(100vw-24px)] max-w-md gap-2 px-3 py-2"
+          : "gap-1.5 px-3 py-1.5"
+      } ${
         isGalaxy
           ? "!bg-black/60 !border-white/10 !text-white [&_.mv-inactive]:!text-white/60 [&_.mv-inactive:hover]:!text-white [&_.mv-inactive:hover]:!bg-white/10"
           : ""
       }`}
     >
-      {/* Crisp Single Sliding Indicator (previous visual styling + new spring/stretch animation) */}
-      {indicator && (
+      {/* Crisp Single Sliding Indicator (strictly across non-Profile route icons) */}
+      {showIndicator && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute left-0 top-0 rounded-full"
@@ -238,42 +377,15 @@ export default function Sidebar({ active, onChange, isGalaxy = false }) {
         />
       )}
 
-      {/* Nav Buttons (previous design + transparent active background to prevent duplicate circle) */}
-      {NAV_ITEMS.map((name) => {
-        const isActive = active === name;
-        return (
-          <button
-            key={name}
-            ref={(el) => (buttonRefs.current[name] = el)}
-            type="button"
-            data-nav-id={NAV_DATA_IDS[name]}
-            aria-label={name}
-            aria-current={isActive ? "page" : undefined}
-            onClick={() => onChange(name)}
-            className={`mv-nav-button group relative z-10 grid h-10 w-10 md:h-12 md:w-12
-              shrink-0 place-items-center rounded-full border
-              ${
-                isActive
-                  ? indicator
-                    ? "!bg-transparent !border-transparent !shadow-none text-[var(--mv-active-text)]"
-                    : "mv-active"
-                  : "mv-inactive"
-              }`}
-          >
-            <DockIcon name={name} active={isActive} />
-
-            <span
-              aria-hidden="true"
-              className="mv-tooltip pointer-events-none absolute left-full
-                ml-5 whitespace-nowrap rounded-xl px-3 py-2 text-xs
-                opacity-0 group-hover:opacity-100
-                group-focus-visible:opacity-100 hidden md:block"
-            >
-              {name}
-            </span>
-          </button>
-        );
-      })}
+      {isDesktop ? (
+        DESKTOP_NAV_ITEMS.map((name) => renderNavButton(name))
+      ) : (
+        <>
+          {!morphedMobile && MOBILE_LEFT_ITEMS.map((name) => renderNavButton(name))}
+          {centerSlot}
+          {!morphedMobile && MOBILE_RIGHT_ITEMS.map((name) => renderNavButton(name))}
+        </>
+      )}
     </nav>
   );
 }

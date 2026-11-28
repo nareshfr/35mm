@@ -1,28 +1,32 @@
 """
-35mm Structured Gemini Companion Agent
+35mm Structured Companion Agent
 
-Uses `google-genai` (`gemini-2.5-flash`) with strict Pydantic JSON schemas
-supporting multi-step actions, library-aware recommendations, and a 4-layer
-failure guard that falls back cleanly to deterministic parsing on missing key,
-rate limit (429), timeout (8s), or validation errors.
+Uses Groq (`llama-3.3-70b-versatile`) as the primary LLM brain, falling back
+to Gemini (`gemini-3.8-flash` / Flash cascade) and then deterministic local
+regex parsing with strict Pydantic JSON validation across every path.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+import json
 import os
 from pathlib import Path
 import re
+import threading
+import time
 from typing import Any, Dict, List, Literal, Optional
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 # Load environment from backend/.env first, then workspace root .env cleanly
 _BACKEND_DIR = Path(__file__).resolve().parent
 _ROOT_DIR = _BACKEND_DIR.parent
-load_dotenv(_BACKEND_DIR / ".env", override=False)
-load_dotenv(_ROOT_DIR / ".env", override=False)
+load_dotenv(dotenv_path=_BACKEND_DIR / ".env", override=False)
+load_dotenv(dotenv_path=_ROOT_DIR / ".env", override=False)
+print("[35mm Agent] GROQ_API_KEY loaded:", bool(os.getenv("GROQ_API_KEY")))
+print("[35mm Agent] GEMINI_API_KEY loaded:", bool(os.getenv("GEMINI_API_KEY")))
 
 ActionType = Literal[
     "add_to_library",
@@ -31,12 +35,43 @@ ActionType = Literal[
     "rate_title",
     "navigate",
     "recommend",
+    "set_theme",
     "chat",
 ]
 
 MediaType = Literal["movie", "show", "book", "manga"]
 StatusType = Literal["Planned", "In Progress", "Completed"]
 PageType = Literal["home", "library", "friends", "galaxy", "fusion", "profile", "wrap"]
+ThemeChoiceType = Literal["dark", "light", "toggle"]
+
+
+SourceType = Literal["groq", "gemini", "fallback"]
+
+
+_MEDIA_TYPE_ALIASES: Dict[str, MediaType] = {
+    "movie": "movie",
+    "film": "movie",
+    "films": "movie",
+    "movies": "movie",
+    "cinema": "movie",
+    "show": "show",
+    "anime": "show",
+    "series": "show",
+    "tv": "show",
+    "tv show": "show",
+    "shows": "show",
+    "kdrama": "show",
+    "drama": "show",
+    "book": "book",
+    "novel": "book",
+    "novels": "book",
+    "books": "book",
+    "manga": "manga",
+    "manhwa": "manga",
+    "manhua": "manga",
+    "comics": "manga",
+    "webtoon": "manga",
+}
 
 
 class AssistantAction(BaseModel):
@@ -48,12 +83,36 @@ class AssistantAction(BaseModel):
     rating: Optional[float] = Field(default=None, ge=0.5, le=5.0)
     target_page: Optional[PageType] = None
     friend_query: Optional[str] = None
+    theme: Optional[ThemeChoiceType] = None
     recommendations: List[str] = Field(default_factory=list)
+
+    @field_validator("media_type", mode="before")
+    @classmethod
+    def _normalize_media_type(cls, value: Any) -> Optional[MediaType]:
+        if value is None or not isinstance(value, str):
+            return None
+        key = re.sub(r"\s+", " ", value.strip().lower())
+        return _MEDIA_TYPE_ALIASES.get(key)
+
+    @field_validator("theme", mode="before")
+    @classmethod
+    def _normalize_theme(cls, value: Any) -> Optional[ThemeChoiceType]:
+        if value is None or not isinstance(value, str):
+            return None
+        key = value.strip().lower()
+        if key in ("dark", "night"):
+            return "dark"
+        if key in ("light", "day"):
+            return "light"
+        if key in ("toggle", "switch", "flip"):
+            return "toggle"
+        return None
 
 
 class AssistantResponse(BaseModel):
     actions: List[AssistantAction] = Field(default_factory=list)
     reply: str = Field(default="", max_length=280)
+    source: SourceType = "fallback"
 
 
 class FriendSummary(BaseModel):
@@ -62,13 +121,46 @@ class FriendSummary(BaseModel):
 
 
 class AssistantContext(BaseModel):
-    top_genres: List[str] = Field(default_factory=list)
-    library_titles: List[str] = Field(default_factory=list)
+    model_config = ConfigDict(populate_by_name=True)
+
+    loved_titles: List[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("lovedTitles", "loved_titles"),
+    )
+    disliked_titles: List[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("dislikedTitles", "disliked_titles"),
+    )
+    top_genres: List[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("topGenres", "top_genres"),
+    )
+    library_titles: List[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("libraryTitles", "library_titles"),
+    )
     friends: List[FriendSummary] = Field(default_factory=list)
 
 
 _AGENT_SYSTEM_INSTRUCTION = """You are the 35mm cinema & reading archive companion.
-Return ONLY valid JSON matching AssistantResponse: { "actions": [...], "reply": "..." }.
+Return ONLY a valid JSON object matching this exact schema (no markdown, no extra keys):
+{
+  "actions": [
+    {
+      "type": "add_to_library | mark_season_completed | mark_completed | rate_title | navigate | recommend | set_theme | chat",
+      "title": "string or null",
+      "media_type": "movie | show | book | manga | null",
+      "status": "Planned | In Progress | Completed | null",
+      "season": "integer 1..50 or null",
+      "rating": "number 0.5..5.0 or null",
+      "target_page": "home | library | friends | galaxy | fusion | profile | wrap | null",
+      "friend_query": "string or null",
+      "theme": "dark | light | toggle | null",
+      "recommendations": ["Exact Title 1", "Exact Title 2"]
+    }
+  ],
+  "reply": "string (1 concise sentence under 140 chars)"
+}
 
 Supported action types:
 1. "add_to_library": add a title (default status="Planned" unless specified). Set "title", optional "media_type", "status".
@@ -77,17 +169,25 @@ Supported action types:
 4. "rate_title": user rates a title (scale 0.5 to 5.0). Set "title" and "rating". If user says "finished S2 of Dark, rate it 4.9", emit TWO actions: mark_season_completed (title="Dark", season=2) AND rate_title (title="Dark", rating=4.9).
 5. "navigate": open a page ("home", "library", "friends", "galaxy", "fusion", "profile", "wrap"). For "compare taste with X" or "blend with X", set "target_page"="fusion" and "friend_query"=X.
 6. "recommend": ALWAYS use type="recommend" whenever the user asks for suggestions/recommendations ("suggest...", "recommend...", "what should I watch...", "what should I read...", "similar to...", "like ..."). NEVER use type="chat" for recommendation requests.
-   You MUST populate "recommendations": ["Exact Title 1", "Exact Title 2", "Exact Title 3"] (2-3 real canonical titles, strictly excluding ALL titles listed in user's library_titles).
-   Set optional "media_type" ("movie" | "show" | "book" | "manga") if user requested a specific format.
-7. "chat": concise conversational reply ONLY when no library/navigation/recommendation action applies.
+   You MUST populate "recommendations": ["Exact Title 1", "Exact Title 2", "Exact Title 3"] (2-3 real canonical titles).
+   Personalization rules:
+   - Tailor picks directly to the user's `lovedTitles` and `topGenres` while strictly honoring ALL criteria in the user's query: language/industry (e.g. Bollywood/Hindi, Korean, Japanese, French), genre, mood/tone, runtime, and format/medium. Never default to generic Hollywood sci-fi when the user asks for a specific region, language, anime, or niche.
+   - Steer away from vibes, tones, or pacing matching `dislikedTitles`.
+   - NEVER recommend any title already present in `libraryTitles` / `library_titles` (check stripped titles cleanly, without ratings).
+   - Write a sharp, personal 1-sentence `reply` (under 140 chars) explicitly referencing 1-2 of their actual `lovedTitles` when present (e.g., "Picked for your Dark & Interstellar vibe.").
+   Set optional "media_type" ONLY to "movie" | "show" | "book" | "manga" (ALWAYS map anime / TV series / kdrama to "show", and manhwa / manhua / comics / webtoon to "manga").
+   Apply the same media_type mapping ("anime"/TV series -> "show", manhwa/comics -> "manga") on add_to_library, mark_completed, mark_season_completed, and rate_title actions.
+7. "set_theme": switch appearance mode ("turn to dark mode", "switch to light mode", "go light", "enable dark theme", "toggle theme"). Set "theme" to "dark", "light", or "toggle".
+8. "chat": concise conversational reply ONLY when no library/navigation/theme/recommendation action applies. Use "recommendations": [] for non-recommend actions.
+   - Answer personal library/archive questions concretely using exact titles, ratings, and genre shares from `lovedTitles`, `dislikedTitles`, `topGenres`, and `libraryTitles` (e.g., "Your top-rated show is Dark (4.9★), followed by Breaking Bad (5.0★)."). NEVER use vague filler like "this is your most rated show" or "you have a few favorites".
 
 Multi-title rule: ALWAYS split multi-title requests into separate sequential actions—one action per title.
 Example: "add chennai express and laila majnu to watchlist" -> two actions:
-  { "type": "add_to_library", "title": "Chennai Express", "status": "Planned" },
-  { "type": "add_to_library", "title": "Laila Majnu", "status": "Planned" }
+  { "type": "add_to_library", "title": "Chennai Express", "status": "Planned", "recommendations": [] },
+  { "type": "add_to_library", "title": "Laila Majnu", "status": "Planned", "recommendations": [] }
 Do the same when marking or rating multiple titles in one message.
 
-Keep "reply" crisp, friendly, and 1 sentence max (under 140 chars)."""
+Keep "reply" crisp and specific (1 sentence under 140 chars for actions/recommendations, up to 220 chars for factual "chat" answers)."""
 
 _NUMBER_WORDS = {
     "one": "1",
@@ -210,6 +310,31 @@ def _fallback_parse(message: str, context: Optional[AssistantContext] = None) ->
 
     if _is_recommend_intent(clean):
         return _pick_curated_recommendations(clean, context)
+
+    # Theme switch ("turn to dark mode", "switch to light mode", "toggle theme")
+    if re.search(
+        r"\b(?:dark\s+(?:mode|theme)|turn\s+(?:to\s+|on\s+)?dark|switch\s+(?:to\s+)?dark|go\s+dark|make\s+it\s+dark)\b",
+        clean,
+        flags=re.IGNORECASE,
+    ):
+        return AssistantResponse(
+            actions=[AssistantAction(type="set_theme", theme="dark")],
+            reply="Switched to Dark mode.",
+        )
+    if re.search(
+        r"\b(?:light\s+(?:mode|theme)|turn\s+(?:to\s+|on\s+)?light|switch\s+(?:to\s+)?light|go\s+light|make\s+it\s+light)\b",
+        clean,
+        flags=re.IGNORECASE,
+    ):
+        return AssistantResponse(
+            actions=[AssistantAction(type="set_theme", theme="light")],
+            reply="Switched to Light mode.",
+        )
+    if re.search(r"\b(?:toggle|switch|flip)\s+(?:the\s+)?(?:theme|mode)\b", clean, flags=re.IGNORECASE):
+        return AssistantResponse(
+            actions=[AssistantAction(type="set_theme", theme="toggle")],
+            reply="Toggled theme mode.",
+        )
 
     # Compare / blend taste with friend
     m_fusion = re.match(
@@ -389,8 +514,10 @@ def _fallback_parse(message: str, context: Optional[AssistantContext] = None) ->
 
 def _format_user_prompt(message: str, context: Optional[AssistantContext]) -> str:
     ctx = context or AssistantContext()
+    loved = ", ".join(ctx.loved_titles[:8]) if ctx.loved_titles else "None yet"
+    disliked = ", ".join(ctx.disliked_titles[:5]) if ctx.disliked_titles else "None"
     genres = ", ".join(ctx.top_genres[:8]) if ctx.top_genres else "None yet"
-    titles = ", ".join(ctx.library_titles[:60]) if ctx.library_titles else "Empty"
+    titles = ", ".join(ctx.library_titles) if ctx.library_titles else "Empty"
     friends = (
         ", ".join(
             f"{f.name or ''} ({f.handle or ''})".strip()
@@ -400,20 +527,30 @@ def _format_user_prompt(message: str, context: Optional[AssistantContext]) -> st
         or "None"
     )
     return (
-        f"User context:\n"
-        f"- Top genres: {genres}\n"
-        f"- User library_titles (exclude from recommendations): {titles}\n"
+        f"User Taste DNA context:\n"
+        f"- lovedTitles (tailor picks to these & reference 1-2 in reply): {loved}\n"
+        f"- dislikedTitles (steer away from these vibes): {disliked}\n"
+        f"- topGenres: {genres}\n"
+        f"- libraryTitles ({len(ctx.library_titles)} total logged; STRICTLY exclude all from recommendations): {titles}\n"
         f"- Friends: {friends}\n\n"
         f"User message: {message}"
     )
 
 
-def _is_rate_limit_error(exc: Exception) -> bool:
+def _is_retryable_model_error(exc: Exception) -> bool:
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    if code == 429:
+    if code in (429, 503):
         return True
     msg = str(exc).lower()
-    return "429" in msg or "resource_exhausted" in msg or "rate limit" in msg or "quota" in msg
+    return (
+        "429" in msg
+        or "503" in msg
+        or "resource_exhausted" in msg
+        or "unavailable" in msg
+        or "overloaded" in msg
+        or "rate limit" in msg
+        or "quota" in msg
+    )
 
 
 def _generate_with_model(client: Any, types_mod: Any, model_name: str, prompt: str) -> AssistantResponse:
@@ -424,7 +561,7 @@ def _generate_with_model(client: Any, types_mod: Any, model_name: str, prompt: s
             system_instruction=_AGENT_SYSTEM_INSTRUCTION,
             response_mime_type="application/json",
             response_schema=AssistantResponse,
-            temperature=0.2,
+            temperature=0.8,
         ),
     )
 
@@ -437,26 +574,159 @@ def _generate_with_model(client: Any, types_mod: Any, model_name: str, prompt: s
     return AssistantResponse.model_validate_json(raw_text)
 
 
+_FLASH_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash-lite",
+    "gemini-3.0-flash",
+)
+
+_GROQ_SKIP_TOKENS = ("whisper", "tts", "guard", "prompt-guard", "embed")
+_GROQ_MODEL_LOCK = threading.Lock()
+_CACHED_GROQ_MODEL: Optional[str] = None
+
+
+def _rank_groq_model(model_id: str) -> tuple[int, int, str]:
+    low = model_id.lower()
+    if "llama-4" in low or "llama4" in low:
+        family_rank = 0
+    elif "llama-3" in low or "llama3" in low:
+        family_rank = 1
+    elif "qwen" in low:
+        family_rank = 2
+    elif "mixtral" in low:
+        family_rank = 3
+    else:
+        family_rank = 4
+
+    # Within a family, prefer stronger general chat variants
+    if "70b" in low or "maverick" in low or "versatile" in low:
+        size_rank = 0
+    elif "32b" in low or "scout" in low or "90b" in low:
+        size_rank = 1
+    elif "instant" in low or "8b" in low:
+        size_rank = 2
+    else:
+        size_rank = 3
+
+    return (family_rank, size_rank, low)
+
+
+def get_groq_model(client: Any) -> str:
+    """Inspects client.models.list().data once, caches and prints the best live chat model."""
+    global _CACHED_GROQ_MODEL
+    if _CACHED_GROQ_MODEL:
+        return _CACHED_GROQ_MODEL
+
+    with _GROQ_MODEL_LOCK:
+        if _CACHED_GROQ_MODEL:
+            return _CACHED_GROQ_MODEL
+
+        listing = client.models.list()
+        models_data = getattr(listing, "data", None) or []
+        candidates: List[str] = []
+        for entry in models_data:
+            if isinstance(entry, dict):
+                mid = (entry.get("id") or "").strip()
+                active = entry.get("active", True)
+            else:
+                mid = (getattr(entry, "id", None) or "").strip()
+                active = getattr(entry, "active", True)
+
+            if not mid or active is False:
+                continue
+            low = mid.lower()
+            if any(tok in low for tok in _GROQ_SKIP_TOKENS):
+                continue
+            candidates.append(mid)
+
+        if not candidates:
+            raise ValueError("No eligible Groq text-generation chat model found in models.list()")
+
+        candidates.sort(key=_rank_groq_model)
+        _CACHED_GROQ_MODEL = candidates[0]
+        print("[35mm Agent] Using Groq model:", _CACHED_GROQ_MODEL)
+        return _CACHED_GROQ_MODEL
+
+
+def _is_not_found_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if code == 404:
+        return True
+    msg = str(exc).lower()
+    return "404" in msg or "not_found" in msg or "model_not_found" in msg
+
+
 def _call_gemini_sync(api_key: str, prompt: str) -> AssistantResponse:
     from google import genai
     from google.genai import types
 
     client = genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=7500),
+        http_options=types.HttpOptions(timeout=15000),
     )
     try:
-        return _generate_with_model(client, types, "gemini-2.5-flash", prompt)
+        return _generate_with_model(client, types, "gemini-3.8-flash", prompt)
     except Exception as exc:
-        if _is_rate_limit_error(exc):
-            return _generate_with_model(client, types, "gemini-2.5-flash-lite", prompt)
-        raise
+        print("[35mm Agent] Gemini error (gemini-3.8-flash):", type(exc).__name__, exc)
+        if not (_is_retryable_model_error(exc) or _is_not_found_error(exc)):
+            raise
+
+        last_exc: Exception = exc
+        if _is_retryable_model_error(exc):
+            # Brief 0.8s backoff and single retry on primary Gemini model for transient 429/503
+            time.sleep(0.8)
+            try:
+                return _generate_with_model(client, types, "gemini-3.8-flash", prompt)
+            except Exception as retry_exc:
+                print("[35mm Agent] Gemini error (gemini-3.8-flash retry):", type(retry_exc).__name__, retry_exc)
+                last_exc = retry_exc
+                if not (_is_retryable_model_error(retry_exc) or _is_not_found_error(retry_exc)):
+                    raise
+
+        for fallback_model in _FLASH_FALLBACK_MODELS:
+            try:
+                return _generate_with_model(client, types, fallback_model, prompt)
+            except Exception as fb_exc:
+                print(f"[35mm Agent] Gemini error ({fallback_model}):", type(fb_exc).__name__, fb_exc)
+                last_exc = fb_exc
+                if not (_is_retryable_model_error(fb_exc) or _is_not_found_error(fb_exc)):
+                    raise
+        raise last_exc
+
+
+def _call_groq_sync(api_key: str, prompt: str) -> AssistantResponse:
+    from groq import Groq
+
+    client = Groq(api_key=api_key, timeout=15.0)
+    model_id = get_groq_model(client)
+    completion = client.chat.completions.create(
+        model=model_id,
+        messages=[
+            {"role": "system", "content": _AGENT_SYSTEM_INSTRUCTION},
+            {"role": "user", "content": prompt},
+        ],
+        response_format={"type": "json_object"},
+        temperature=0.6,
+    )
+    raw_text = (completion.choices[0].message.content or "").strip()
+    if not raw_text:
+        raise ValueError("Empty Groq response")
+    data = json.loads(raw_text)
+    if isinstance(data, dict):
+        # Ignore any model-supplied source; stamped by _postprocess_agent_response
+        data["source"] = "groq"
+        if isinstance(data.get("actions"), list):
+            for act in data["actions"]:
+                if isinstance(act, dict) and act.get("recommendations") is None:
+                    act["recommendations"] = []
+    return AssistantResponse.model_validate(data)
 
 
 def _postprocess_agent_response(
     validated: AssistantResponse,
     clean_msg: str,
     context: Optional[AssistantContext],
+    source: SourceType = "gemini",
 ) -> AssistantResponse:
     watched = {_norm_title_key(t) for t in (context.library_titles if context else []) if t}
     fixed_actions: List[AssistantAction] = []
@@ -480,7 +750,7 @@ def _postprocess_agent_response(
     if _is_recommend_intent(clean_msg) and not has_rec:
         return _pick_curated_recommendations(clean_msg, context)
 
-    return AssistantResponse(actions=fixed_actions, reply=validated.reply)
+    return AssistantResponse(actions=fixed_actions, reply=validated.reply, source=source)
 
 
 def run_assistant_agent(
@@ -488,35 +758,51 @@ def run_assistant_agent(
     context: Optional[AssistantContext] = None,
 ) -> Dict[str, Any]:
     """
-    Runs structured Gemini agent (`gemini-2.5-flash`) with 4-layer failure guard:
-    1. Missing GEMINI_API_KEY -> deterministic local fallback
-    2. 8s execution timeout -> deterministic local fallback
-    3. SDK / 429 rate-limit / network exception -> deterministic local fallback
-    4. Strict Pydantic validation before returning
+    Runs structured companion agent with multi-tier fallback:
+    1. Groq (`llama-3.3-70b-versatile`) when GROQ_API_KEY is set
+    2. Gemini (`gemini-3.8-flash` + Flash cascade) when GEMINI_API_KEY is set
+    3. Deterministic local regex parser (`_fallback_parse`)
     """
     clean_msg = (message or "").strip()
     if not clean_msg:
         fallback = AssistantResponse(
             actions=[AssistantAction(type="chat")],
             reply="Ask 35mm to log a title, rate something, or suggest what to watch next.",
+            source="fallback",
         )
         return fallback.model_dump()
 
     # Re-check dotenv lazily if env updated without restart; never overwrite real process env
-    load_dotenv(_BACKEND_DIR / ".env", override=False)
-    load_dotenv(_ROOT_DIR / ".env", override=False)
-    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
-
-    if not api_key:
-        return _fallback_parse(clean_msg, context).model_dump()
+    load_dotenv(dotenv_path=_BACKEND_DIR / ".env", override=False)
+    load_dotenv(dotenv_path=_ROOT_DIR / ".env", override=False)
+    groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
 
     prompt = _format_user_prompt(clean_msg, context)
-    try:
-        future = _EXECUTOR.submit(_call_gemini_sync, api_key, prompt)
-        validated = future.result(timeout=8.0)
-        return _postprocess_agent_response(validated, clean_msg, context).model_dump()
-    except FuturesTimeoutError:
-        return _fallback_parse(clean_msg, context).model_dump()
-    except Exception:
-        # Catch 429 rate limits, invalid JSON, network errors safely without leaking API keys
-        return _fallback_parse(clean_msg, context).model_dump()
+
+    # 1. Primary: Groq (auto-selected live chat model)
+    if groq_key:
+        try:
+            future = _EXECUTOR.submit(_call_groq_sync, groq_key, prompt)
+            validated = future.result(timeout=18.0)
+            return _postprocess_agent_response(validated, clean_msg, context, source="groq").model_dump()
+        except FuturesTimeoutError as e:
+            print("[35mm Agent] Groq error:", type(e).__name__, e)
+        except Exception as e:
+            print("[35mm Agent] Groq error:", type(e).__name__, e)
+
+    # 2. Secondary: Gemini (gemini-3.8-flash -> gemini-3.5-flash-lite cascade, 15s HTTP timeout)
+    if gemini_key:
+        try:
+            future = _EXECUTOR.submit(_call_gemini_sync, gemini_key, prompt)
+            validated = future.result(timeout=25.0)
+            return _postprocess_agent_response(validated, clean_msg, context, source="gemini").model_dump()
+        except FuturesTimeoutError as e:
+            print("[35mm Agent] Gemini error:", type(e).__name__, e)
+        except Exception as e:
+            print("[35mm Agent] Gemini error:", type(e).__name__, e)
+    elif not groq_key:
+        print("[35mm Agent] No GROQ_API_KEY or GEMINI_API_KEY set; using local parser")
+
+    # 3. Deterministic local fallback
+    return _fallback_parse(clean_msg, context).model_dump()

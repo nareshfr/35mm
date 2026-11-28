@@ -636,6 +636,15 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
           <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
+              onClick={() => onNavigate?.("Galaxy")}
+              aria-label="Explore in 3D Galaxy"
+              title="Explore in 3D Galaxy"
+              className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-xs cursor-pointer outline-none focus:outline-none"
+            >
+              <GalaxyIcon className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => setShowEditModal(true)}
               aria-label="Edit profile"
               title="Edit profile"
@@ -1357,10 +1366,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       <button
                         type="button"
                         onClick={() => onNavigate?.("Galaxy")}
-                        className="inline-flex items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
                       >
                         <GalaxyIcon className="h-3 w-3" />
-                        <span>3D Galaxy ↗</span>
+                        <span>Explore in 3D Galaxy ↗</span>
                       </button>
                     )}
                   </div>

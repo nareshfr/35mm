@@ -492,30 +492,99 @@ async function resolveVerifiedRecommendations(rawTitles, library, hintMediaType 
   return verified;
 }
 
+function getPinnedIdsSet() {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem("35mm_pinned_favourites");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function formatRatedTitle(item) {
+  const title = String(item?.title || "").trim();
+  const score = Number(item?.rating);
+  if (Number.isFinite(score) && score > 0) {
+    return `${title} (${score.toFixed(1)}★)`;
+  }
+  return title;
+}
+
 function buildCompactContext(library, directory) {
-  const titles = [];
+  const items = Array.isArray(library) ? library : [];
+  const pinnedSet = getPinnedIdsSet();
+
+  const libraryTitles = [];
   const seenTitles = new Set();
   const genreCounts = {};
+  let totalGenreHits = 0;
 
-  (Array.isArray(library) ? library : []).forEach((item) => {
-    if (item?.title) {
-      const clean = String(item.title).trim();
-      const k = clean.toLowerCase();
-      if (clean && !seenTitles.has(k)) {
-        seenTitles.add(k);
-        titles.push(clean);
+  const lovedCandidates = [];
+  const dislikedCandidates = [];
+
+  items.forEach((item) => {
+    const cleanTitle = String(item?.title || "").trim();
+    const titleKey = cleanTitle.toLowerCase();
+
+    if (cleanTitle && !seenTitles.has(titleKey)) {
+      seenTitles.add(titleKey);
+      libraryTitles.push(cleanTitle);
+
+      const ratingNum = Number(item?.rating);
+      const hasValidRating = item?.rating != null && Number.isFinite(ratingNum) && ratingNum > 0;
+      const isPinnedOrFav = Boolean(item?.favorite || item?.is_favourite || pinnedSet.has(item?.id));
+
+      if (hasValidRating && ratingNum <= 3.0) {
+        dislikedCandidates.push({
+          item,
+          ratingNum,
+        });
+      } else if ((hasValidRating && ratingNum >= 4.0) || isPinnedOrFav) {
+        lovedCandidates.push({
+          item,
+          score: hasValidRating ? ratingNum : 4.5,
+          isPinnedOrFav: isPinnedOrFav ? 1 : 0,
+        });
       }
     }
-    (Array.isArray(item?.genres) ? item.genres : []).forEach((g) => {
+
+    const rawGenres = Array.isArray(item?.genres)
+      ? item.genres
+      : typeof item?.genre === "string"
+      ? item.genre.split(",")
+      : [];
+    rawGenres.forEach((g) => {
       const norm = String(g || "").trim();
-      if (norm) genreCounts[norm] = (genreCounts[norm] || 0) + 1;
+      if (norm) {
+        genreCounts[norm] = (genreCounts[norm] || 0) + 1;
+        totalGenreHits += 1;
+      }
     });
   });
 
+  const lovedTitles = lovedCandidates
+    .sort((a, b) => {
+      if (b.isPinnedOrFav !== a.isPinnedOrFav) return b.isPinnedOrFav - a.isPinnedOrFav;
+      if (b.score !== a.score) return b.score - a.score;
+      return String(b.item?.updatedAt || "").localeCompare(String(a.item?.updatedAt || ""));
+    })
+    .slice(0, 8)
+    .map((entry) => formatRatedTitle(entry.item));
+
+  const dislikedTitles = dislikedCandidates
+    .sort((a, b) => a.ratingNum - b.ratingNum)
+    .slice(0, 5)
+    .map((entry) => formatRatedTitle(entry.item));
+
   const topGenres = Object.entries(genreCounts)
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([g]) => g);
+    .slice(0, 5)
+    .map(([genre, count]) => {
+      const pct = totalGenreHits > 0 ? Math.max(1, Math.round((count / totalGenreHits) * 100)) : 0;
+      return `${genre} (${pct}%)`;
+    });
 
   const friends = (Array.isArray(directory?.all) ? directory.all : [])
     .slice(0, 25)
@@ -525,8 +594,10 @@ function buildCompactContext(library, directory) {
     }));
 
   return {
-    top_genres: topGenres,
-    library_titles: titles.slice(0, 80),
+    lovedTitles,
+    dislikedTitles,
+    topGenres,
+    libraryTitles,
     friends,
   };
 }
@@ -553,6 +624,44 @@ async function fetchBackendAgent(message, context) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function performSetTheme(themeSpec) {
+  if (typeof document === "undefined") {
+    return { ok: false, message: "Theme switching is unavailable" };
+  }
+  const root = document.documentElement;
+  const currentlyDark =
+    root.classList.contains("dark") || root.getAttribute("data-theme") === "dark";
+  const req = String(themeSpec || "").trim().toLowerCase();
+
+  let nextTheme;
+  if (req === "dark" || req === "night") {
+    nextTheme = "dark";
+  } else if (req === "light" || req === "day") {
+    nextTheme = "light";
+  } else {
+    nextTheme = currentlyDark ? "light" : "dark";
+  }
+
+  root.setAttribute("data-theme", nextTheme);
+  if (nextTheme === "dark") {
+    root.classList.add("dark");
+  } else {
+    root.classList.remove("dark");
+  }
+  try {
+    localStorage.setItem("mv-theme", nextTheme);
+  } catch {
+    // ignore storage limits
+  }
+  window.dispatchEvent(new CustomEvent("mv-theme-changed", { detail: nextTheme }));
+
+  const label = nextTheme === "dark" ? "Dark" : "Light";
+  return {
+    ok: true,
+    message: `Switched to ${label} mode ✓`,
+  };
 }
 
 function matchNavigationCommand(text) {
@@ -708,6 +817,16 @@ function buildLocalFallbackPlan(inputText, library = []) {
     return [{ type: "navigate", target_page: targetPage || "home" }];
   }
 
+  if (/\b(?:dark\s+(?:mode|theme)|turn\s+(?:to\s+|on\s+)?dark|switch\s+(?:to\s+)?dark|go\s+dark|make\s+it\s+dark)\b/i.test(clean)) {
+    return [{ type: "set_theme", theme: "dark" }];
+  }
+  if (/\b(?:light\s+(?:mode|theme)|turn\s+(?:to\s+|on\s+)?light|switch\s+(?:to\s+)?light|go\s+light|make\s+it\s+light)\b/i.test(clean)) {
+    return [{ type: "set_theme", theme: "light" }];
+  }
+  if (/\b(?:toggle|switch|flip)\s+(?:the\s+)?(?:theme|mode)\b/i.test(clean)) {
+    return [{ type: "set_theme", theme: "toggle" }];
+  }
+
   // Multi-title wrapper check before splitting clauses on 'and'
   const multiAdd = clean.match(
     /^(?:add\s+(.+?)\s+to\s+(?:my\s+)?(?:watchlist|watch\s+list|planned|queue|library)|(?:watchlist|plan(?:\s+to\s+watch)?)\s+(.+?))$/i
@@ -818,6 +937,13 @@ async function runActionList(actions, replyText, appActions, librarySnapshot) {
           stepMessages.push(`Opened ${routeInfo.label} ✓`);
         }
       }
+    } else if (action.type === "set_theme") {
+      const res = performSetTheme(action.theme || action.title);
+      if (res.ok) {
+        stepMessages.push(res.message);
+      } else {
+        lastError = res.message;
+      }
     } else if (action.type === "recommend") {
       const verified = await resolveVerifiedRecommendations(
         action.recommendations,
@@ -849,6 +975,12 @@ async function runActionList(actions, replyText, appActions, librarySnapshot) {
 
   const anySucceeded =
     stepMessages.length > 0 || verifiedRecommendations.length > 0;
+  const isChatReply =
+    !mutatedLibrary &&
+    !explicitNavHandled &&
+    verifiedRecommendations.length === 0 &&
+    actions.some((a) => a?.type === "chat") &&
+    Boolean(replyText?.trim() || stepMessages.length > 0);
 
   return {
     ok: anySucceeded,
@@ -860,6 +992,7 @@ async function runActionList(actions, replyText, appActions, librarySnapshot) {
       verifiedRecommendations.length > 0 && !mutatedLibrary && !explicitNavHandled
         ? null
         : targetNavId,
+    isChatReply,
     recommendedItems: verifiedRecommendations,
     recommendations: verifiedRecommendations,
   };
@@ -881,6 +1014,7 @@ export async function executeAssistantCommand(inputText, appActions = {}) {
       ok: false,
       message: "Try: 'Add LOST to watchlist' or 'Mark Stranger Things S2 done'",
       targetNavId: null,
+      isChatReply: false,
       recommendedItems: [],
       recommendations: [],
     };
@@ -908,6 +1042,7 @@ export async function executeAssistantCommand(inputText, appActions = {}) {
       backendRes?.reply ||
       "Try: 'Add LOST to watchlist' or 'Mark Stranger Things S2 done'",
     targetNavId: null,
+    isChatReply: false,
     recommendedItems: [],
     recommendations: [],
   };

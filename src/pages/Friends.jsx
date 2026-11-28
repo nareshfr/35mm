@@ -152,6 +152,12 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
     return buildCircleItemsFromUsers(followed, { limit: 10 });
   }, [directory.following, directory.all]);
 
+  const topFusionFriend = useMemo(() => {
+    const pool = directory.following?.length > 0 ? directory.following : directory.all || [];
+    if (pool.length === 0) return null;
+    return [...pool].sort((a, b) => (b.tasteMatch ?? 0) - (a.tasteMatch ?? 0))[0];
+  }, [directory.following, directory.all]);
+
   const getConnectionContext = (person) => {
     if (person.isFollowing) return null;
 
@@ -474,9 +480,9 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           </h1>
         </div>
 
-        {/* Compact Single-line Underline Tabs + Desktop Search */}
-        <div className="flex items-center justify-between gap-3 pb-1">
-          <div className="flex items-center gap-6 overflow-x-auto no-scrollbar whitespace-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        {/* Compact Single-line Underline Tabs + Fusion Shortcut + Desktop Search */}
+        <div className="flex items-center justify-between gap-2.5 pb-1">
+          <div className="flex min-w-0 flex-1 items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar whitespace-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               onClick={() => setFilterTab("all")}
@@ -521,8 +527,28 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             </button>
           </div>
 
-          {/* Desktop Search Bar (hidden on mobile since global header now handles @ search) */}
-          <div className="hidden md:flex mv-glass min-h-9 w-60 items-center gap-2 rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 shadow-xs shrink-0">
+          <div className="flex items-center gap-2 shrink-0 pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenFusion) {
+                  onOpenFusion(topFusionFriend?.id);
+                } else if (onNavigate) {
+                  onNavigate("Taste Fusion");
+                } else if (topFusionFriend) {
+                  setActiveFusion(topFusionFriend);
+                }
+              }}
+              aria-label="Open Taste Fusion with top friend"
+              title={topFusionFriend ? `Fusion with ${topFusionFriend.name}` : "Taste Fusion"}
+              className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 border border-[var(--mv-accent)]/35 bg-[var(--mv-accent-bg)] text-[11px] font-semibold text-[var(--mv-accent-deep)] shadow-2xs transition-all duration-150 hover:brightness-105 active:scale-95 cursor-pointer"
+            >
+              <Flame className="h-3 w-3 fill-[var(--mv-accent-deep)] shrink-0" />
+              <span>Fusion</span>
+            </button>
+
+            {/* Desktop Search Bar (hidden on mobile since global header now handles @ search) */}
+            <div className="hidden md:flex mv-glass min-h-9 w-60 items-center gap-2 rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 shadow-xs shrink-0">
             <Search className="h-3.5 w-3.5 shrink-0 text-[var(--mv-muted)]" />
             <input
               type="search"
@@ -541,6 +567,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
+            </div>
           </div>
         </div>
       </div>

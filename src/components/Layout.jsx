@@ -23,6 +23,21 @@ export default function Layout({
   const [fontKey, setFontKey] = useState("helvetica");
   const [toast, setToast] = useState(null);
   const [activeMediaDetail, setActiveMediaDetail] = useState(null);
+  const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const handleResize = () => {
+      const desktop = window.innerWidth >= 768;
+      setIsDesktop(desktop);
+      if (desktop) setIsMobileChatOpen(false);
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   useEffect(() => {
     const handleOpenMedia = (e) => {
@@ -85,7 +100,32 @@ export default function Layout({
       {!isGalaxy && <SmoothScroll />}
       {!isGalaxy && <div className="mv-background-glow" aria-hidden="true" />}
 
-      <Sidebar active={activePage} onChange={onPageChange} isGalaxy={isGalaxy} />
+      {!isDesktop && isMobileChatOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setIsMobileChatOpen(false)}
+          className="fixed inset-0 z-[35] bg-transparent"
+        />
+      )}
+
+      <Sidebar
+        active={activePage}
+        onChange={onPageChange}
+        isGalaxy={isGalaxy}
+        isMorphedChat={!isDesktop && isMobileChatOpen}
+        centerSlot={
+          !isDesktop ? (
+            <CinemaSprite
+              variant="dock"
+              isCommandOpen={isMobileChatOpen}
+              onCommandOpenChange={setIsMobileChatOpen}
+              onNavigate={onPageChange}
+              onOpenFusion={onOpenFusion}
+              onOpenWrap={onOpenWrap}
+            />
+          ) : null
+        }
+      />
 
       <main className="relative ml-0 min-w-0 md:ml-24">
         {/* Floating Header across full width */}
@@ -183,11 +223,14 @@ export default function Layout({
         />
       )}
 
-      <CinemaSprite
-        onNavigate={onPageChange}
-        onOpenFusion={onOpenFusion}
-        onOpenWrap={onOpenWrap}
-      />
+      {isDesktop && (
+        <CinemaSprite
+          variant="floating"
+          onNavigate={onPageChange}
+          onOpenFusion={onOpenFusion}
+          onOpenWrap={onOpenWrap}
+        />
+      )}
     </div>
   );
 }
