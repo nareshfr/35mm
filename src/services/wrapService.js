@@ -10,9 +10,66 @@ import { isRealSupabaseUser, getSession } from "./authService";
 import { currentUser, friendsList, allMedia } from "../data/mockData";
 import { resolveMediaPoster, isInvalidPoster } from "./posterHydration";
 import { parseDateParts } from "../utils/completionDate";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 
 /** @migration → `user_settings.wrap_public` column */
 const WRAP_PRIVACY_KEY = "35mm_wrap_privacy";
+const SOCIAL_STORAGE_KEY = "35mm_social_state";
+const friendWrapPrivacyCache = new Map();
+
+function normalizeLookupKey(val) {
+  return String(val || "").trim().replace(/^@/, "").toLowerCase();
+}
+
+function cacheFriendWrapPrivacy(profile) {
+  if (!profile || typeof profile !== "object") return;
+  const entry = {
+    isPrivate: Boolean(profile.isPrivate ?? profile.is_private),
+    isFollowing: Boolean(profile.isFollowing),
+    followStatus: profile.followStatus ?? null,
+    wrapPublic:
+      profile.wrapPublic !== undefined
+        ? Boolean(profile.wrapPublic)
+        : profile.wrap_public !== undefined
+        ? Boolean(profile.wrap_public)
+        : true,
+  };
+  if (profile.id) friendWrapPrivacyCache.set(String(profile.id), entry);
+  const handleKey = normalizeLookupKey(profile.handle || profile.username);
+  if (handleKey) friendWrapPrivacyCache.set(handleKey, entry);
+}
+
+function readMockFriendPrivacy(friendIdOrHandle) {
+  const key = normalizeLookupKey(friendIdOrHandle);
+  if (!key) return null;
+  const mock = friendsList.find(
+    (f) =>
+      String(f.id || "").toLowerCase() === key ||
+      normalizeLookupKey(f.handle || f.username) === key
+  );
+  if (!mock) return null;
+
+  let isFollowing = true;
+  let isPrivate = Boolean(mock.isPrivate);
+  let wrapPublic = mock.wrapPublic !== false && mock.wrap_public !== false;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem(SOCIAL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.followingUserIds)) {
+          isFollowing = parsed.followingUserIds.includes(mock.id);
+        }
+        const ov = parsed?.profileOverrides?.[mock.id];
+        if (ov?.isPrivate !== undefined) isPrivate = Boolean(ov.isPrivate);
+        if (ov?.wrapPublic !== undefined) wrapPublic = Boolean(ov.wrapPublic);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return { isPrivate, isFollowing, wrapPublic };
+}
 
 /**
  * Persisted wrap privacy (default true)
@@ -37,11 +94,42 @@ export function setWrapPrivacy(isPublic) {
 }
 
 /**
- * Check if a friend's wrap is public
+ * Check if a friend's wrap is public (handles either a friend object or an id/handle string).
  */
-export function isFriendWrapPublic(friendId) {
-  if (!friendId) return true;
-  // Mock friends default to public unless explicitly flagged
+export function isFriendWrapPublic(friendOrId) {
+  if (!friendOrId) return true;
+
+  if (typeof friendOrId === "object") {
+    cacheFriendWrapPrivacy(friendOrId);
+    const isPrivate = Boolean(friendOrId.isPrivate ?? friendOrId.is_private);
+    const isFollowing = Boolean(
+      friendOrId.isFollowing || friendOrId.followStatus === "accepted"
+    );
+    if (isPrivate && !isFollowing) return false;
+    if (friendOrId.wrapPublic === false || friendOrId.wrap_public === false) {
+      return false;
+    }
+    return true;
+  }
+
+  const rawKey = String(friendOrId).trim();
+  const cached =
+    friendWrapPrivacyCache.get(rawKey) ||
+    friendWrapPrivacyCache.get(normalizeLookupKey(rawKey));
+  if (cached) {
+    const isFollowing = Boolean(
+      cached.isFollowing || cached.followStatus === "accepted"
+    );
+    if (cached.isPrivate && !isFollowing) return false;
+    return cached.wrapPublic !== false;
+  }
+
+  const mock = readMockFriendPrivacy(rawKey);
+  if (mock) {
+    if (mock.isPrivate && !mock.isFollowing) return false;
+    return mock.wrapPublic !== false;
+  }
+
   return true;
 }
 
@@ -132,16 +220,28 @@ export async function getWrapData({
   month = 11,
 } = {}) {
   const sessionUser = getSession()?.user;
+  const realSupabase = isRealSupabaseUser();
+  const cleanUserId = normalizeLookupKey(userId);
+  const sessionHandle = normalizeLookupKey(sessionUser?.username);
+  const mockOwnHandle = normalizeLookupKey(currentUser.username);
   const isOwn =
     !userId ||
     userId === currentUser.id ||
-    Boolean(sessionUser && !sessionUser.isGuest && userId === sessionUser.id);
+    (!realSupabase && Boolean(cleanUserId) && cleanUserId === mockOwnHandle) ||
+    Boolean(
+      sessionUser &&
+        !sessionUser.isGuest &&
+        (userId === sessionUser.id ||
+          (Boolean(cleanUserId) && Boolean(sessionHandle) && cleanUserId === sessionHandle))
+    );
 
   // Resolve target user profile
   let targetUser = currentUser;
+  let ownProfileResolved = null;
   let rawItems = [];
+  let isLockedPrivate = false;
+  let isHiddenWrap = false;
 
-  const realSupabase = isRealSupabaseUser();
   if (isOwn) {
     try {
       const [lib, ownProfile] = await Promise.all([
@@ -156,6 +256,7 @@ export async function getWrapData({
         ? lib
         : allMedia;
       if (ownProfile) {
+        ownProfileResolved = ownProfile;
         targetUser = ownProfile;
       } else if (sessionUser && !sessionUser.isGuest) {
         targetUser = {
@@ -175,8 +276,11 @@ export async function getWrapData({
       const found = await getProfile(userId);
       if (found) {
         targetUser = found;
-        const isLockedPrivate = Boolean(found.isPrivate && !found.isFollowing);
-        const isHiddenWrap = found.wrapPublic === false;
+        cacheFriendWrapPrivacy(found);
+        isLockedPrivate = Boolean(
+          found.isPrivate && !found.isFollowing && found.followStatus !== "accepted"
+        );
+        isHiddenWrap = found.wrapPublic === false || found.wrap_public === false;
         if (isLockedPrivate || isHiddenWrap) {
           rawItems = [];
         } else if (found.isRealUser) {
@@ -188,16 +292,40 @@ export async function getWrapData({
             ...(Array.isArray(found.sharedFavorites) ? found.sharedFavorites : []),
           ];
         }
+      } else if (realSupabase) {
+        isHiddenWrap = true;
+        rawItems = [];
+        targetUser = {
+          id: userId,
+          name: cleanUserId || "Curator",
+          handle: cleanUserId ? `@${cleanUserId}` : "@curator",
+          avatar: currentUser.avatar,
+          wrapPublic: false,
+          isRealUser: true,
+        };
       }
     } catch {
-      const found = friendsList.find((f) => f.id === userId);
+      const found = friendsList.find(
+        (f) =>
+          f.id === userId ||
+          normalizeLookupKey(f.handle || f.username) === cleanUserId
+      );
       if (found) {
         targetUser = found;
-        rawItems = found.library || found.favorites || [];
+        cacheFriendWrapPrivacy(found);
+        isLockedPrivate = Boolean(found.isPrivate && !found.isFollowing);
+        isHiddenWrap = found.wrapPublic === false || found.wrap_public === false;
+        rawItems = isLockedPrivate || isHiddenWrap ? [] : (found.library || found.favorites || []);
       }
     }
 
-    if (rawItems.length === 0 && !realSupabase && !targetUser?.isRealUser) {
+    if (
+      rawItems.length === 0 &&
+      !realSupabase &&
+      !targetUser?.isRealUser &&
+      !isLockedPrivate &&
+      !isHiddenWrap
+    ) {
       rawItems = allMedia.slice(0, 8);
     }
   }
@@ -363,7 +491,7 @@ export async function getWrapData({
       id: targetUser.id,
       name: targetUser.name,
       handle: formattedHandle,
-      avatar: targetUser.avatar,
+      avatar: sanitizeImageUrl(targetUser.avatar) || currentUser.avatar,
       archetype: targetUser.archetype || "The Cinephile",
       tasteMatch: targetUser.tasteMatch || 92,
     },
@@ -380,6 +508,12 @@ export async function getWrapData({
     formatBreakdown,
     topTitles,
     highlightNote,
-    isPublic: isOwn ? getWrapPrivacy() : isFriendWrapPublic(targetUser.id),
+    isLockedPrivate,
+    isHiddenWrap,
+    isPublic: isOwn
+      ? ownProfileResolved
+        ? Boolean(ownProfileResolved.wrapPublic)
+        : getWrapPrivacy()
+      : isFriendWrapPublic(targetUser),
   };
 }

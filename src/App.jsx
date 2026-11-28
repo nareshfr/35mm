@@ -1,12 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense, lazy } from "react";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
-import Library from "./pages/Library";
-import Friends from "./pages/Friends";
-import Galaxy from "./pages/Galaxy";
-import Profile from "./pages/Profile";
-import TasteFusion from "./pages/TasteFusion";
-import WrapStudio from "./pages/WrapStudio";
 import Login from "./pages/Login";
 import {
   initAuthListener,
@@ -14,6 +8,13 @@ import {
   getSession,
   logout,
 } from "./services/authService";
+
+const Library = lazy(() => import("./pages/Library"));
+const Friends = lazy(() => import("./pages/Friends"));
+const Galaxy = lazy(() => import("./pages/Galaxy"));
+const Profile = lazy(() => import("./pages/Profile"));
+const TasteFusion = lazy(() => import("./pages/TasteFusion"));
+const WrapStudio = lazy(() => import("./pages/WrapStudio"));
 
 function parseInitialRoute() {
   if (typeof window === "undefined") {
@@ -226,7 +227,7 @@ export default function App() {
         onOpenFusion={handleOpenFusion}
       />
     ),
-    Galaxy: <Galaxy initialGenre={galaxyGenre} />,
+    Galaxy: <Galaxy initialGenre={galaxyGenre} onNavigate={handlePageChange} />,
     Profile: (
       <Profile
         friendId={viewedFriendId}
@@ -273,16 +274,19 @@ export default function App() {
       onOpenFusion={handleOpenFusion}
       onOpenWrap={handleOpenWrap}
       searchQuery={searchQuery}
-      onSearchChange={(value) => {
-        setSearchQuery(value);
-        if (value && !value.startsWith("/") && !value.startsWith("@")) {
-          setActivePage("My Library");
-        }
-      }}
+      onSearchChange={setSearchQuery}
       onLogout={handleLogout}
       onViewUser={handleViewFriend}
     >
-      {pages[activePage]}
+      <Suspense
+        fallback={
+          <div className="flex min-h-[40vh] items-center justify-center">
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-current/20 border-t-current opacity-60" />
+          </div>
+        }
+      >
+        {pages[activePage]}
+      </Suspense>
     </Layout>
   );
 }

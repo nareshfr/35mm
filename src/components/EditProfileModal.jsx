@@ -170,7 +170,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-        <div className="relative w-full max-w-md md:max-w-3xl lg:max-w-4xl max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible no-scrollbar rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 md:p-6 shadow-2xl">
+        <div className="relative w-full max-w-md md:max-w-3xl lg:max-w-4xl max-h-[90dvh] overflow-y-auto md:max-h-[90dvh] md:overflow-y-auto no-scrollbar rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 md:p-6 shadow-2xl">
           <div className="flex items-center justify-between pb-1">
             <h3 className="text-base font-bold text-[var(--mv-text)]">
               Edit Profile

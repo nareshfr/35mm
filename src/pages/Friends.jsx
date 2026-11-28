@@ -4,6 +4,7 @@ import {
   Flame,
   Sparkles,
   X,
+  Lock,
 } from "lucide-react";
 import {
   getSocialDirectory,
@@ -17,7 +18,15 @@ import {
 } from "../services/socialService";
 import { isRealSupabaseUser } from "../services/authService";
 import { openMediaDetail } from "../services/mediaDetails";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import TasteFusionModal from "../components/TasteFusionModal";
+
+const FALLBACK_AVATAR =
+  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
+const FALLBACK_POSTER =
+  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+const FALLBACK_CIRCLE_POSTER =
+  "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
 
 export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   const [search, setSearch] = useState("");
@@ -154,8 +163,11 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
 
   const topFusionFriend = useMemo(() => {
     const pool = directory.following?.length > 0 ? directory.following : directory.all || [];
-    if (pool.length === 0) return null;
-    return [...pool].sort((a, b) => (b.tasteMatch ?? 0) - (a.tasteMatch ?? 0))[0];
+    const unlocked = pool.filter(
+      (u) => !(u.isPrivate && !u.isFollowing && u.followStatus !== "accepted")
+    );
+    if (unlocked.length === 0) return null;
+    return [...unlocked].sort((a, b) => (b.tasteMatch ?? 0) - (a.tasteMatch ?? 0))[0];
   }, [directory.following, directory.all]);
 
   const getConnectionContext = (person) => {
@@ -186,6 +198,10 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   const renderPersonCard = (person) => {
     const connectionContext = getConnectionContext(person);
     const isHovered = hoveredFollowId === person.id;
+    const isLockedPrivate = Boolean(
+      person.isPrivate && !person.isFollowing && person.followStatus !== "accepted"
+    );
+    const safeAvatar = sanitizeImageUrl(person.avatar) || FALLBACK_AVATAR;
 
     return (
       <article
@@ -199,12 +215,11 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           <div className="flex min-w-0 items-center gap-3">
             <div className="relative shrink-0">
               <img
-                src={person.avatar}
+                src={safeAvatar}
                 alt={person.name}
                 className="h-10 w-10 rounded-full border border-[var(--mv-border)] object-cover shadow-xs"
                 onError={(e) => {
-                  e.currentTarget.src =
-                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
+                  e.currentTarget.src = FALLBACK_AVATAR;
                 }}
               />
             </div>
@@ -221,9 +236,16 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   {person.handle}
                 </span>
                 <span className="text-[var(--mv-muted)]/50 text-[10px]">·</span>
-                <span className="shrink-0 font-bold text-[var(--mv-accent-deep)] tabular-nums text-xs">
-                  {person.tasteMatch}%
-                </span>
+                {isLockedPrivate ? (
+                  <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-medium text-[var(--mv-muted)]">
+                    <Lock className="h-2.5 w-2.5" />
+                    <span>Private</span>
+                  </span>
+                ) : (
+                  <span className="shrink-0 font-bold text-[var(--mv-accent-deep)] tabular-nums text-xs">
+                    {person.tasteMatch}%
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -276,24 +298,26 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               </button>
             )}
 
-            <button
-              type="button"
-              title="Taste Fusion"
-              aria-label="Taste Fusion"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (onOpenFusion) {
-                  onOpenFusion(person.id);
-                } else if (onNavigate) {
-                  onNavigate("Taste Fusion");
-                } else {
-                  setActiveFusion(person);
-                }
-              }}
-              className="h-6 w-6 rounded-md border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] flex items-center justify-center text-[var(--mv-accent-deep)] hover:brightness-105 active:scale-95 transition-colors duration-150 shrink-0 cursor-pointer"
-            >
-              <Flame className="h-3 w-3 fill-[var(--mv-accent-deep)]" />
-            </button>
+            {!isLockedPrivate && (
+              <button
+                type="button"
+                title="Taste Fusion"
+                aria-label="Taste Fusion"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenFusion) {
+                    onOpenFusion(person.id);
+                  } else if (onNavigate) {
+                    onNavigate("Taste Fusion");
+                  } else {
+                    setActiveFusion(person);
+                  }
+                }}
+                className="h-6 w-6 rounded-md border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] flex items-center justify-center text-[var(--mv-accent-deep)] hover:brightness-105 active:scale-95 transition-colors duration-150 shrink-0 cursor-pointer"
+              >
+                <Flame className="h-3 w-3 fill-[var(--mv-accent-deep)]" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -305,12 +329,11 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               <div className="flex min-w-0 items-center gap-3">
                 <div className="relative shrink-0">
                   <img
-                    src={person.avatar}
+                    src={safeAvatar}
                     alt={person.name}
                     className="h-11 w-11 rounded-full border border-[var(--mv-border)] object-cover shadow-xs"
                     onError={(e) => {
-                      e.currentTarget.src =
-                        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
+                      e.currentTarget.src = FALLBACK_AVATAR;
                     }}
                   />
                 </div>
@@ -403,38 +426,54 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
 
             {/* Taste Match Strip (no inner box) */}
             <div className="mt-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[var(--mv-text)] tabular-nums">
-                  {person.tasteMatch}% match
-                </span>
-                <span className="truncate text-xs text-[var(--mv-muted)]">
-                  {person.topGenres?.slice(0, 2).join(" · ")}
-                </span>
-              </div>
-              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--mv-border)]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)] transition-all duration-300"
-                  style={{ width: `${person.tasteMatch}%` }}
-                />
-              </div>
+              {isLockedPrivate ? (
+                <>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-1 font-medium text-[var(--mv-muted)]">
+                      <Lock className="h-3 w-3" />
+                      <span>Private account</span>
+                    </span>
+                    <span className="truncate text-xs text-[var(--mv-muted)]">
+                      Follow to unlock
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--mv-border)]" />
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[var(--mv-text)] tabular-nums">
+                      {person.tasteMatch}% match
+                    </span>
+                    <span className="truncate text-xs text-[var(--mv-muted)]">
+                      {person.topGenres?.slice(0, 2).join(" · ")}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--mv-border)]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)] transition-all duration-300"
+                      style={{ width: `${person.tasteMatch}%` }}
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
           {/* Bottom Row: Shared posters + Taste Fusion button */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-2 min-w-0">
-              {person.sharedFavorites && person.sharedFavorites.length > 0 ? (
+              {!isLockedPrivate && person.sharedFavorites && person.sharedFavorites.length > 0 ? (
                 <div className="flex -space-x-1.5 overflow-hidden">
                   {person.sharedFavorites.slice(0, 4).map((fav) => (
                     <img
                       key={fav.title}
-                      src={fav.poster}
+                      src={sanitizeImageUrl(fav.poster) || FALLBACK_POSTER}
                       alt={fav.title}
                       title={fav.title}
                       className="inline-block h-8 w-6 rounded-md border border-[var(--mv-card)] object-cover shadow-xs transition-transform duration-200 hover:scale-110"
                       onError={(e) => {
-                        e.currentTarget.src =
-                          "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+                        e.currentTarget.src = FALLBACK_POSTER;
                       }}
                     />
                   ))}
@@ -443,27 +482,29 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                 <div className="h-8 w-6 rounded-md border border-dashed border-[var(--mv-border)]" />
               )}
               <span className="text-[11px] font-medium text-[var(--mv-muted)] tabular-nums truncate">
-                {person.sharedFavorites?.length ?? 0} shared
+                {isLockedPrivate ? "Locked" : `${person.sharedFavorites?.length ?? 0} shared`}
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (onOpenFusion) {
-                  onOpenFusion(person.id);
-                } else if (onNavigate) {
-                  onNavigate("Taste Fusion");
-                } else {
-                  setActiveFusion(person);
-                }
-              }}
-              className="h-7 px-3 text-xs font-medium rounded-md inline-flex items-center gap-1.5 border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs transition-colors duration-150 hover:brightness-105 active:scale-95 shrink-0 cursor-pointer"
-            >
-              <Flame className="h-3.5 w-3.5 fill-[var(--mv-accent-deep)]" />
-              <span>Taste Fusion</span>
-            </button>
+            {!isLockedPrivate && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenFusion) {
+                    onOpenFusion(person.id);
+                  } else if (onNavigate) {
+                    onNavigate("Taste Fusion");
+                  } else {
+                    setActiveFusion(person);
+                  }
+                }}
+                className="h-7 px-3 text-xs font-medium rounded-md inline-flex items-center gap-1.5 border border-[var(--mv-accent)]/30 bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs transition-colors duration-150 hover:brightness-105 active:scale-95 shrink-0 cursor-pointer"
+              >
+                <Flame className="h-3.5 w-3.5 fill-[var(--mv-accent-deep)]" />
+                <span>Taste Fusion</span>
+              </button>
+            )}
           </div>
         </div>
       </article>
@@ -587,7 +628,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <img
-                    src={req.avatar}
+                    src={sanitizeImageUrl(req.avatar) || FALLBACK_AVATAR}
                     alt={req.name}
                     className="h-9 w-9 shrink-0 rounded-full border border-[var(--mv-border)] object-cover"
                   />
@@ -650,12 +691,11 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                 >
                   <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs border border-[var(--mv-border)]/60 transition-colors duration-200 group-hover:border-[var(--mv-accent)]/60">
                     <img
-                      src={item.poster}
+                      src={sanitizeImageUrl(item.poster) || FALLBACK_CIRCLE_POSTER}
                       alt={item.title}
                       loading="lazy"
                       onError={(e) => {
-                        e.currentTarget.src =
-                          "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
+                        e.currentTarget.src = FALLBACK_CIRCLE_POSTER;
                       }}
                       className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                     />
@@ -671,7 +711,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                           {(item.friends || []).slice(0, 3).map((f) => (
                             <img
                               key={f.id || f.name}
-                              src={f.avatar}
+                              src={sanitizeImageUrl(f.avatar) || FALLBACK_AVATAR}
                               alt={f.name}
                               title={f.name}
                               className="h-5 w-5 rounded-full object-cover ring-1 ring-[var(--mv-bg)] bg-black/20 shrink-0"

@@ -10,7 +10,7 @@ import {
 } from "./libraryStore";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
 import { API_BASE_URL, buildTmdbUrl, getAuthHeaders } from "./apiConfig";
-import { getSocialDirectory, searchUsers } from "./socialService";
+import { getProfile, getSocialDirectory, searchUsers } from "./socialService";
 import { getTodayDateString } from "../utils/completionDate";
 
 const PYTHON_API_URL = (import.meta.env?.VITE_PYTHON_API_URL || "")
@@ -330,13 +330,32 @@ async function performOpenFriendFusion(friendQuery, appActions) {
     return { ok: false, message: `Couldn't find friend "${friendQuery}"` };
   }
 
+  const targetProfile =
+    (await getProfile(matchedFriend.id).catch(() => null)) || matchedFriend;
+  const isLockedPrivate = Boolean(
+    targetProfile.isPrivate &&
+      !targetProfile.isFollowing &&
+      targetProfile.followStatus !== "accepted"
+  );
+  if (isLockedPrivate) {
+    const cleanHandle = String(
+      targetProfile.handle || targetProfile.username || friendQuery || "user"
+    )
+      .trim()
+      .replace(/^@/, "");
+    return {
+      ok: false,
+      message: `This account is private — Follow @${cleanHandle} to unlock Taste Fusion`,
+    };
+  }
+
   if (appActions.onOpenFusion) {
-    appActions.onOpenFusion(matchedFriend.id);
+    appActions.onOpenFusion(targetProfile.id || matchedFriend.id);
   } else {
     appActions.onNavigate?.("Taste Fusion");
   }
 
-  const firstName = (matchedFriend.name || friendQuery).split(" ")[0];
+  const firstName = (targetProfile.name || matchedFriend.name || friendQuery).split(" ")[0];
   return {
     ok: true,
     message: `Blending taste with ${firstName} ✓`,
@@ -597,7 +616,7 @@ function buildCompactContext(library, directory) {
     lovedTitles,
     dislikedTitles,
     topGenres,
-    libraryTitles,
+    libraryTitles: libraryTitles.slice(0, 200),
     friends,
   };
 }

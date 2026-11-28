@@ -12,6 +12,7 @@ const AUTH_STORAGE_KEY = "35mm_auth_session";
 const AUTH_EVENT = "35mm:auth-changed";
 const PENDING_GOOGLE_HANDLE_KEY = "35mm_pending_google_handle";
 const PENDING_HANDLE_KEY = "35mm_pending_handle";
+const PENDING_OAUTH_ROUTE_KEY = "35mm_oauth_pending_route";
 
 const EXISTING_HANDLES = new Set([
   "nrs",
@@ -166,6 +167,21 @@ async function syncSupabaseProfileRow(sbUser, explicitHandle = null) {
 
 let authListenerInitialized = false;
 
+function restorePendingOAuthRoute() {
+  if (typeof window === "undefined") return;
+  try {
+    const savedRoute = sessionStorage.getItem(PENDING_OAUTH_ROUTE_KEY);
+    if (!savedRoute) return;
+    sessionStorage.removeItem(PENDING_OAUTH_ROUTE_KEY);
+    if (savedRoute.startsWith("/")) {
+      window.history.replaceState({}, "", savedRoute);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+  } catch {
+    // ignore storage/history errors
+  }
+}
+
 /**
  * Initializes Supabase auth state listener on app boot so signed-in users stay logged in
  * across refreshes while preserving Guest demo sessions in sessionStorage.
@@ -185,6 +201,7 @@ export function initAuthListener() {
       if (data?.session?.user) {
         const mapped = mapSupabaseSession(data.session);
         setSession(mapped);
+        restorePendingOAuthRoute();
         await syncSupabaseProfileRow(data.session.user);
       } else {
         const current = getSession();
@@ -208,6 +225,9 @@ export function initAuthListener() {
     if (sbSession?.user) {
       const mapped = mapSupabaseSession(sbSession);
       setSession(mapped);
+      if (event === "SIGNED_IN" || event === "INITIAL_SESSION") {
+        restorePendingOAuthRoute();
+      }
       if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
         await syncSupabaseProfileRow(sbSession.user);
       }
@@ -500,6 +520,19 @@ export async function loginWithGoogle(chosenHandle = null) {
       }
     }
 
+    if (typeof window !== "undefined") {
+      try {
+        const { pathname, search } = window.location;
+        if (pathname && pathname !== "/") {
+          sessionStorage.setItem(PENDING_OAUTH_ROUTE_KEY, `${pathname}${search || ""}`);
+        } else {
+          sessionStorage.removeItem(PENDING_OAUTH_ROUTE_KEY);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -508,6 +541,13 @@ export async function loginWithGoogle(chosenHandle = null) {
     });
 
     if (error) {
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.removeItem(PENDING_OAUTH_ROUTE_KEY);
+        } catch {
+          // ignore
+        }
+      }
       throw new Error(error.message || "Unable to connect with Google.");
     }
     return { redirecting: true, url: data?.url };
@@ -577,6 +617,7 @@ export async function logout() {
     try {
       localStorage.removeItem(PENDING_GOOGLE_HANDLE_KEY);
       localStorage.removeItem(PENDING_HANDLE_KEY);
+      sessionStorage.removeItem(PENDING_OAUTH_ROUTE_KEY);
     } catch {
       // ignore
     }
@@ -609,6 +650,7 @@ export async function deleteAccount() {
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem("35mm-auth");
+      sessionStorage.removeItem(PENDING_OAUTH_ROUTE_KEY);
       localStorage.removeItem(AUTH_STORAGE_KEY);
       localStorage.removeItem("35mm_social_state");
       localStorage.removeItem("35mm_library");

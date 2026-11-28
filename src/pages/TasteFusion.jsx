@@ -9,14 +9,21 @@ import {
   SlidersHorizontal,
   Film,
   Share2,
+  Lock,
+  UserPlus,
 } from "lucide-react";
 import { currentUser, friendsList, allMedia } from "../data/mockData";
 import { getSocialDirectory, getProfile, subscribeSocial } from "../services/socialService";
 import { getLibrary, addWatchlistItems, subscribeLibrary } from "../services/libraryStore";
+import { isRealSupabaseUser } from "../services/authService";
 import { computeTasteFusion } from "../services/tasteFusionEngine";
 import { openMediaDetail } from "../services/mediaDetails";
 import { resolveMediaPoster, isInvalidPoster } from "../services/posterHydration";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import BlendStoryModal from "../components/BlendStoryModal";
+
+const EMPTY_OBJ = {};
+const EMPTY_ARR = [];
 
 /**
  * Poster Thumbnail with Lightweight Dynamic Hydration
@@ -33,15 +40,16 @@ function PosterThumbnail({ src, alt, title, item, className = "" }) {
     setHasError(false);
   }
 
-  const displaySrc = fallbackSrc || src;
+  const displaySrc = sanitizeImageUrl(fallbackSrc || src);
   const initial = (title || alt || "M").charAt(0).toUpperCase();
 
   const handleError = async () => {
     if (item && (!displaySrc || !displaySrc.includes("w342"))) {
       try {
         const resolved = await resolveMediaPoster(item);
-        if (resolved?.poster && resolved.poster !== displaySrc) {
-          setFallbackSrc(resolved.poster);
+        const safeResolved = sanitizeImageUrl(resolved?.poster);
+        if (safeResolved && safeResolved !== displaySrc) {
+          setFallbackSrc(safeResolved);
           return;
         }
       } catch {
@@ -82,16 +90,24 @@ export default function TasteFusion({
   onNavigate,
   onViewFriend,
 }) {
-  const [allFriends, setAllFriends] = useState(friendsList);
-  const [selectedFriendId, setSelectedFriendId] = useState(initialFriendId);
+  const isRealUser = isRealSupabaseUser();
+  const [allFriends, setAllFriends] = useState(() => (isRealUser ? [] : friendsList));
+  const [selectedFriendId, setSelectedFriendId] = useState(() => {
+    if (!isRealUser) return initialFriendId || "f1";
+    return initialFriendId && initialFriendId !== "f1" ? initialFriendId : "";
+  });
   const [prevPropFriendId, setPrevPropFriendId] = useState(initialFriendId);
   if (initialFriendId !== prevPropFriendId) {
     setPrevPropFriendId(initialFriendId);
-    setSelectedFriendId(initialFriendId);
+    if (!isRealUser || (initialFriendId && initialFriendId !== "f1")) {
+      setSelectedFriendId(initialFriendId || "");
+    }
   }
 
   const [userLibrary, setUserLibrary] = useState([]);
   const [viewerProfile, setViewerProfile] = useState(currentUser);
+  const [hasLoadedData, setHasLoadedData] = useState(false);
+  const [isHydratingFriend, setIsHydratingFriend] = useState(false);
   const [fusionResult, setFusionResult] = useState(null);
   const [showStoryModal, setShowStoryModal] = useState(false);
   const [viewMode, setViewMode] = useState("shelves"); // 'shelves' | 'ledger'
@@ -112,13 +128,23 @@ export default function TasteFusion({
   const [tabIndicatorStyle, setTabIndicatorStyle] = useState({ left: 0, width: 0 });
   const tabRefs = useRef({});
   const tabsContainerRef = useRef(null);
+  const hydratedProfilesRef = useRef(new Map());
+  const selectedFriendIdRef = useRef(selectedFriendId);
+  const lastCompletedFusionKeyRef = useRef("");
+  const inFlightFusionRef = useRef({ key: "", promise: null });
+  const [hydratedFriend, setHydratedFriend] = useState(null);
 
-  // Load directory & initial library
+  useEffect(() => {
+    selectedFriendIdRef.current = selectedFriendId;
+  }, [selectedFriendId]);
+
+  // Load directory, initial library, and initial target friend in one coordinated batch
   useEffect(() => {
     let active = true;
 
     async function loadData() {
       try {
+        const realMode = isRealSupabaseUser();
         const [dir, lib, prof] = await Promise.all([
           getSocialDirectory(),
           getLibrary(),
@@ -129,14 +155,69 @@ export default function TasteFusion({
         if (prof) {
           setViewerProfile(prof);
         }
-        if (dir && Array.isArray(dir.all) && dir.all.length > 0) {
-          setAllFriends(dir.all);
-          if (initialFriendId === "f1" && dir.all[0]?.isRealUser) {
-            setSelectedFriendId((prev) =>
-              prev === "f1" ? dir.all[0].id : prev
-            );
+
+        const pool = realMode
+          ? Array.isArray(dir?.following)
+            ? dir.following
+            : []
+          : Array.isArray(dir?.all) && dir.all.length > 0
+          ? dir.all
+          : friendsList;
+
+        const explicitFromProp =
+          initialFriendId && (!realMode || initialFriendId !== "f1")
+            ? initialFriendId
+            : "";
+        const currentSel = selectedFriendIdRef.current;
+        const explicitSel =
+          currentSel && (!realMode || currentSel !== "f1") ? currentSel : "";
+        const targetId = explicitSel || explicitFromProp || pool[0]?.id || "";
+
+        let resolvedTargetId = targetId;
+        let nextHydrated = null;
+
+        if (targetId) {
+          const cleanTarget = String(targetId).replace(/^@/, "").toLowerCase();
+          const candidate =
+            pool.find(
+              (f) =>
+                f.id === targetId ||
+                String(f.handle || "").replace(/^@/, "").toLowerCase() === cleanTarget
+            ) ||
+            (Array.isArray(dir?.all)
+              ? dir.all.find(
+                  (f) =>
+                    f.id === targetId ||
+                    String(f.handle || "").replace(/^@/, "").toLowerCase() === cleanTarget
+                )
+              : null);
+
+          if (realMode && (!candidate || candidate.isRealUser)) {
+            const detailed = await getProfile(targetId).catch(() => null);
+            if (!active) return;
+            if (detailed && !detailed.isOwnProfile) {
+              nextHydrated = detailed;
+              hydratedProfilesRef.current.set(targetId, detailed);
+              if (detailed.id) hydratedProfilesRef.current.set(detailed.id, detailed);
+              resolvedTargetId = detailed.id || targetId;
+            } else if (candidate) {
+              nextHydrated = candidate;
+              resolvedTargetId = candidate.id || targetId;
+            } else {
+              // Unknown or non-existent target in Supabase mode: fall back to first followed friend if any, else empty state
+              const fallbackFollowed = pool[0] || null;
+              nextHydrated = fallbackFollowed;
+              resolvedTargetId = fallbackFollowed?.id || "";
+            }
+          } else {
+            nextHydrated = candidate || null;
+            if (candidate?.id) resolvedTargetId = candidate.id;
           }
         }
+
+        setAllFriends(pool);
+        setSelectedFriendId(resolvedTargetId);
+        setHydratedFriend(nextHydrated);
         setUserLibrary(lib || []);
 
         const existingWatchlist = new Set(
@@ -147,12 +228,22 @@ export default function TasteFusion({
         setAddedWatchlistIds(existingWatchlist);
       } catch (err) {
         console.warn("[TasteFusion] loadData failed:", err);
+      } finally {
+        if (active) {
+          setHasLoadedData(true);
+        }
       }
     }
 
     loadData();
 
-    const unsubSocial = subscribeSocial(loadData);
+    const handleSocialUpdated = () => {
+      hydratedProfilesRef.current.clear();
+      lastCompletedFusionKeyRef.current = "";
+      inFlightFusionRef.current = { key: "", promise: null };
+      loadData();
+    };
+    const unsubSocial = subscribeSocial(handleSocialUpdated);
     const unsub = subscribeLibrary((updatedLib) => {
       setUserLibrary(updatedLib || []);
       const existingWatchlist = new Set(
@@ -174,15 +265,9 @@ export default function TasteFusion({
     return new Set(userLibrary.map((m) => (m.title || "").toLowerCase().trim()));
   }, [userLibrary]);
 
-  const [hydratedFriend, setHydratedFriend] = useState(null);
-
   const currentFriend = useMemo(() => {
-    const cleanSel = String(selectedFriendId || "").replace(/^@/, "").toLowerCase();
-    const found = allFriends.find(
-      (f) =>
-        f.id === selectedFriendId ||
-        String(f.handle || "").replace(/^@/, "").toLowerCase() === cleanSel
-    );
+    if (!selectedFriendId) return null;
+    const cleanSel = String(selectedFriendId).replace(/^@/, "").toLowerCase();
     if (
       hydratedFriend &&
       (hydratedFriend.id === selectedFriendId ||
@@ -190,63 +275,130 @@ export default function TasteFusion({
     ) {
       return hydratedFriend;
     }
-    return found || allFriends[0] || friendsList[0];
-  }, [allFriends, selectedFriendId, hydratedFriend]);
+    const found = allFriends.find(
+      (f) =>
+        f.id === selectedFriendId ||
+        String(f.handle || "").replace(/^@/, "").toLowerCase() === cleanSel
+    );
+    if (found) return found;
+    return isRealUser ? null : (allFriends[0] || friendsList[0]);
+  }, [allFriends, selectedFriendId, hydratedFriend, isRealUser]);
 
-  // Ensure real friend's full library_items are hydrated when selected directly (e.g. from profile/search)
-  useEffect(() => {
-    if (!selectedFriendId) return undefined;
-    let active = true;
-    const found = allFriends.find((f) => f.id === selectedFriendId);
-    if (!found || found.isRealUser) {
-      getProfile(selectedFriendId)
-        .then((prof) => {
-          if (active && prof && !prof.isOwnProfile) {
-            setHydratedFriend(prof);
-          }
-        })
-        .catch(() => {});
+  const selectableFriends = useMemo(() => {
+    if (!currentFriend) return allFriends;
+    if (allFriends.some((f) => f.id === currentFriend.id)) return allFriends;
+    return [currentFriend, ...allFriends];
+  }, [allFriends, currentFriend]);
+
+  const handleSelectFriend = async (nextId) => {
+    setSelectedFriendId(nextId);
+    if (!nextId) {
+      setHydratedFriend(null);
+      return;
     }
-    return () => {
-      active = false;
-    };
-  }, [selectedFriendId, allFriends]);
+    const cached = hydratedProfilesRef.current.get(nextId);
+    if (cached) {
+      setHydratedFriend(cached);
+      return;
+    }
+    const found = allFriends.find((f) => f.id === nextId);
+    if (!found || found.isRealUser) {
+      setIsHydratingFriend(true);
+      try {
+        const prof = await getProfile(nextId);
+        if (prof && !prof.isOwnProfile) {
+          hydratedProfilesRef.current.set(nextId, prof);
+          if (prof.id) hydratedProfilesRef.current.set(prof.id, prof);
+          setHydratedFriend(prof);
+        }
+      } catch {
+        // keep found
+      } finally {
+        setIsHydratingFriend(false);
+      }
+    } else {
+      setHydratedFriend(null);
+    }
+  };
 
-  // Compute fusion metrics
+  const isLockedPrivate = Boolean(
+    currentFriend &&
+      currentFriend.isPrivate &&
+      !currentFriend.isFollowing &&
+      currentFriend.followStatus !== "accepted"
+  );
+
+  // Deduplicated Taste Fusion computation (fires strictly once per friend selection/data change)
   useEffect(() => {
-    let active = true;
+    if (!hasLoadedData || isHydratingFriend || !currentFriend || isLockedPrivate) {
+      return undefined;
+    }
 
-    computeTasteFusion(userLibrary, currentFriend, allMedia)
+    const uKey = userLibrary
+      .map((i) => `${i.id || i.title}:${i.rating ?? ""}:${i.status || ""}`)
+      .join("|");
+    const fLib = Array.isArray(currentFriend.library) ? currentFriend.library : [];
+    const fKey = fLib
+      .map((i) => `${i.id || i.title}:${i.rating ?? ""}:${i.status || ""}`)
+      .join("|");
+    const fusionKey = `${currentFriend.id || currentFriend.handle || "f"}::${uKey}::${fKey}`;
+
+    if (lastCompletedFusionKeyRef.current === fusionKey) {
+      return undefined;
+    }
+
+    let active = true;
+    let promise;
+    if (inFlightFusionRef.current.key === fusionKey && inFlightFusionRef.current.promise) {
+      promise = inFlightFusionRef.current.promise;
+    } else {
+      promise = computeTasteFusion(userLibrary, currentFriend, allMedia);
+      inFlightFusionRef.current = { key: fusionKey, promise };
+    }
+
+    promise
       .then((res) => {
+        lastCompletedFusionKeyRef.current = fusionKey;
         if (active) {
           setFusionResult(res);
           setTonightPickIdx(0);
         }
       })
       .catch((err) => {
+        if (inFlightFusionRef.current.key === fusionKey) {
+          inFlightFusionRef.current = { key: "", promise: null };
+        }
         console.warn("[TasteFusion] computeTasteFusion failed:", err);
       });
 
     return () => {
       active = false;
     };
-  }, [userLibrary, currentFriend]);
+  }, [hasLoadedData, isHydratingFriend, userLibrary, currentFriend, isLockedPrivate]);
 
+  const effectiveFusionResult =
+    !currentFriend || isLockedPrivate ? null : fusionResult;
   const friendFirstName = currentFriend?.name?.split(" ")[0] || "Friend";
+  const friendHandle = String(
+    currentFriend?.handle || currentFriend?.username || "user"
+  )
+    .trim()
+    .replace(/^@/, "");
+
+  const overallMatchPct =
+    !currentFriend || isLockedPrivate
+      ? null
+      : effectiveFusionResult?.overallMatchPct ?? null;
+  const formatMatches = effectiveFusionResult?.formatMatches || EMPTY_OBJ;
+  const explainability = effectiveFusionResult?.explainability || EMPTY_OBJ;
+  const shelves = effectiveFusionResult?.shelves || EMPTY_OBJ;
 
   const {
-    overallMatchPct = 74,
-    formatMatches = {},
-    explainability = {},
-    shelves = {},
-  } = fusionResult || {};
-
-  const {
-    watchTogether = [],
-    stealFromFriend = [],
-    youLoveFriendHasntSeen = [],
-    mutualFavorites = [],
-    biggestDisagreements = [],
+    watchTogether = EMPTY_ARR,
+    stealFromFriend = EMPTY_ARR,
+    youLoveFriendHasntSeen = EMPTY_ARR,
+    mutualFavorites = EMPTY_ARR,
+    biggestDisagreements = EMPTY_ARR,
   } = shelves;
 
   const sharedItemsPool = useMemo(() => {
@@ -292,23 +444,34 @@ export default function TasteFusion({
   }, [formatMatches, sharedCount]);
 
   const storySharedStills = useMemo(() => {
-    if (sharedItemsPool.length > 0) return sharedItemsPool.slice(0, 6);
+    if (sharedItemsPool.length > 0) {
+      return sharedItemsPool.slice(0, 6).map((item) => ({
+        ...item,
+        poster: sanitizeImageUrl(item.poster),
+        backdrop: sanitizeImageUrl(item.backdrop || item.poster),
+      }));
+    }
     const fallbackPool = [...watchTogether, ...stealFromFriend];
     return fallbackPool.slice(0, 4).map((item) => {
       const key = (item?.title || "").toLowerCase().trim();
       const catalogMatch = allMedia.find(
         (m) => (m.title || "").toLowerCase().trim() === key
       );
+      const safePoster = sanitizeImageUrl(
+        posterOverrides[key] || item.poster || catalogMatch?.poster
+      );
       return {
         ...item,
-        poster: posterOverrides[key] || item.poster || catalogMatch?.poster,
-        backdrop: item.backdrop || catalogMatch?.backdrop || posterOverrides[key] || item.poster,
+        poster: safePoster,
+        backdrop:
+          sanitizeImageUrl(item.backdrop || catalogMatch?.backdrop) || safePoster,
       };
     });
   }, [sharedItemsPool, watchTogether, stealFromFriend, posterOverrides]);
 
   // Lightweight poster-hydration across all shelf items
   useEffect(() => {
+    if (!currentFriend || isLockedPrivate) return undefined;
     let active = true;
     const allItems = [
       ...watchTogether,
@@ -324,10 +487,11 @@ export default function TasteFusion({
       if (!item.poster || isInvalidPoster(item.poster)) {
         try {
           const resolved = await resolveMediaPoster(item);
-          if (active && resolved?.poster) {
+          const safePoster = sanitizeImageUrl(resolved?.poster);
+          if (active && safePoster) {
             setPosterOverrides((prev) => {
-              if (prev[key] === resolved.poster) return prev;
-              return { ...prev, [key]: resolved.poster };
+              if (prev[key] === safePoster) return prev;
+              return { ...prev, [key]: safePoster };
             });
           }
         } catch {
@@ -339,7 +503,7 @@ export default function TasteFusion({
     return () => {
       active = false;
     };
-  }, [watchTogether, stealFromFriend, youLoveFriendHasntSeen, mutualFavorites, biggestDisagreements]);
+  }, [currentFriend, isLockedPrivate, watchTogether, stealFromFriend, youLoveFriendHasntSeen, mutualFavorites, biggestDisagreements]);
 
   const handleAddWatchlist = async (e, item) => {
     e.stopPropagation();
@@ -359,14 +523,17 @@ export default function TasteFusion({
     }
   };
 
-  // Tonight's Pick candidate pool (always >= 4 candidates)
+  // Tonight's Pick candidate pool (never computed for locked private or missing friend)
   const tonightCandidates = useMemo(() => {
+    if (!currentFriend || isLockedPrivate || !effectiveFusionResult) return [];
     if (watchTogether.length >= 4) return watchTogether;
-    const combined = [...watchTogether, ...stealFromFriend];
-    return combined.length > 0 ? combined : [{ title: "Arrival", year: 2016, category: "Movies", genres: ["Sci-Fi"] }];
-  }, [watchTogether, stealFromFriend]);
+    return [...watchTogether, ...stealFromFriend];
+  }, [currentFriend, isLockedPrivate, effectiveFusionResult, watchTogether, stealFromFriend]);
 
-  const tonightPick = tonightCandidates[tonightPickIdx % tonightCandidates.length];
+  const tonightPick =
+    tonightCandidates.length > 0
+      ? tonightCandidates[tonightPickIdx % tonightCandidates.length]
+      : null;
   const tonightPickTitleKey = (tonightPick?.title || "").toLowerCase().trim();
   const isTonightPickInWatchlist =
     userLibraryTitles.has(tonightPickTitleKey) || addedWatchlistIds.has(tonightPickTitleKey);
@@ -528,6 +695,17 @@ export default function TasteFusion({
     };
   }, [viewMode, allMixItems.length]);
 
+  const safeViewerAvatar =
+    sanitizeImageUrl(viewerProfile.avatar) || currentUser.avatar;
+  const safeFriendAvatar =
+    sanitizeImageUrl(currentFriend?.avatar) || currentUser.avatar;
+  const canShareBlend = Boolean(
+    hasLoadedData && currentFriend && !isLockedPrivate && overallMatchPct !== null
+  );
+  const safeTonightBackdrop = sanitizeImageUrl(
+    posterOverrides[tonightPickTitleKey] || tonightPick?.poster
+  );
+
   return (
     <div className="max-w-6xl mx-auto px-4 md:px-8 overflow-x-clip w-full space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none pb-32 md:pb-12">
       {/* Top Action Row */}
@@ -548,14 +726,128 @@ export default function TasteFusion({
 
         <button
           type="button"
-          onClick={() => setShowStoryModal(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/35 bg-gradient-to-b from-[#e11d48] to-[#be123c] px-3.5 py-1.5 text-xs font-bold text-white shadow-[0_0_24px_-4px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all hover:brightness-105 active:scale-95 outline-none focus:outline-none cursor-pointer shrink-0"
+          disabled={!canShareBlend}
+          onClick={() => {
+            if (canShareBlend) setShowStoryModal(true);
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-full border border-rose-400/35 bg-gradient-to-b from-[#e11d48] to-[#be123c] px-3.5 py-1.5 text-xs font-bold text-white shadow-[0_0_24px_-4px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all outline-none focus:outline-none shrink-0 ${
+            canShareBlend
+              ? "hover:brightness-105 active:scale-95 cursor-pointer"
+              : "opacity-45 cursor-not-allowed"
+          }`}
         >
           <Share2 className="h-3.5 w-3.5" />
           <span>Share Story</span>
         </button>
       </div>
 
+      {/* Loading State */}
+      {!hasLoadedData && (
+        <div className="py-20 text-center text-sm text-[var(--mv-muted)]">
+          <RotateCw className="h-5 w-5 animate-spin mx-auto mb-2 opacity-50" />
+          <span>Loading Taste Fusion...</span>
+        </div>
+      )}
+
+      {/* Empty State: Real user with 0 friends */}
+      {hasLoadedData && !currentFriend && (
+        <section className="py-16 sm:py-24 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
+            <UserPlus className="h-5 w-5 text-[var(--mv-accent-deep)]" />
+          </div>
+          <h2 className="mt-4 text-base font-bold text-[var(--mv-text)]">
+            Follow a friend to unlock Taste Fusion
+          </h2>
+          <p className="mx-auto mt-1 max-w-sm text-xs text-[var(--mv-muted)]">
+            Compare compatibility scores, shared favourites, and tonight&apos;s picks once you follow someone.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate?.("Friends")}
+            className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 px-4 py-2 text-xs font-semibold shadow-xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Find friends</span>
+          </button>
+        </section>
+      )}
+
+      {/* Locked Private Account State */}
+      {hasLoadedData && currentFriend && isLockedPrivate && (
+        <>
+          <section className="space-y-6 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="relative inline-flex items-center shrink-0">
+                <img
+                  src={safeViewerAvatar}
+                  alt={viewerProfile.name || currentUser.name}
+                  className="h-10 w-10 rounded-full ring-2 ring-[#e11d48]/80 border-2 border-[var(--mv-bg)] object-cover shadow-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => onViewFriend?.(currentFriend.id)}
+                  title={`View ${currentFriend.name}'s Profile`}
+                  className="-ml-3 focus-visible:ring-2 focus-visible:ring-white/80 rounded-full focus:outline-none"
+                >
+                  <img
+                    src={safeFriendAvatar}
+                    alt={currentFriend.name}
+                    className="h-10 w-10 rounded-full ring-2 ring-zinc-300 dark:ring-white/85 border-2 border-[var(--mv-bg)] object-cover shadow-xs hover:opacity-90 transition-opacity duration-150"
+                  />
+                </button>
+              </div>
+
+              <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[var(--mv-text)] inline-flex flex-wrap items-center gap-2 min-w-0">
+                <span className="truncate">{viewerProfile.name || currentUser.name}</span>
+                <span className="text-[var(--mv-muted)] font-normal">×</span>
+                <div className="relative inline-flex items-center group cursor-pointer">
+                  <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 text-[var(--mv-text)] group-hover:text-[#e11d48]">
+                    {currentFriend.name}
+                    <ChevronDown className="h-4 w-4 text-[var(--mv-muted)] group-hover:text-[#e11d48] transition-colors duration-150" />
+                  </span>
+                  <select
+                    value={selectedFriendId}
+                    onChange={(e) => handleSelectFriend(e.target.value)}
+                    aria-label="Switch friend"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
+                  >
+                    {selectableFriends.map((f) => (
+                      <option key={f.id} value={f.id} className="bg-[var(--mv-card)] text-[var(--mv-text)]">
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </h1>
+            </div>
+          </section>
+
+          <section className="py-16 sm:py-20 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
+              <Lock className="h-5 w-5 text-[var(--mv-text)]" />
+            </div>
+            <h2 className="mt-4 text-base font-bold text-[var(--mv-text)]">
+              This account is private — Follow @{friendHandle} to unlock Taste Fusion
+            </h2>
+            <p className="mx-auto mt-1 max-w-sm text-xs text-[var(--mv-muted)]">
+              Taste Fusion compatibility and shared shelves are hidden until your follow request is accepted.
+            </p>
+            {onViewFriend && (
+              <button
+                type="button"
+                onClick={() => onViewFriend(currentFriend.id)}
+                className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 px-4 py-2 text-xs font-semibold shadow-xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+              >
+                <span>View @{friendHandle}</span>
+              </button>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* Active Unlocked Taste Fusion */}
+      {hasLoadedData && currentFriend && !isLockedPrivate && (
+        <>
       {/* 1. BALANCED 12-COLUMN HERO GRID */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pb-4">
         {/* Left Column (lg:col-span-7) */}
@@ -564,7 +856,7 @@ export default function TasteFusion({
           <div className="flex items-center gap-3">
             <div className="relative inline-flex items-center shrink-0">
               <img
-                src={viewerProfile.avatar || currentUser.avatar}
+                src={safeViewerAvatar}
                 alt={viewerProfile.name || currentUser.name}
                 className="h-10 w-10 rounded-full ring-2 ring-[#e11d48]/80 border-2 border-[var(--mv-bg)] object-cover shadow-xs"
               />
@@ -575,7 +867,7 @@ export default function TasteFusion({
                 className="-ml-3 focus-visible:ring-2 focus-visible:ring-white/80 rounded-full focus:outline-none"
               >
                 <img
-                  src={currentFriend.avatar}
+                  src={safeFriendAvatar}
                   alt={currentFriend.name}
                   className="h-10 w-10 rounded-full ring-2 ring-zinc-300 dark:ring-white/85 border-2 border-[var(--mv-bg)] object-cover shadow-xs hover:opacity-90 transition-opacity duration-150"
                 />
@@ -592,11 +884,11 @@ export default function TasteFusion({
                 </span>
                 <select
                   value={selectedFriendId}
-                  onChange={(e) => setSelectedFriendId(e.target.value)}
+                  onChange={(e) => handleSelectFriend(e.target.value)}
                   aria-label="Switch friend"
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
                 >
-                  {allFriends.map((f) => (
+                  {selectableFriends.map((f) => (
                     <option key={f.id} value={f.id} className="bg-[var(--mv-card)] text-[var(--mv-text)]">
                       {f.name}
                     </option>
@@ -615,7 +907,7 @@ export default function TasteFusion({
                   '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
               }}
             >
-              {overallMatchPct}%
+              {overallMatchPct !== null ? `${overallMatchPct}%` : "—"}
             </span>
             <span className="font-space-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#e11d48]">
               TASTE MATCH
@@ -649,8 +941,8 @@ export default function TasteFusion({
               <div
                 className="absolute inset-0 bg-cover bg-center blur-2xl opacity-15 pointer-events-none transition-all duration-700 ease-out scale-110"
                 style={{
-                  backgroundImage: (posterOverrides[tonightPickTitleKey] || tonightPick.poster)
-                    ? `url(${posterOverrides[tonightPickTitleKey] || tonightPick.poster})`
+                  backgroundImage: safeTonightBackdrop
+                    ? `url(${safeTonightBackdrop})`
                     : undefined,
                 }}
               />
@@ -1138,20 +1430,24 @@ export default function TasteFusion({
         )}
       </div>
 
-      <BlendStoryModal
-        open={showStoryModal}
-        onClose={() => setShowStoryModal(false)}
-        matchPct={overallMatchPct}
-        userAName={viewerProfile.name || currentUser.name}
-        userBName={currentFriend.name}
-        userAAvatar={viewerProfile.avatar || currentUser.avatar}
-        userBAvatar={currentFriend.avatar}
-        shareHandle={currentFriend.handle || currentFriend.username || currentFriend.id}
-        sharedCount={sharedCount}
-        sharedStills={storySharedStills}
-        topSharedTitle={topSharedTitle}
-        formatLine={formatStatsOnly}
-      />
+      {canShareBlend && (
+        <BlendStoryModal
+          open={showStoryModal}
+          onClose={() => setShowStoryModal(false)}
+          matchPct={overallMatchPct}
+          userAName={viewerProfile.name || currentUser.name}
+          userBName={currentFriend.name}
+          userAAvatar={safeViewerAvatar}
+          userBAvatar={safeFriendAvatar}
+          shareHandle={currentFriend.handle || currentFriend.username || currentFriend.id}
+          sharedCount={sharedCount}
+          sharedStills={storySharedStills}
+          topSharedTitle={topSharedTitle}
+          formatLine={formatStatsOnly}
+        />
+      )}
+        </>
+      )}
     </div>
   );
 }

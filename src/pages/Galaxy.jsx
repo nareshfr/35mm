@@ -51,7 +51,19 @@ function getRadialGlowTexture(colorHex) {
   return texture;
 }
 
-export default function Galaxy({ initialGenre = null }) {
+function disposeNodeEntry(entry) {
+  if (!entry) return;
+  entry.geometries?.forEach((geo) => geo?.dispose?.());
+  entry.materials?.forEach((mat) => mat?.dispose?.());
+  if (entry.c2dObj && entry.group) {
+    entry.group.remove(entry.c2dObj);
+  }
+  if (entry.labelEl) {
+    entry.labelEl.remove();
+  }
+}
+
+export default function Galaxy({ initialGenre = null, onNavigate }) {
   const fgRef = useRef();
   const containerRef = useRef();
 
@@ -81,6 +93,7 @@ export default function Galaxy({ initialGenre = null }) {
   const dragStartPosRef = useRef({ x: 0, y: 0, z: 0 });
   const isDraggingRef = useRef(false);
   const lastReheatRef = useRef(0);
+  const autoRotateBlockedRef = useRef(Boolean(initialGenre));
 
   const [libraryItems, setLibraryItems] = useState([]);
   const [graphData, setGraphData] = useState({ nodes: [], links: [], genreClusters: [] });
@@ -207,18 +220,23 @@ export default function Galaxy({ initialGenre = null }) {
     return () => window.removeEventListener("mousemove", onMouseMove);
   }, []);
 
+  const hasGraphNodes = !loading && graphData.nodes.length > 0;
+
   // OrbitControls setup, canvas pointer-events guarantee, and background starfield dust
   useEffect(() => {
-    if (!fgRef.current) return;
+    if (!hasGraphNodes || !fgRef.current) return;
     const fg = fgRef.current;
     const controls = fg.controls();
+    let handleOrbitStart = null;
+    let handleOrbitEnd = null;
+
     if (controls) {
       controls.enableRotate = true;
       controls.enableZoom = true;
       controls.enablePan = true;
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
-      controls.autoRotate = true;
+      controls.autoRotate = !autoRotateBlockedRef.current && !isDraggingRef.current;
       controls.autoRotateSpeed = 0.35;
       controls.rotateSpeed = 0.8;
       controls.zoomSpeed = 1.0;
@@ -226,11 +244,11 @@ export default function Galaxy({ initialGenre = null }) {
       controls.minDistance = 80;
       controls.maxDistance = 900;
 
-      const handleOrbitStart = () => {
+      handleOrbitStart = () => {
         controls.autoRotate = false;
       };
-      const handleOrbitEnd = () => {
-        if (!hoveredNode && !selectedGenre) {
+      handleOrbitEnd = () => {
+        if (!autoRotateBlockedRef.current && !isDraggingRef.current) {
           controls.autoRotate = true;
         }
       };
@@ -246,9 +264,13 @@ export default function Galaxy({ initialGenre = null }) {
     }
 
     const scene = fg.scene();
-    let animId;
+    let animId = null;
+    let starsGeo = null;
+    let starsMat = null;
+    let starField = null;
+
     if (scene) {
-      const starsGeo = new THREE.BufferGeometry();
+      starsGeo = new THREE.BufferGeometry();
       const starCount = 450;
       const starPositions = new Float32Array(starCount * 3);
 
@@ -259,7 +281,7 @@ export default function Galaxy({ initialGenre = null }) {
       }
 
       starsGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-      const starsMat = new THREE.PointsMaterial({
+      starsMat = new THREE.PointsMaterial({
         color: 0x94a3b8,
         size: 1.5,
         transparent: true,
@@ -267,7 +289,7 @@ export default function Galaxy({ initialGenre = null }) {
         depthWrite: false,
       });
 
-      const starField = new THREE.Points(starsGeo, starsMat);
+      starField = new THREE.Points(starsGeo, starsMat);
       scene.add(starField);
       starFieldRef.current = starField;
 
@@ -286,22 +308,31 @@ export default function Galaxy({ initialGenre = null }) {
         animId = requestAnimationFrame(animateParallax);
       };
       animId = requestAnimationFrame(animateParallax);
-
-      return () => {
-        cancelAnimationFrame(animId);
-        scene.remove(starField);
-        starsGeo.dispose();
-        starsMat.dispose();
-        starFieldRef.current = null;
-      };
     }
-  }, [loading, hoveredNode, selectedGenre]);
+
+    return () => {
+      if (controls && handleOrbitStart && handleOrbitEnd) {
+        controls.removeEventListener("start", handleOrbitStart);
+        controls.removeEventListener("end", handleOrbitEnd);
+      }
+      if (animId) {
+        cancelAnimationFrame(animId);
+      }
+      if (scene && starField) {
+        scene.remove(starField);
+      }
+      starsGeo?.dispose();
+      starsMat?.dispose();
+      starFieldRef.current = null;
+    };
+  }, [hasGraphNodes]);
 
   // Pause auto-rotation when user interacts with a star or selects a genre
   useEffect(() => {
+    autoRotateBlockedRef.current = Boolean(hoveredNode || selectedGenre);
     const controls = fgRef.current?.controls();
     if (!controls) return;
-    controls.autoRotate = !hoveredNode && !selectedGenre && !isDraggingRef.current;
+    controls.autoRotate = !autoRotateBlockedRef.current && !isDraggingRef.current;
   }, [hoveredNode, selectedGenre]);
 
   // 3D physics setup and default widescreen camera framing (guarded by hasInitializedRef)
@@ -377,10 +408,11 @@ export default function Galaxy({ initialGenre = null }) {
     group.add(hitMesh);
 
     // 4. Optional hairline orbital ring for Shows
+    let ringGeo = null;
     let showRingMat = null;
     if (node.type === "show") {
       const ringRadius = coreRadius + 1.6;
-      const ringGeo = new THREE.RingGeometry(ringRadius, ringRadius + 0.25, 32);
+      ringGeo = new THREE.RingGeometry(ringRadius, ringRadius + 0.25, 32);
       showRingMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color(node.color || "#38bdf8"),
         side: THREE.DoubleSide,
@@ -427,18 +459,58 @@ export default function Galaxy({ initialGenre = null }) {
     c2dObj.position.set(0, -glowSize * 0.48 - 2, 0);
     group.add(c2dObj);
 
-    // Store in nodeRefsMap for imperative, zero-jitter styling updates
+    const prevEntry = nodeRefsMap.current.get(node.id);
+    if (prevEntry) {
+      disposeNodeEntry(prevEntry);
+    }
+
+    // Store in nodeRefsMap for imperative, zero-jitter styling updates & unmount disposal
     nodeRefsMap.current.set(node.id, {
       coreMat,
       glowMat,
       showRingMat,
       labelEl: el,
+      c2dObj,
       group,
       node,
+      geometries: ringGeo ? [coreGeo, hitGeo, ringGeo] : [coreGeo, hitGeo],
+      materials: showRingMat
+        ? [coreMat, glowMat, hitMat, showRingMat]
+        : [coreMat, glowMat, hitMat],
     });
 
     return group;
   }, []);
+
+  // Prune disposed node resources when titles are removed from graphData
+  useEffect(() => {
+    const activeIds = new Set(graphData.nodes.map((n) => n.id));
+    nodeRefsMap.current.forEach((entry, id) => {
+      if (!activeIds.has(id)) {
+        disposeNodeEntry(entry);
+        nodeRefsMap.current.delete(id);
+      }
+    });
+  }, [graphData.nodes]);
+
+  // Dispose Three.js geometries, materials, CSS2D DOM nodes, and glow textures on unmount
+  useEffect(() => {
+    const nodeRefs = nodeRefsMap.current;
+    return () => {
+      nodeRefs.forEach((entry) => disposeNodeEntry(entry));
+      nodeRefs.clear();
+
+      extraRenderers.forEach((renderer) => {
+        if (renderer?.domElement) {
+          renderer.domElement.replaceChildren();
+          renderer.domElement.remove();
+        }
+      });
+
+      glowTextureCache.forEach((texture) => texture?.dispose?.());
+      glowTextureCache.clear();
+    };
+  }, [extraRenderers]);
 
   // Imperatively update node & link visual states with ZERO re-simulation or physics restarts
   useEffect(() => {
@@ -854,8 +926,34 @@ export default function Galaxy({ initialGenre = null }) {
         />
       )}
 
+      {/* 0-Title Empty State Overlay */}
+      {!loading && graphData.nodes.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center px-6">
+          <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-4 rounded-3xl border border-white/10 bg-black/75 px-7 py-8 text-center shadow-2xl backdrop-blur-xl">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-rose-500/30 bg-rose-500/15 shadow-[0_0_24px_rgba(244,63,94,0.28)]">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-400 shadow-[0_0_10px_#fb7185]" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-sm font-semibold tracking-tight text-white">
+                Your Taste Galaxy is empty
+              </h2>
+              <p className="text-xs leading-relaxed text-white/65">
+                Log movies or shows to map your 3D Taste Galaxy
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate?.("My Library")}
+              className="rounded-full bg-rose-500 px-5 py-2 text-xs font-semibold text-white shadow-[0_0_20px_rgba(244,63,94,0.35)] transition-all hover:bg-rose-400 active:scale-95 cursor-pointer"
+            >
+              Go to Library
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Bottom-Center Floating HUD */}
-      <div className="pointer-events-none absolute bottom-20 md:bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 max-w-[calc(100vw-1.5rem)]">
+      <div className="pointer-events-none absolute bottom-24 md:bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 max-w-[calc(100vw-1.5rem)]">
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 rounded-2xl border border-white/10 bg-black/75 p-1 sm:p-1.5 shadow-2xl backdrop-blur-xl">
           {/* Medium Filter Toggle */}
           <div className="flex items-center rounded-xl bg-white/5 p-0.5 text-xs">

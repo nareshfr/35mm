@@ -17,6 +17,14 @@ function isUuid(val) {
   return UUID_REGEX.test(String(val || "").trim());
 }
 
+// Explicit public columns for `public.profiles` — never select `email` for other users.
+const PUBLIC_PROFILE_COLUMNS =
+  "id, handle, display_name, bio, archetype, primary_medium, avatar_url, banner_url, is_private, wrap_public, pinned_media_ids, created_at";
+
+function escapeIlikeLiteral(val) {
+  return String(val || "").replace(/([%_\\])/g, "\\$1");
+}
+
 // Optimistic follow overrides for real Supabase user IDs (`targetUserId -> 'accepted' | 'pending' | null`)
 const sbFollowOverrides = new Map();
 
@@ -151,7 +159,10 @@ function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
     bio: row?.bio ?? (isOwn ? currentUser.bio : "") ?? "",
     archetype: row?.archetype || "",
     primaryMedium: row?.primary_medium ?? currentUser.primaryMedium ?? "Movies",
-    avatar: sanitizeImageUrl(row?.avatar_url) || sanitizeImageUrl(sbUser?.avatar) || currentUser.avatar,
+    avatar:
+      sanitizeImageUrl(row?.avatar_url) ||
+      (isOwn ? sanitizeImageUrl(sbUser?.avatar) : "") ||
+      currentUser.avatar,
     banner: sanitizeImageUrl(row?.banner_url) || currentUser.banner,
     isPrivate: Boolean(row?.is_private),
     wrapPublic: row?.wrap_public !== undefined ? Boolean(row.wrap_public) : true,
@@ -362,11 +373,11 @@ function getAllMockUsers() {
 async function buildSupabaseUsersList(sbUser, filterQuery = "") {
   let profileQuery = supabase
     .from("profiles")
-    .select("*")
+    .select(PUBLIC_PROFILE_COLUMNS)
     .neq("id", sbUser.id)
     .limit(20);
 
-  const q = String(filterQuery || "").trim().replace(/^@/, "");
+  const q = escapeIlikeLiteral(String(filterQuery || "").trim().replace(/^@/, ""));
   if (q) {
     profileQuery = profileQuery.or(`handle.ilike.%${q}%,display_name.ilike.%${q}%`);
   }
@@ -454,8 +465,9 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
         };
       });
 
-    const userLib = libByUser.get(row.id) || [];
-    const tasteMatch = computeTasteMatchQuick(myLib, userLib);
+    const isPrivateLocked = Boolean(row.is_private && !isFol);
+    const userLib = isPrivateLocked ? [] : (libByUser.get(row.id) || []);
+    const tasteMatch = isPrivateLocked ? null : computeTasteMatchQuick(myLib, userLib);
 
     return mapSupabaseProfileRow(
       row,
@@ -597,12 +609,14 @@ export async function getProfile(idOrHandle) {
   const isOwnTarget =
     !idOrHandle ||
     idOrHandle === currentUser.id ||
-    (sbUser && (idOrHandle === sbUser.id || normalizeIdentifier(idOrHandle) === sbUser.username));
+    (sbUser &&
+      (idOrHandle === sbUser.id ||
+        normalizeIdentifier(idOrHandle) === normalizeIdentifier(sbUser.username)));
 
   if (sbUser && isOwnTarget) {
     try {
       const [profRes, followsRes] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", sbUser.id).maybeSingle(),
+        supabase.from("profiles").select(PUBLIC_PROFILE_COLUMNS).eq("id", sbUser.id).maybeSingle(),
         supabase
           .from("follows")
           .select("follower_id, following_id, status")
@@ -645,11 +659,11 @@ export async function getProfile(idOrHandle) {
   // Real Supabase Friend Profile lookup (by UUID or handle)
   if (sbUser && idOrHandle && !isOwnTarget) {
     try {
-      let query = supabase.from("profiles").select("*");
+      let query = supabase.from("profiles").select(PUBLIC_PROFILE_COLUMNS);
       if (isUuid(idOrHandle)) {
         query = query.eq("id", idOrHandle);
       } else {
-        query = query.ilike("handle", normalizeIdentifier(idOrHandle));
+        query = query.ilike("handle", escapeIlikeLiteral(normalizeIdentifier(idOrHandle)));
       }
       const { data: row, error } = await query.maybeSingle();
 
@@ -688,7 +702,7 @@ export async function getProfile(idOrHandle) {
             ? libRes.data.map(mapDbRowToUiItem)
             : [];
 
-        const tasteMatch = canViewLib ? computeTasteMatchQuick(myLib, mappedLib) : 75;
+        const tasteMatch = canViewLib ? computeTasteMatchQuick(myLib, mappedLib) : null;
 
         return mapSupabaseProfileRow(
           row,
@@ -710,7 +724,11 @@ export async function getProfile(idOrHandle) {
     }
   }
 
-  const user = findUser(idOrHandle) || currentUser;
+  const matchedMock = findUser(idOrHandle);
+  if (sbUser && idOrHandle && !isOwnTarget && !matchedMock) {
+    return null;
+  }
+  const user = matchedMock || currentUser;
   const overrides = state.profileOverrides[user.id] || {};
 
   const isCurrent = user.id === currentUser.id;
@@ -789,7 +807,7 @@ export async function getMutualFollowers(idOrHandle) {
       if (mutualIds.length === 0) return [];
       const { data: profiles } = await supabase
         .from("profiles")
-        .select("*")
+        .select(PUBLIC_PROFILE_COLUMNS)
         .in("id", mutualIds);
 
       return (profiles || []).map((p) => ({
@@ -850,7 +868,10 @@ export async function isFollowing(idOrHandle) {
 
 async function fetchProfilesForIds(ids, sbUser, myFollowingSet) {
   if (!Array.isArray(ids) || ids.length === 0) return [];
-  const { data: profiles } = await supabase.from("profiles").select("*").in("id", ids);
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select(PUBLIC_PROFILE_COLUMNS)
+    .in("id", ids);
   return (profiles || []).map((p) => ({
     id: p.id,
     name: p.display_name || p.handle,
@@ -1279,7 +1300,7 @@ export async function updateProfile(updates = {}) {
       .from("profiles")
       .update(dbUpdates)
       .eq("id", sbUser.id)
-      .select()
+      .select(PUBLIC_PROFILE_COLUMNS)
       .maybeSingle();
 
     if (error) {
@@ -1306,7 +1327,7 @@ export async function updateProfile(updates = {}) {
           },
           { onConflict: "id" }
         )
-        .select()
+        .select(PUBLIC_PROFILE_COLUMNS)
         .single();
       if (upsertErr) {
         if (upsertErr.code === "23505") {

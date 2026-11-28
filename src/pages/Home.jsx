@@ -38,7 +38,13 @@ import {
 } from "../services/libraryStore";
 import { isRealSupabaseUser } from "../services/authService";
 import { openMediaDetail } from "../services/mediaDetails";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import GlobalTrendingModal from "../components/GlobalTrendingModal";
+
+const FALLBACK_POSTER =
+  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+const FALLBACK_CIRCLE_POSTER =
+  "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
 
 function formatRelativeActivityTime(iso, nowMs) {
   if (!iso) return "recent";
@@ -187,7 +193,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     const posters = (
       overlap.length > 0 ? overlap : friendFavs.length > 0 ? friendFavs : friendLib
     )
-      .filter((m) => m?.poster)
+      .filter((m) => Boolean(sanitizeImageUrl(m?.poster)))
       .slice(0, 4);
 
     const genresList = Array.isArray(best.topGenres) ? best.topGenres.slice(0, 2) : [];
@@ -518,12 +524,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         {/* Poster Thumbnail (No Video Player Overlay) */}
                         <div className="relative h-full w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
                           <img
-                            src={item.poster}
+                            src={sanitizeImageUrl(item.poster) || FALLBACK_POSTER}
                             alt={item.title}
                             className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                             onError={(e) => {
-                              e.target.src =
-                                "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+                              e.target.src = FALLBACK_POSTER;
                             }}
                           />
                         </div>
@@ -656,12 +661,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                           {/* Poster Thumbnail */}
                           <div className="relative h-full w-20 shrink-0 overflow-hidden rounded-xl bg-black/40">
                             <img
-                              src={item.poster}
+                              src={sanitizeImageUrl(item.poster) || FALLBACK_POSTER}
                               alt={item.title}
                               className="h-full w-full object-cover pointer-events-none transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                               onError={(e) => {
-                                e.target.src =
-                                  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+                                e.target.src = FALLBACK_POSTER;
                               }}
                             />
                           </div>
@@ -846,13 +850,12 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       >
                         <div className="relative aspect-[2/3] w-full overflow-hidden bg-black/40">
                           <img
-                            src={item.poster}
+                            src={sanitizeImageUrl(item.poster) || FALLBACK_POSTER}
                             alt={item.title}
                             loading="lazy"
                             className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                             onError={(e) => {
-                              e.currentTarget.src =
-                                "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+                              e.currentTarget.src = FALLBACK_POSTER;
                             }}
                           />
 
@@ -943,12 +946,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   >
                     <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs border border-[var(--mv-border)]/60 transition-colors duration-200 group-hover:border-[var(--mv-accent)]/60">
                       <img
-                        src={item.poster}
+                        src={sanitizeImageUrl(item.poster) || FALLBACK_CIRCLE_POSTER}
                         alt={item.title}
                         loading="lazy"
                         onError={(e) => {
-                          e.currentTarget.src =
-                            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
+                          e.currentTarget.src = FALLBACK_CIRCLE_POSTER;
                         }}
                         className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
                       />
@@ -964,7 +966,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                             {(item.friends || []).slice(0, 3).map((f) => (
                               <img
                                 key={f.id || f.name}
-                                src={f.avatar}
+                                src={sanitizeImageUrl(f.avatar) || currentUser.avatar}
                                 alt={f.name}
                                 title={f.name}
                                 className="h-5 w-5 rounded-full object-cover ring-1 ring-[var(--mv-bg)] bg-black/20 shrink-0"
@@ -1019,7 +1021,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     className="group -mx-1.5 flex cursor-pointer items-center gap-3 rounded-xl px-1.5 py-2.5 transition-colors hover:bg-[var(--mv-accent-bg)]/30"
                   >
                     <img
-                      src={activity.avatar}
+                      src={sanitizeImageUrl(activity.avatar) || currentUser.avatar}
                       alt={activity.name}
                       className="h-8 w-8 shrink-0 rounded-full border border-[var(--mv-border)] object-cover shadow-2xs"
                     />
@@ -1108,12 +1110,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     {topFusionFriend.posters.map((fav) => (
                       <img
                         key={fav.id || fav.title}
-                        src={fav.poster}
+                        src={sanitizeImageUrl(fav.poster) || FALLBACK_POSTER}
                         alt={fav.title}
                         title={fav.title}
                         onError={(e) => {
-                          e.currentTarget.src =
-                            "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
+                          e.currentTarget.src = FALLBACK_POSTER;
                         }}
                         className="h-14 w-10 rounded-lg border-2 border-[var(--mv-card)] bg-black/40 object-cover shadow-xs transition-transform duration-200 hover:scale-105"
                       />

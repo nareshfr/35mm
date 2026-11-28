@@ -27,10 +27,6 @@ dist-ssr
 .env.local
 .env.*.local
 
-.env
-.env.local
-.env.*.local
-
 .agents/
 
 # Python backend

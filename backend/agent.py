@@ -137,9 +137,10 @@ class AssistantContext(BaseModel):
     )
     library_titles: List[str] = Field(
         default_factory=list,
+        max_length=200,
         validation_alias=AliasChoices("libraryTitles", "library_titles"),
     )
-    friends: List[FriendSummary] = Field(default_factory=list)
+    friends: List[FriendSummary] = Field(default_factory=list, max_length=100)
 
 
 _AGENT_SYSTEM_INSTRUCTION = """You are the 35mm cinema & reading archive companion.

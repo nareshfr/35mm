@@ -11,6 +11,7 @@ import math
 import os
 import sys
 from typing import Any, Dict, List
+from unittest.mock import patch
 
 BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 if BACKEND_DIR not in sys.path:
@@ -256,6 +257,123 @@ def test_fastapi_endpoints() -> str:
         return f"TestClient skipped ({reason}); verified 4/4 FastAPI Pydantic handlers directly"
 
 
+def test_assistant_and_hardening() -> str:
+    """7. POST /api/assistant structured response, 422 validation bounds, 500 masking, and 429 rate limits."""
+    from fastapi.testclient import TestClient
+    from main import app, reset_rate_limits
+
+    reset_rate_limits()
+    client = TestClient(app)
+
+    # Force deterministic offline fallback during tests so no external LLM calls happen
+    with patch.dict(os.environ, {"GROQ_API_KEY": "", "GEMINI_API_KEY": ""}):
+        # 1) Valid structured response with camelCase AssistantContext (verifies AliasChoices)
+        r_ok = client.post(
+            "/api/assistant",
+            json={
+                "message": "Add LOST to watchlist",
+                "context": {
+                    "lovedTitles": ["Dark"],
+                    "dislikedTitles": [],
+                    "topGenres": ["Mystery", "Sci-Fi"],
+                    "libraryTitles": ["Dark", "Severance"],
+                    "friends": [{"name": "Elena Vance", "handle": "elena"}],
+                },
+            },
+        )
+        assert r_ok.status_code == 200, f"/api/assistant failed: {r_ok.status_code} {r_ok.text}"
+        body = r_ok.json()
+        assert isinstance(body.get("actions"), list) and len(body["actions"]) == 1, f"Unexpected actions: {body}"
+        assert body["actions"][0]["type"] == "add_to_library", f"Unexpected action type: {body['actions'][0]}"
+        assert body["actions"][0]["title"] == "LOST", f"Unexpected title: {body['actions'][0]}"
+        assert body["actions"][0]["status"] == "Planned", f"Unexpected status: {body['actions'][0]}"
+        assert isinstance(body.get("reply"), str) and len(body["reply"]) > 0, f"Missing reply: {body}"
+        assert body.get("source") in ("groq", "gemini", "fallback"), f"Unexpected source: {body}"
+
+        # 2) Validation bounds (422)
+        reset_rate_limits()
+        r_long_msg = client.post("/api/assistant", json={"message": "x" * 601})
+        assert r_long_msg.status_code == 422, f"Expected 422 for message > 600, got {r_long_msg.status_code}"
+
+        r_lib_over = client.post(
+            "/api/assistant",
+            json={
+                "message": "Add LOST to watchlist",
+                "context": {"libraryTitles": [f"Title {i}" for i in range(201)]},
+            },
+        )
+        assert r_lib_over.status_code == 422, f"Expected 422 for libraryTitles > 200, got {r_lib_over.status_code}"
+
+        r_friends_over = client.post(
+            "/api/assistant",
+            json={
+                "message": "Add LOST to watchlist",
+                "context": {"friends": [{"name": f"Friend {i}", "handle": f"f{i}"} for i in range(101)]},
+            },
+        )
+        assert r_friends_over.status_code == 422, f"Expected 422 for friends > 100, got {r_friends_over.status_code}"
+
+        oversized_items = [{"id": f"x-{i}", "title": f"Item {i}"} for i in range(501)]
+        assert client.post("/api/fusion", json={"user_a_items": oversized_items}).status_code == 422
+        assert client.post("/api/galaxy", json={"items": oversized_items}).status_code == 422
+        assert client.post("/api/archetype", json={"items": oversized_items}).status_code == 422
+
+        # 3) 500 Computation error masking without leaking tracebacks
+        reset_rate_limits()
+        with patch("main.compute_taste_fusion", side_effect=RuntimeError("secret internal failure")):
+            r_err_f = client.post("/api/fusion", json={"user_a_items": [], "user_b_items": []})
+            assert r_err_f.status_code == 500 and r_err_f.json() == {"detail": "Computation error"}, r_err_f.text
+        with patch("main.compute_galaxy_graph", side_effect=RuntimeError("secret internal failure")):
+            r_err_g = client.post("/api/galaxy", json={"items": []})
+            assert r_err_g.status_code == 500 and r_err_g.json() == {"detail": "Computation error"}, r_err_g.text
+        with patch("main.classify_archetype", side_effect=RuntimeError("secret internal failure")):
+            r_err_a = client.post("/api/archetype", json={"items": []})
+            assert r_err_a.status_code == 500 and r_err_a.json() == {"detail": "Computation error"}, r_err_a.text
+
+        # 4) Rate limiting: 20 req/60s on /api/assistant (429 on 21st) & X-Forwarded-For isolation
+        reset_rate_limits()
+        for i in range(20):
+            resp = client.post(
+                "/api/assistant",
+                json={"message": "Add LOST to watchlist"},
+                headers={"X-Forwarded-For": "203.0.113.10, 10.0.0.1"},
+            )
+            assert resp.status_code == 200, f"Request {i + 1}/20 failed with {resp.status_code}"
+
+        r_blocked = client.post(
+            "/api/assistant",
+            json={"message": "Add LOST to watchlist"},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        )
+        assert r_blocked.status_code == 429, f"Expected 429 on 21st /api/assistant request, got {r_blocked.status_code}"
+
+        # Distinct IP should still pass; malformed X-Forwarded-For falls back to client.host safely
+        r_other_ip = client.post(
+            "/api/assistant",
+            json={"message": "Add LOST to watchlist"},
+            headers={"X-Forwarded-For": "198.51.100.42"},
+        )
+        assert r_other_ip.status_code == 200, f"Distinct IP blocked unexpectedly: {r_other_ip.status_code}"
+
+        r_bad_xff = client.post(
+            "/api/assistant",
+            json={"message": "Add LOST to watchlist"},
+            headers={"X-Forwarded-For": "not-an-ip"},
+        )
+        assert r_bad_xff.status_code == 200, f"Fallback client host blocked unexpectedly: {r_bad_xff.status_code}"
+
+        # 5) Rate limiting: 60 req/60s on compute endpoint (/api/archetype)
+        reset_rate_limits()
+        for i in range(60):
+            resp = client.post("/api/archetype", json={"items": []})
+            assert resp.status_code == 200, f"/api/archetype {i + 1}/60 failed: {resp.status_code}"
+        r_arch_429 = client.post("/api/archetype", json={"items": []})
+        assert r_arch_429.status_code == 429, f"Expected 429 on 61st /api/archetype request, got {r_arch_429.status_code}"
+
+    reset_rate_limits()
+    return "POST /api/assistant structured response, 422 bounds, 500 masking, and 20/60s + 60/60s 429 limits verified"
+
+
 def main() -> int:
     checks = [
         ("1. Identical Taste Check (>= 88%)", test_identical_taste),
@@ -264,6 +382,7 @@ def main() -> int:
         ("4. Tonight's Pick Exclusion Check (0 completed leaks)", test_tonights_pick_exclusion),
         ("5. Cold-Start & Galaxy K-Means Safety (0, 1, 3, 15)", test_cold_start_and_galaxy_safety),
         ("6. FastAPI Endpoints (TestClient)", test_fastapi_endpoints),
+        ("7. Assistant & API Hardening (422, 500, 429)", test_assistant_and_hardening),
     ]
 
     failures = 0

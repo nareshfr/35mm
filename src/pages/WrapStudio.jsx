@@ -11,6 +11,7 @@ import {
   X,
   Share2,
   ChevronDown,
+  Lock,
 } from "lucide-react";
 import {
   getWrapData,
@@ -20,6 +21,7 @@ import {
 import { updateProfile, subscribeSocial } from "../services/socialService";
 import { exportWrapStory } from "../utils/exportWrapStory";
 import { openMediaDetail } from "../services/mediaDetails";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import SegmentedTabs from "../components/SegmentedTabs";
 
 const TEMPLATES = [
@@ -80,9 +82,9 @@ function StoryPreviewCard({
       {/* Wandering Dusk Ambient Backdrop */}
       {activeTheme === "dusk" && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          {selectedPosters[0]?.poster && (
+          {sanitizeImageUrl(selectedPosters[0]?.poster) && (
             <img
-              src={selectedPosters[0].poster}
+              src={sanitizeImageUrl(selectedPosters[0].poster)}
               alt=""
               className="h-full w-full object-cover opacity-22 blur-md scale-110"
             />
@@ -139,7 +141,10 @@ function StoryPreviewCard({
                 className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/[0.12] relative"
               >
                 <img
-                  src={t?.poster}
+                  src={
+                    sanitizeImageUrl(t?.poster) ||
+                    "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
+                  }
                   alt={t?.title || "Poster"}
                   className="h-full w-full object-cover"
                   onError={(e) => {
@@ -218,7 +223,10 @@ function StoryPreviewCard({
                 className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/10 relative"
               >
                 <img
-                  src={t?.poster}
+                  src={
+                    sanitizeImageUrl(t?.poster) ||
+                    "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
+                  }
                   alt={t?.title || "Poster"}
                   className="h-full w-full object-cover"
                   onError={(e) => {
@@ -283,7 +291,10 @@ function StoryPreviewCard({
                 className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/[0.12] relative"
               >
                 <img
-                  src={t?.poster}
+                  src={
+                    sanitizeImageUrl(t?.poster) ||
+                    "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
+                  }
                   alt={t?.title || "Poster"}
                   className="h-full w-full object-cover"
                   onError={(e) => {
@@ -379,6 +390,9 @@ export default function WrapStudio({
         .then((data) => {
           if (active) {
             setWrapData(data);
+            if (data?.isOwn) {
+              setIsPublic(Boolean(data.isPublic));
+            }
             const topList = data.topTitles || [];
             if (resetSelection) {
               lastPeriodKeyRef.current = periodKey;
@@ -443,7 +457,7 @@ export default function WrapStudio({
   };
 
   const handleExportPNG = async () => {
-    if (!wrapData || isExporting) return;
+    if (!wrapData || isExporting || wrapData.totalLogged === 0) return;
     setIsExporting(true);
     try {
       await exportWrapStory({
@@ -460,7 +474,7 @@ export default function WrapStudio({
   };
 
   const handleShareStory = async () => {
-    if (!wrapData || isExporting || isSharing) return;
+    if (!wrapData || isExporting || isSharing || wrapData.totalLogged === 0) return;
     setIsSharing(true);
     try {
       const res = await exportWrapStory({
@@ -499,6 +513,9 @@ export default function WrapStudio({
   };
 
   const isOwnWrap = !userId || wrapData?.isOwn;
+  const isLockedWrap = Boolean(!isOwnWrap && wrapData && wrapData.isPublic === false);
+  const isEmptyWrap = Boolean(wrapData && !isLockedWrap && Number(wrapData.totalLogged || 0) === 0);
+  const canShareStory = Boolean(isOwnWrap && wrapData && !isEmptyWrap && !isLockedWrap);
   const periodYear = wrapData?.year || selectedYear || 2026;
   const monthNum = wrapData?.month ? String(wrapData.month).padStart(2, "0") : "11";
   const userHandle = wrapData?.user?.handle || "@curator";
@@ -524,13 +541,18 @@ export default function WrapStudio({
           {isOwnWrap && (
             <div
               ref={splitMenuRef}
-              className="relative inline-flex items-stretch rounded-full border border-rose-400/35 bg-gradient-to-b from-[#e11d48] to-[#be123c] text-white shadow-[0_0_24px_-4px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all hover:brightness-105 active:scale-[0.99]"
+              className={`relative inline-flex items-stretch rounded-full border border-rose-400/35 bg-gradient-to-b from-[#e11d48] to-[#be123c] text-white shadow-[0_0_24px_-4px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all ${
+                canShareStory ? "hover:brightness-105 active:scale-[0.99]" : "opacity-45 pointer-events-none"
+              }`}
             >
               {/* Left Primary Half: Opens Modal */}
               <button
                 type="button"
-                onClick={() => setShowStoryModal(true)}
-                className="inline-flex items-center gap-1.5 pl-3.5 pr-2 py-1.5 text-xs font-bold text-white outline-none focus:outline-none cursor-pointer"
+                disabled={!canShareStory}
+                onClick={() => {
+                  if (canShareStory) setShowStoryModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 pl-3.5 pr-2 py-1.5 text-xs font-bold text-white outline-none focus:outline-none cursor-pointer disabled:cursor-not-allowed"
               >
                 <Share2 className="h-3.5 w-3.5" />
                 <span>Share Story</span>
@@ -542,16 +564,19 @@ export default function WrapStudio({
               {/* Right Chevron Half: Quick Dropdown */}
               <button
                 type="button"
-                onClick={() => setShowSplitMenu((v) => !v)}
+                disabled={!canShareStory}
+                onClick={() => {
+                  if (canShareStory) setShowSplitMenu((v) => !v);
+                }}
                 aria-label="More share options"
                 aria-expanded={showSplitMenu}
-                className="inline-flex items-center justify-center pl-1.5 pr-2.5 py-1.5 text-xs font-bold text-white/90 hover:text-white outline-none focus:outline-none cursor-pointer"
+                className="inline-flex items-center justify-center pl-1.5 pr-2.5 py-1.5 text-xs font-bold text-white/90 hover:text-white outline-none focus:outline-none cursor-pointer disabled:cursor-not-allowed"
               >
                 <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-150 ${showSplitMenu ? "rotate-180" : ""}`} />
               </button>
 
               {/* Split Dropdown Menu */}
-              {showSplitMenu && (
+              {showSplitMenu && canShareStory && (
                 <div
                   className="absolute right-0 top-full mt-2 z-50 min-w-[200px] rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--mv-card)]/95 dark:bg-[#141216]/95 backdrop-blur-xl p-1.5 shadow-2xl text-xs font-medium text-[var(--mv-text)] animate-in fade-in zoom-in-95 duration-100"
                 >
@@ -654,8 +679,59 @@ export default function WrapStudio({
         </div>
       )}
 
-      {/* 2. Main 2-Column Studio Grid */}
-      {wrapData && (
+      {/* 2. Locked Private Wrap State */}
+      {wrapData && isLockedWrap && (
+        <section className="py-16 sm:py-20 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
+            <Lock className="h-5 w-5 text-[var(--mv-text)]" />
+          </div>
+          <h2 className="mt-4 text-base font-bold text-[var(--mv-text)]">
+            {wrapData.isLockedPrivate ? "This account is private" : "This 2026 Wrap is private"}
+          </h2>
+          <p className="mx-auto mt-1 max-w-xs text-xs text-[var(--mv-muted)]">
+            {wrapData.isLockedPrivate
+              ? `Follow ${userHandle} to view their 2026 Wrap and logged archive.`
+              : `${wrapData.user?.name || userHandle} has set their 2026 Wrap to private.`}
+          </p>
+          <button
+            type="button"
+            onClick={onBack || (() => onNavigate?.("Friends"))}
+            className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-4 py-1.5 text-xs font-semibold text-[var(--mv-text)] hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Go back</span>
+          </button>
+        </section>
+      )}
+
+      {/* 2b. Empty Unlocked Wrap State */}
+      {wrapData && isEmptyWrap && (
+        <section className="py-16 sm:py-20 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
+            <Sparkles className="h-5 w-5 text-[var(--mv-accent-deep)]" />
+          </div>
+          <h2 className="mt-4 text-base font-bold text-[var(--mv-text)]">
+            Log your first title to unlock your 2026 Wrap
+          </h2>
+          <p className="mx-auto mt-1 max-w-sm text-xs text-[var(--mv-muted)]">
+            {isOwnWrap
+              ? `No completed logs found for ${wrapData.periodLabel}. Complete or rate a movie, show, book, or manga to build your reel.`
+              : `${wrapData.user?.name || userHandle} hasn't logged any titles for ${wrapData.periodLabel} yet.`}
+          </p>
+          {isOwnWrap && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate("My Library")}
+              className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 px-4 py-2 text-xs font-semibold shadow-xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+            >
+              <span>Go to Library</span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* 2c. Main 2-Column Studio Grid */}
+      {wrapData && !isLockedWrap && !isEmptyWrap && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Column (lg:col-span-7) — Editorial Summary */}
           <section className="lg:col-span-7 space-y-8">
@@ -738,7 +814,10 @@ export default function WrapStudio({
                     >
                       <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#181619] shadow-xs">
                         <img
-                          src={titleItem.poster}
+                          src={
+                            sanitizeImageUrl(titleItem.poster) ||
+                            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
+                          }
                           alt={titleItem.title}
                           loading="lazy"
                           onError={(e) => {
@@ -879,7 +958,10 @@ export default function WrapStudio({
 
                 <div className="flex items-center gap-3">
                   <img
-                    src={wrapData.user?.avatar}
+                    src={
+                      sanitizeImageUrl(wrapData.user?.avatar) ||
+                      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80"
+                    }
                     alt={wrapData.user?.name}
                     className="h-12 w-12 rounded-full border border-black/10 dark:border-white/10 object-cover shadow-xs"
                   />
@@ -917,7 +999,7 @@ export default function WrapStudio({
         </div>
       )}
       {/* 3. Instagram Story Share & Customizer Modal (Portal) */}
-      {showStoryModal && wrapData && typeof document !== "undefined" && createPortal(
+      {showStoryModal && canShareStory && typeof document !== "undefined" && createPortal(
         <div
           data-lenis-prevent
           onClick={() => setShowStoryModal(false)}
