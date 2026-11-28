@@ -15,6 +15,46 @@ import { allMedia, featuredHighlight } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
 import { API_BASE_URL, TMDB_API_KEY, buildTmdbUrl, getAuthHeaders } from "./apiConfig";
+import { searchBooks, searchMangaJikan } from "./mediaSearch";
+
+const readingMetaCache = new Map();
+
+function formatMangaRuntime(volumes, chapters) {
+  const v = Number(volumes) || 0;
+  const c = Number(chapters) || 0;
+  if (v > 0 && c > 0) return `${v} volumes · ${c} chapters`;
+  if (c > 0) return `${c} chapters`;
+  if (v > 0) return `${v} volumes`;
+  return "Manga Series";
+}
+
+async function resolveReadingMetadata(candidate, category) {
+  const title = (candidate?.title || "").trim();
+  if (!title) return null;
+  const cacheKey = `${category}:${candidate?.mediaKey || title.toLowerCase()}`;
+  if (readingMetaCache.has(cacheKey)) {
+    return readingMetaCache.get(cacheKey);
+  }
+
+  try {
+    const results =
+      category === "Books"
+        ? await searchBooks(title, 3)
+        : await searchMangaJikan(title, 3);
+    const lowerTitle = title.toLowerCase();
+    const match =
+      results.find((r) => r.title?.toLowerCase() === lowerTitle) ||
+      results.find((r) => r.title?.toLowerCase().includes(lowerTitle)) ||
+      results[0] ||
+      null;
+    if (match) {
+      readingMetaCache.set(cacheKey, match);
+    }
+    return match;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Event name for globally triggering the Media Detail Drawer.
@@ -447,7 +487,14 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
   const category =
     candidate.category ||
     typeHint ||
-    (candidate.mediaType === "show" ? "Shows" : "Movies");
+    (candidate.mediaType === "show"
+      ? "Shows"
+      : candidate.mediaType === "book"
+      ? "Books"
+      : candidate.mediaType === "manga"
+      ? "Manga"
+      : "Movies");
+  const isReading = category === "Books" || category === "Manga";
 
   // 1. Fetch current user state from libraryStore
   const userItem = await getLibraryItem(candidate);
@@ -460,25 +507,35 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
   );
   const localEnriched = matchedCatalogKey ? ENRICHED_CATALOG[matchedCatalogKey] : null;
 
-  // 3. Attempt TMDB live resolution if tmdbId is present or can be searched
-  let tmdbId =
-    candidate.tmdbId ||
-    candidate.ids?.tmdb ||
-    (userItem && userItem.tmdbId) ||
-    localEnriched?.tmdbId;
+  // 3. Hydrate reading metadata (Books/Manga) OR TMDB metadata (Movies/Shows)
+  let liveReading = null;
+  const hasRichReadingFields =
+    Boolean(candidate.authors?.length || candidate.author) &&
+    Boolean(candidate.synopsis || candidate.overview || candidate.description);
+  if (isReading && !hasRichReadingFields && !localEnriched) {
+    liveReading = await resolveReadingMetadata(candidate, category);
+  }
 
-  if (!tmdbId && (category === "Movies" || category === "Shows") && (API_BASE_URL || TMDB_API_KEY)) {
+  let tmdbId =
+    !isReading
+      ? candidate.tmdbId ||
+        candidate.ids?.tmdb ||
+        (userItem && userItem.tmdbId) ||
+        localEnriched?.tmdbId
+      : null;
+
+  if (!isReading && !tmdbId && (category === "Movies" || category === "Shows") && (API_BASE_URL || TMDB_API_KEY)) {
     tmdbId = await searchTmdbId(title, category, candidate.year);
   }
 
   let liveTmdb = null;
-  if (tmdbId) {
+  if (!isReading && tmdbId) {
     liveTmdb = await fetchTmdbTrailerAndCredits(tmdbId, category);
   }
 
   // Check and resolve real artwork if current poster is missing or placeholder
   let resolvedArt = null;
-  const currentPoster = candidate.poster || userItem?.poster;
+  const currentPoster = candidate.poster || candidate.poster_url || userItem?.poster || liveReading?.poster;
   if (!currentPoster || isInvalidPoster(currentPoster)) {
     resolvedArt = await resolveMediaPoster(candidate);
   }
@@ -486,8 +543,12 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
   const finalPoster =
     candidate.poster && !isInvalidPoster(candidate.poster)
       ? candidate.poster
+      : candidate.poster_url && !isInvalidPoster(candidate.poster_url)
+      ? candidate.poster_url
       : userItem?.poster && !isInvalidPoster(userItem.poster)
       ? userItem.poster
+      : liveReading?.poster && !isInvalidPoster(liveReading.poster)
+      ? liveReading.poster
       : resolvedArt?.poster ||
         (candidate.slug && POSTER_MAP[candidate.slug]) ||
         liveTmdb?.poster ||
@@ -504,36 +565,96 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
         null;
 
   // 4. Synthesize final fields
-  const trailerId =
-    liveTmdb?.trailerId || localEnriched?.trailerId || candidate.trailerId || null;
+  const trailerId = isReading
+    ? null
+    : liveTmdb?.trailerId || localEnriched?.trailerId || candidate.trailerId || null;
+
+  const resolvedAuthors = (() => {
+    if (Array.isArray(candidate.authors) && candidate.authors.length > 0) return candidate.authors;
+    if (typeof candidate.author === "string" && candidate.author.trim()) {
+      return candidate.author.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    if (Array.isArray(userItem?.authors) && userItem.authors.length > 0) return userItem.authors;
+    if (typeof userItem?.author === "string" && userItem.author.trim()) {
+      return userItem.author.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    if (Array.isArray(liveReading?.authors) && liveReading.authors.length > 0) return liveReading.authors;
+    if (Array.isArray(localEnriched?.authors) && localEnriched.authors.length > 0) return localEnriched.authors;
+    return [];
+  })();
+
+  const pageCount =
+    category === "Books"
+      ? Number(
+          candidate.pageCount ||
+            candidate.progress_total ||
+            candidate.progressTotal ||
+            candidate.totalUnits ||
+            userItem?.pageCount ||
+            userItem?.progressTotal ||
+            liveReading?.pageCount ||
+            localEnriched?.totalUnits ||
+            0
+        ) || 0
+      : 0;
+
+  const chapters =
+    category === "Manga"
+      ? Number(
+          candidate.chapters ||
+            candidate.progress_total ||
+            candidate.progressTotal ||
+            candidate.totalUnits ||
+            userItem?.chapters ||
+            userItem?.progressTotal ||
+            liveReading?.chapters ||
+            localEnriched?.totalUnits ||
+            0
+        ) || 0
+      : 0;
+
+  const volumes =
+    category === "Manga"
+      ? Number(
+          candidate.volumes ||
+            userItem?.volumes ||
+            liveReading?.volumes ||
+            localEnriched?.volumes ||
+            0
+        ) || 0
+      : 0;
 
   const runtime =
-    liveTmdb?.runtime ||
-    localEnriched?.runtime ||
-    candidate.runtime ||
-    (category === "Shows"
-      ? "TV Series"
-      : category === "Books"
-      ? "Novel"
+    category === "Books"
+      ? pageCount > 0
+        ? `${pageCount} pages`
+        : localEnriched?.runtime || candidate.runtime || "Book"
       : category === "Manga"
-      ? "Manga Series"
-      : "Feature Film");
+      ? volumes > 0 || chapters > 0
+        ? formatMangaRuntime(volumes, chapters)
+        : localEnriched?.runtime || candidate.runtime || "Manga Series"
+      : liveTmdb?.runtime ||
+        localEnriched?.runtime ||
+        candidate.runtime ||
+        (category === "Shows" ? "TV Series" : "Feature Film");
 
   const synopsis =
+    candidate.synopsis ||
     candidate.description ||
     candidate.overview ||
+    liveReading?.synopsis ||
     liveTmdb?.synopsis ||
     localEnriched?.synopsis ||
     "An acclaimed title in the 35mm global archives. Explore themes, track your progress, and compare taste with friends.";
 
-  const cast = liveTmdb?.cast || localEnriched?.cast || [];
+  const cast = isReading ? [] : liveTmdb?.cast || localEnriched?.cast || [];
 
-  const creators =
-    localEnriched?.creators ||
-    liveTmdb?.directors ||
-    localEnriched?.directors ||
-    localEnriched?.authors ||
-    (category === "Books" || category === "Manga" ? ["Author"] : ["Director"]);
+  const creators = isReading
+    ? resolvedAuthors
+    : localEnriched?.creators ||
+      liveTmdb?.directors ||
+      localEnriched?.directors ||
+      ["Director"];
 
   const userStatus = userItem?.status || null;
   const userRating = userItem?.rating || null;
@@ -542,32 +663,49 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
   const userNote = userItem?.note || userItem?.review || "";
   const isFavorite = Boolean(userItem?.favorite);
 
+  const resolvedTotalUnits =
+    category === "Books"
+      ? pageCount
+      : category === "Manga"
+      ? chapters
+      : localEnriched?.totalUnits || 10;
+
   return {
     ...candidate,
     id: userItem?.id || candidate.id || `title-${Date.now()}`,
     tmdbId: tmdbId || null,
     title,
     category,
-    year: candidate.year || new Date().getFullYear(),
-    rating: candidate.rating || 4.5,
+    year: candidate.year || userItem?.year || liveReading?.year || new Date().getFullYear(),
+    rating: candidate.rating || candidate.externalRating || userItem?.rating || liveReading?.rating || 4.5,
     poster: finalPoster,
     backdrop: finalBackdrop,
-    genres: Array.isArray(candidate.genres)
-      ? candidate.genres
-      : typeof candidate.genre === "string"
-      ? candidate.genre.split("/")
-      : ["Cinema"],
+    genres:
+      Array.isArray(candidate.genres) && candidate.genres.length > 0
+        ? candidate.genres
+        : Array.isArray(liveReading?.genres) && liveReading.genres.length > 0
+        ? liveReading.genres
+        : typeof candidate.genre === "string"
+        ? candidate.genre.split("/")
+        : isReading
+        ? [category]
+        : ["Cinema"],
     runtime,
     synopsis,
     cast,
     creators,
+    authors: resolvedAuthors,
+    author: resolvedAuthors.join(", "),
+    pageCount,
+    chapters,
+    volumes,
     trailerId,
     trailerUrl: trailerId ? `https://www.youtube.com/embed/${trailerId}?autoplay=1&modestbranding=1` : null,
-    totalUnits: localEnriched?.totalUnits || (category === "Books" ? 400 : category === "Manga" ? 200 : 10),
+    totalUnits: resolvedTotalUnits,
     unitType: localEnriched?.unitType || (category === "Books" ? "p" : category === "Manga" ? "Ch" : "Ep"),
-    totalSeasons: liveTmdb?.totalSeasons || localEnriched?.totalSeasons || candidate.totalSeasons || null,
-    seasonEpisodeCounts: liveTmdb?.seasonEpisodeCounts || localEnriched?.seasonEpisodeCounts || null,
-    watchedEpisodes: userItem?.watchedEpisodes || null,
+    totalSeasons: isReading ? null : liveTmdb?.totalSeasons || localEnriched?.totalSeasons || candidate.totalSeasons || null,
+    seasonEpisodeCounts: isReading ? null : liveTmdb?.seasonEpisodeCounts || localEnriched?.seasonEpisodeCounts || null,
+    watchedEpisodes: isReading ? null : userItem?.watchedEpisodes || null,
     // Tracking state
     inLibrary,
     userStatus,

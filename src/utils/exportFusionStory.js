@@ -125,7 +125,7 @@ function drawCircularAvatar(ctx, img, cx, cy, r, ringColor, fallbackLabel) {
 
 export async function exportFusionStory({
   matchPct = 82,
-  userAName = "Nrs",
+  userAName = "You",
   userBName = "Friend",
   userAAvatar = "",
   userBAvatar = "",

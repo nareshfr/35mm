@@ -32,24 +32,45 @@ const EXISTING_EMAILS = new Set([
   "admin@35mm.app",
 ]);
 
+const OWN_PROFILE_COLUMNS =
+  "id, handle, display_name, avatar_url, age, gender, onboarding_completed";
+
 function normalizeHandle(raw) {
   return (raw || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "");
 }
 
-function mapSupabaseSession(sbSession) {
+function mapSupabaseSession(sbSession, profileRow = null) {
   if (!sbSession?.user) return null;
   const u = sbSession.user;
   const meta = u.user_metadata || {};
-  const emailName = u.email ? u.email.split("@")[0] : "explorer";
-  const handle = normalizeHandle(meta.handle || meta.preferred_username || emailName) || "explorer";
+  const emailName = u.email ? u.email.split("@")[0] : "";
+  const rawMetaName = String(meta.full_name || meta.name || "").trim();
+  const handle =
+    normalizeHandle(
+      profileRow?.handle || meta.handle || meta.preferred_username || emailName
+    ) || `user_${u.id.replace(/-/g, "").slice(0, 8)}`;
+  const displayName =
+    profileRow?.display_name !== undefined && profileRow?.display_name !== null
+      ? String(profileRow.display_name).trim() || rawMetaName
+      : rawMetaName;
+  const avatarUrl = profileRow?.avatar_url || meta.avatar_url || meta.picture || "";
 
   return {
     user: {
       id: u.id,
       username: handle,
-      name: meta.full_name || meta.name || handle,
+      handle,
+      name: displayName,
+      display_name: displayName,
       email: u.email || "",
-      avatar: meta.avatar_url || meta.picture || "",
+      avatar: avatarUrl,
+      avatar_url: avatarUrl,
+      age: profileRow?.age ?? null,
+      gender: profileRow?.gender ?? null,
+      onboarding_completed:
+        typeof profileRow?.onboarding_completed === "boolean"
+          ? profileRow.onboarding_completed
+          : null,
       isGuest: false,
       provider: u.app_metadata?.provider || "email",
     },
@@ -93,11 +114,12 @@ function setSession(session) {
 }
 
 /**
- * Ensures a row in public.profiles exists for a signed-in Supabase user
+ * Ensures a row in public.profiles exists for a signed-in Supabase user,
+ * hydrates display_name, handle, avatar_url, age, onboarding_completed from Postgres,
  * and applies any chosen handle from signup/Google OAuth flow.
  */
 async function syncSupabaseProfileRow(sbUser, explicitHandle = null) {
-  if (!isSupabaseConfigured || !sbUser?.id) return;
+  if (!isSupabaseConfigured || !sbUser?.id) return null;
 
   const meta = sbUser.user_metadata || {};
   let pendingHandle = explicitHandle || null;
@@ -122,37 +144,81 @@ async function syncSupabaseProfileRow(sbUser, explicitHandle = null) {
       : `user_${sbUser.id.replace(/-/g, "").slice(0, 8)}`;
 
   try {
-    const { data: existing } = await supabase
+    let { data: existing, error: fetchErr } = await supabase
       .from("profiles")
-      .select("id, handle")
+      .select(OWN_PROFILE_COLUMNS)
       .eq("id", sbUser.id)
       .maybeSingle();
 
+    if (fetchErr && fetchErr.code === "42703") {
+      ({ data: existing } = await supabase
+        .from("profiles")
+        .select("id, handle, display_name, avatar_url, age, onboarding_completed")
+        .eq("id", sbUser.id)
+        .maybeSingle());
+      if (!existing) {
+        ({ data: existing } = await supabase
+          .from("profiles")
+          .select("id, handle, display_name, avatar_url")
+          .eq("id", sbUser.id)
+          .maybeSingle());
+      }
+    }
+
+    let finalProfile = existing || null;
+
     if (!existing) {
+      const initialDisplayName = String(meta.full_name || meta.name || "").trim();
       const payload = {
         id: sbUser.id,
         handle: safeHandle,
-        display_name: meta.full_name || meta.name || safeHandle,
+        display_name: initialDisplayName,
         avatar_url: meta.avatar_url || meta.picture || null,
         email: sbUser.email || null,
+        onboarding_completed: false,
       };
-      let { error } = await supabase.from("profiles").insert(payload);
-      // Fallback if DB profiles table doesn't have an email column
-      if (error && (error.code === "42703" || String(error.message || "").includes("email"))) {
-        const { email: _ignored, ...withoutEmail } = payload;
-        ({ error } = await supabase.from("profiles").insert(withoutEmail));
+      let { data: inserted, error } = await supabase
+        .from("profiles")
+        .insert(payload)
+        .select(OWN_PROFILE_COLUMNS)
+        .maybeSingle();
+
+      // Fallback if DB profiles table lacks email or onboarding_completed column
+      if (error && error.code === "42703") {
+        const { email: _ignoredEmail, onboarding_completed: _ignoredFlag, ...minimalPayload } = payload;
+        ({ data: inserted, error } = await supabase
+          .from("profiles")
+          .insert(minimalPayload)
+          .select("id, handle, display_name, avatar_url")
+          .maybeSingle());
       }
       // If handle collided on new OAuth/signup, retry with unique suffix
       if (error?.code === "23505") {
         const suffixHandle = `${safeHandle.slice(0, 18)}_${sbUser.id.slice(0, 4)}`;
         const { email: _ignored, ...withoutEmail } = payload;
-        await supabase.from("profiles").insert({ ...withoutEmail, handle: suffixHandle });
+        ({ data: inserted } = await supabase
+          .from("profiles")
+          .insert({ ...withoutEmail, handle: suffixHandle })
+          .select(OWN_PROFILE_COLUMNS)
+          .maybeSingle());
       }
+
+      finalProfile = inserted || {
+        id: sbUser.id,
+        handle: safeHandle,
+        display_name: initialDisplayName,
+        avatar_url: meta.avatar_url || meta.picture || null,
+        age: null,
+        onboarding_completed: false,
+      };
     } else if (pendingHandle && existing.handle !== safeHandle) {
-      await supabase
+      const { data: updated } = await supabase
         .from("profiles")
         .update({ handle: safeHandle })
-        .eq("id", sbUser.id);
+        .eq("id", sbUser.id)
+        .select(OWN_PROFILE_COLUMNS)
+        .maybeSingle();
+      if (updated) finalProfile = updated;
     }
 
     if (typeof window !== "undefined") {
@@ -160,8 +226,11 @@ async function syncSupabaseProfileRow(sbUser, explicitHandle = null) {
       localStorage.removeItem(PENDING_HANDLE_KEY);
       window.dispatchEvent(new CustomEvent("35mm:social-updated"));
     }
+
+    return finalProfile;
   } catch (err) {
     console.warn("[authService] syncSupabaseProfileRow skipped:", err?.message || err);
+    return null;
   }
 }
 
@@ -199,10 +268,10 @@ export function initAuthListener() {
     .then(async ({ data }) => {
       if (!active) return;
       if (data?.session?.user) {
-        const mapped = mapSupabaseSession(data.session);
-        setSession(mapped);
         restorePendingOAuthRoute();
-        await syncSupabaseProfileRow(data.session.user);
+        const profileRow = await syncSupabaseProfileRow(data.session.user);
+        if (!active) return;
+        setSession(mapSupabaseSession(data.session, profileRow));
       } else {
         const current = getSession();
         if (current && !current.user?.isGuest) {
@@ -223,14 +292,15 @@ export function initAuthListener() {
     if (!active) return;
 
     if (sbSession?.user) {
-      const mapped = mapSupabaseSession(sbSession);
-      setSession(mapped);
       if (event === "SIGNED_IN" || event === "INITIAL_SESSION") {
         restorePendingOAuthRoute();
       }
+      let profileRow = null;
       if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
-        await syncSupabaseProfileRow(sbSession.user);
+        profileRow = await syncSupabaseProfileRow(sbSession.user);
       }
+      if (!active) return;
+      setSession(mapSupabaseSession(sbSession, profileRow));
     } else if (event === "SIGNED_OUT") {
       setSession(null);
       window.dispatchEvent(new CustomEvent("35mm:logout"));
@@ -310,9 +380,9 @@ export async function login({ identifier, password }) {
       throw new Error("Incorrect email/username or password.");
     }
 
-    const mapped = mapSupabaseSession(data.session);
+    const profileRow = await syncSupabaseProfileRow(data.session.user);
+    const mapped = mapSupabaseSession(data.session, profileRow);
     setSession(mapped);
-    await syncSupabaseProfileRow(data.session.user);
     return mapped;
   }
 
@@ -334,7 +404,7 @@ export async function login({ identifier, password }) {
   if (password === "error" || (password && password.length < 4)) {
     throw new Error("Incorrect email/username or password.");
   }
-  const cleanId = (identifier || "nrs").replace(/^@/, "").trim();
+  const cleanId = (identifier || "explorer").replace(/^@/, "").trim();
   const session = {
     user: {
       id: "u1",
@@ -386,7 +456,6 @@ export async function signup({ username, email, password }) {
       options: {
         data: {
           handle: cleanHandle,
-          full_name: cleanHandle,
         },
       },
     });
@@ -405,44 +474,60 @@ export async function signup({ username, email, password }) {
       }
 
       if (data.session) {
-        // Update/insert public.profiles.handle cleanly
-        const { error: upsertErr } = await supabase
+        // Update/insert public.profiles cleanly with onboarding_completed: false
+        let { data: upsertedRow, error: upsertErr } = await supabase
           .from("profiles")
           .upsert(
             {
               id: data.user.id,
               handle: cleanHandle,
-              display_name: cleanHandle,
+              display_name: "",
               email: cleanEmail,
+              onboarding_completed: false,
             },
             { onConflict: "id" }
-          );
+          )
+          .select(OWN_PROFILE_COLUMNS)
+          .maybeSingle();
 
         if (upsertErr) {
           if (upsertErr.code === "23505") {
             throw new Error(`@${cleanHandle} is already taken.`);
           }
-          if (upsertErr.code === "42703" || String(upsertErr.message || "").includes("email")) {
-            const { error: retryErr } = await supabase
+          if (upsertErr.code === "42703") {
+            const { data: retryData, error: retryErr } = await supabase
               .from("profiles")
               .upsert(
                 {
                   id: data.user.id,
                   handle: cleanHandle,
-                  display_name: cleanHandle,
+                  display_name: "",
                 },
                 { onConflict: "id" }
-              );
+              )
+              .select("id, handle, display_name, avatar_url")
+              .maybeSingle();
             if (retryErr?.code === "23505") {
               throw new Error(`@${cleanHandle} is already taken.`);
             }
+            upsertedRow = retryData
+              ? { ...retryData, age: null, onboarding_completed: false }
+              : null;
           }
         }
 
         if (typeof window !== "undefined") {
           localStorage.removeItem(PENDING_HANDLE_KEY);
         }
-        const mapped = mapSupabaseSession(data.session);
+        const profileRow = upsertedRow || {
+          id: data.user.id,
+          handle: cleanHandle,
+          display_name: "",
+          avatar_url: null,
+          age: null,
+          onboarding_completed: false,
+        };
+        const mapped = mapSupabaseSession(data.session, profileRow);
         setSession(mapped);
         window.dispatchEvent(new CustomEvent("35mm:social-updated"));
         return mapped;
@@ -554,7 +639,7 @@ export async function loginWithGoogle(chosenHandle = null) {
   }
 
   await new Promise((r) => setTimeout(r, 350));
-  const handle = chosenHandle || "nrs";
+  const handle = chosenHandle || "explorer";
   const session = {
     user: {
       id: "u1",
@@ -687,9 +772,12 @@ export function checkHandleAvailable(handle) {
   return { valid: true, error: "" };
 }
 
-export async function checkHandleRemoteAvailable(handle) {
+export async function checkHandleRemoteAvailable(handle, excludeUserId = null) {
   const clean = normalizeHandle(handle);
   if (!clean || clean.length < 3) return { valid: false, error: "Handle must be at least 3 characters" };
+  if (!/^[a-z0-9_]+$/.test(clean)) {
+    return { valid: false, error: "Use lowercase letters, numbers, and underscores only" };
+  }
   if (!isSupabaseConfigured) return checkHandleAvailable(clean);
 
   try {
@@ -698,13 +786,147 @@ export async function checkHandleRemoteAvailable(handle) {
       .select("id")
       .eq("handle", clean)
       .maybeSingle();
-    if (data?.id) {
+    if (data?.id && (!excludeUserId || data.id !== excludeUserId)) {
       return { valid: false, error: `@${clean} is already taken` };
     }
     return { valid: true, error: "" };
   } catch {
     return { valid: true, error: "" };
   }
+}
+
+const ALLOWED_GENDERS = new Set(["Prefer not to say", "Male", "Female", "Non-binary"]);
+
+/**
+ * Fetch the signed-in user's own profile row including private age, gender & onboarding status.
+ */
+export async function getOwnProfileForOnboarding() {
+  if (!isSupabaseConfigured) return null;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const sbSession = sessionData?.session;
+  const sbUser = sbSession?.user;
+  if (!sbUser?.id) return null;
+
+  let { data: row, error } = await supabase
+    .from("profiles")
+    .select(OWN_PROFILE_COLUMNS)
+    .eq("id", sbUser.id)
+    .maybeSingle();
+
+  if (error && error.code === "42703") {
+    ({ data: row, error } = await supabase
+      .from("profiles")
+      .select("id, handle, display_name, avatar_url, age, onboarding_completed")
+      .eq("id", sbUser.id)
+      .maybeSingle());
+    if (error && error.code === "42703") {
+      ({ data: row } = await supabase
+        .from("profiles")
+        .select("id, handle, display_name, avatar_url")
+        .eq("id", sbUser.id)
+        .maybeSingle());
+    }
+  }
+
+  if (!row) {
+    row = await syncSupabaseProfileRow(sbUser);
+  }
+
+  if (row) {
+    const meta = sbUser.user_metadata || {};
+    const hydratedRow = {
+      ...row,
+      display_name: row.display_name || String(meta.full_name || meta.name || "").trim(),
+      avatar_url: row.avatar_url || meta.avatar_url || meta.picture || null,
+    };
+    setSession(mapSupabaseSession(sbSession, hydratedRow));
+    return hydratedRow;
+  }
+
+  return null;
+}
+
+/**
+ * Complete 1-step onboarding by persisting display_name, handle, age, private gender, avatar_url, and onboarding_completed=true.
+ */
+export async function completeOnboarding({
+  display_name,
+  handle,
+  age,
+  gender = "Prefer not to say",
+  avatar_url = null,
+}) {
+  if (!isSupabaseConfigured) {
+    throw new Error("Supabase auth is not configured.");
+  }
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const sbSession = sessionData?.session;
+  const sbUser = sbSession?.user;
+  if (!sbUser?.id) {
+    throw new Error("Please sign in to complete setup.");
+  }
+
+  const cleanName = String(display_name || "").trim();
+  if (!cleanName) {
+    throw new Error("Name is required.");
+  }
+
+  const cleanHandle = normalizeHandle(handle);
+  if (cleanHandle.length < 3 || !/^[a-z0-9_]+$/.test(cleanHandle)) {
+    throw new Error("Username must be at least 3 lowercase letters, numbers, or underscores.");
+  }
+
+  const parsedAge = Number(age);
+  if (!Number.isInteger(parsedAge) || parsedAge < 13 || parsedAge > 120) {
+    throw new Error("Age must be between 13 and 120.");
+  }
+
+  const safeGender = ALLOWED_GENDERS.has(gender) ? gender : "Prefer not to say";
+
+  const updatePayload = {
+    display_name: cleanName,
+    handle: cleanHandle,
+    age: parsedAge,
+    gender: safeGender,
+    onboarding_completed: true,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (avatar_url && typeof avatar_url === "string" && avatar_url.trim()) {
+    updatePayload.avatar_url = avatar_url.trim();
+  }
+
+  let { data: updated, error } = await supabase
+    .from("profiles")
+    .update(updatePayload)
+    .eq("id", sbUser.id)
+    .select(OWN_PROFILE_COLUMNS)
+    .single();
+
+  // Fallback gracefully if `gender` column migration has not been applied yet
+  if (error && error.code === "42703") {
+    const { gender: _ignoredGender, ...withoutGender } = updatePayload;
+    ({ data: updated, error } = await supabase
+      .from("profiles")
+      .update(withoutGender)
+      .eq("id", sbUser.id)
+      .select("id, handle, display_name, avatar_url, age, onboarding_completed")
+      .single());
+  }
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error(`@${cleanHandle} is already taken.`);
+    }
+    throw new Error(error.message || "Failed to save profile setup.");
+  }
+
+  setSession(mapSupabaseSession(sbSession, updated));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("35mm:social-updated"));
+  }
+  return updated;
 }
 
 export function checkEmailAvailable(email) {

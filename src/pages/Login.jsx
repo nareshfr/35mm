@@ -1,6 +1,7 @@
 import { useState, useId, useEffect, useMemo, useCallback } from "react";
-import { Eye, EyeOff, ArrowRight, Check, AlertCircle, Sparkles, X } from "lucide-react";
+import { Eye, EyeOff, ArrowRight, Check, AlertCircle, Aperture, X } from "lucide-react";
 import InfiniteMenu from "../components/InfiniteMenu";
+import BrandLogo from "../components/BrandLogo";
 import "../components/InfiniteMenu.css";
 import { getPopularMovies } from "../lib/trakt";
 import {
@@ -355,20 +356,9 @@ export default function Login({ onLogin, onSkip }) {
           />
         </div>
 
-        {/* Top-Left: Clean 35mm Wordmark + Top Rated Archive Eyebrow */}
+        {/* Top-Left: Clean 35MM Wordmark + Top Rated Archive Eyebrow */}
         <div className="pointer-events-none absolute left-8 top-8 xl:left-10 xl:top-10 z-20 flex items-center gap-2.5">
-          <span
-            style={{
-              fontFamily:
-                '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
-              fontWeight: 900,
-              fontStyle: "italic",
-              letterSpacing: "0.02em",
-            }}
-            className="text-xl xl:text-2xl text-white"
-          >
-            35mm
-          </span>
+          <BrandLogo forceDark sizeClass="text-xl xl:text-2xl" />
           <span className="h-3 w-px bg-white/20" />
           <span className="text-[10px] font-bold tracking-[0.2em] text-[#E58498] uppercase">
             TOP RATED ARCHIVE
@@ -404,18 +394,7 @@ export default function Login({ onLogin, onSkip }) {
           <div>
             {/* Mobile-only wordmark */}
             <div className="mb-6 flex items-center gap-2.5 lg:hidden">
-              <span
-                style={{
-                  fontFamily:
-                    '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
-                  fontWeight: 900,
-                  fontStyle: "italic",
-                  letterSpacing: "0.02em",
-                }}
-                className="text-xl text-white"
-              >
-                35mm
-              </span>
+              <BrandLogo forceDark sizeClass="text-xl" />
               <span className="h-3 w-px bg-white/20" />
               <span className="text-[10px] font-bold tracking-[0.2em] text-[#E58498] uppercase">
                 TOP RATED ARCHIVE
@@ -841,7 +820,7 @@ export default function Login({ onLogin, onSkip }) {
           <div className="relative w-full max-w-sm rounded-2xl border border-white/15 bg-[#0d0d10] p-6 shadow-2xl">
             <form onSubmit={handleFinishGoogleSignUp} className="space-y-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E58498]">
-                <Sparkles className="h-4 w-4" />
+                <Aperture className="h-4 w-4" />
                 <span>One Last Step</span>
               </div>
               <div>

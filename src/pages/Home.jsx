@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Plus,
-  Film,
   X,
 } from "lucide-react";
 import {
@@ -384,10 +383,10 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   }, [libraryItems]);
 
   return (
-    <div className="space-y-10 pt-2 sm:pt-0 pb-32 md:pb-12">
+    <div className="space-y-4 md:space-y-10 pt-1 md:pt-0 pb-32 md:pb-12">
       {/* Unboxed Cinema 2026 Wrap Hero */}
       {!isWrapDismissed && (
-        <div className="relative w-full pt-1 pb-2">
+        <div className="relative w-full pt-0 pb-0 md:pt-1 md:pb-2">
           {/* Subtle × Dismiss button in top-right */}
           <button
             type="button"
@@ -410,46 +409,43 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                 else onNavigate?.("Wrap");
               }
             }}
-            className="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer focus:outline-none"
+            className="group grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 md:flex md:items-center md:justify-between md:gap-6 cursor-pointer focus:outline-none"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 min-w-0">
-              {/* Typography Collision: massive 2026 (Obviously Wide font) overlapped by calligraphic Wrap (Pinyon Script) */}
-              <div className="flex items-baseline shrink-0">
-                <span
-                  className="font-black italic tracking-tight leading-none text-5xl sm:text-7xl text-[var(--mv-text)] select-none"
-                  style={{
-                    fontFamily: '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
-                    fontWeight: 900,
-                    fontStyle: "italic",
-                    textShadow: "0 0 24px rgba(225,29,72,0.18)",
-                  }}
-                >
-                  2026
-                </span>
-                <span
-                  className="font-['Pinyon_Script'] italic text-3xl sm:text-5xl text-[#e11d48] -ml-3 sm:-ml-5 -mt-1 sm:-mt-2 inline-block drop-shadow-sm select-none"
-                  style={{ fontFamily: "'Pinyon Script', cursive" }}
-                >
-                  Wrap
-                </span>
-              </div>
-
-              {/* Tiny mono film-credit metadata */}
-              <div className="font-mono tabular-nums text-[10px] sm:text-[11px] tracking-wider text-[var(--mv-muted)]">
-                {isRealSupabaseUser() && !hasLoadedLibrary ? (
-                  <span className="inline-block h-3 w-48 rounded bg-black/[0.08] dark:bg-white/[0.1] animate-pulse align-middle" />
-                ) : (
-                  `${heroStats.movies} MOVIES · ${heroStats.shows} SHOWS · ${heroStats.books} BOOKS · ${heroStats.manga} MANGA`
-                )}
-              </div>
+            {/* Typography Collision: massive 2026 (Obviously Wide font) overlapped by calligraphic Wrap (Pinyon Script) */}
+            <div className="flex items-baseline shrink-0">
+              <span
+                className="font-black italic tracking-tight leading-none text-5xl sm:text-7xl text-[var(--mv-text)] select-none"
+                style={{
+                  fontFamily: '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
+                  fontWeight: 900,
+                  fontStyle: "italic",
+                  textShadow: "0 0 24px rgba(225,29,72,0.18)",
+                }}
+              >
+                2026
+              </span>
+              <span
+                className="font-['Pinyon_Script'] italic text-3xl sm:text-5xl text-[#e11d48] -ml-3 sm:-ml-5 -mt-1 sm:-mt-2 inline-block drop-shadow-sm select-none"
+                style={{ fontFamily: "'Pinyon Script', cursive" }}
+              >
+                Wrap
+              </span>
             </div>
 
-            {/* Watch Reel Pill Button with diagonal light sheen sweep animation (No arrow) */}
-            <div className="shrink-0 flex items-center pr-6 sm:pr-8">
-              <span className="relative overflow-hidden inline-flex items-center gap-1.5 bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold px-4 py-2 rounded-full shadow-xs active:scale-95 transition-all duration-200 hover:shadow-[0_0_16px_rgba(225,29,72,0.35)] before:absolute before:inset-0 before:-translate-x-full hover:before:translate-x-full before:bg-gradient-to-r before:from-transparent before:via-white/30 before:to-transparent before:transition-transform before:duration-500">
-                <Film className="h-3.5 w-3.5 shrink-0" />
+            {/* Watch Reel Pill Button with diagonal light sheen sweep animation (No arrow, text-only) */}
+            <div className="shrink-0 flex items-center pr-7 md:pr-8 md:order-3">
+              <span className="relative overflow-hidden inline-flex items-center justify-center bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold px-3.5 py-1.5 md:px-4 md:py-2 rounded-full shadow-xs active:scale-95 transition-all duration-200 hover:shadow-[0_0_16px_rgba(225,29,72,0.35)] before:absolute before:inset-0 before:-translate-x-full hover:before:translate-x-full before:bg-gradient-to-r before:from-transparent before:via-white/30 before:to-transparent before:transition-transform before:duration-500">
                 <span>Watch Reel</span>
               </span>
+            </div>
+
+            {/* Tiny mono film-credit metadata */}
+            <div className="col-span-2 md:order-2 md:flex-1 min-w-0 font-mono tabular-nums text-[10px] sm:text-[11px] tracking-wider text-[var(--mv-muted)]">
+              {isRealSupabaseUser() && !hasLoadedLibrary ? (
+                <span className="inline-block h-3 w-48 rounded bg-black/[0.08] dark:bg-white/[0.1] animate-pulse align-middle" />
+              ) : (
+                `${heroStats.movies} MOVIES · ${heroStats.shows} SHOWS · ${heroStats.books} BOOKS · ${heroStats.manga} MANGA`
+              )}
             </div>
           </div>
         </div>

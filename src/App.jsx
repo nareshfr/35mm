@@ -2,10 +2,13 @@ import { useState, useEffect, Suspense, lazy } from "react";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
+import OnboardingModal from "./components/OnboardingModal";
 import {
   initAuthListener,
   subscribeAuth,
   getSession,
+  getOwnProfileForOnboarding,
+  isRealSupabaseUser,
   logout,
 } from "./services/authService";
 
@@ -97,20 +100,77 @@ export default function App() {
   const [fusionFriendId, setFusionFriendId] = useState(initialRoute.fusionFriendId);
   const [wrapUserId, setWrapUserId] = useState(initialRoute.wrapUserId);
   const [galaxyGenre, setGalaxyGenre] = useState(null);
+  const [onboardingProfile, setOnboardingProfile] = useState(() => {
+    if (!isRealSupabaseUser()) return null;
+    const u = getSession()?.user;
+    if (u?.onboarding_completed === false) {
+      return {
+        id: u.id,
+        display_name: u.display_name || u.name || "",
+        handle: u.handle || u.username || "",
+        avatar_url: u.avatar_url || u.avatar || "",
+        age: u.age ?? null,
+        gender: u.gender ?? "Prefer not to say",
+        onboarding_completed: false,
+      };
+    }
+    return null;
+  });
+  const [isCheckingOnboarding, setIsCheckingOnboarding] = useState(() => isRealSupabaseUser());
+
+  const refreshOnboardingGate = () => {
+    if (!isRealSupabaseUser()) {
+      setOnboardingProfile(null);
+      setIsCheckingOnboarding(false);
+      return;
+    }
+
+    const cachedUser = getSession()?.user;
+    if (cachedUser?.onboarding_completed === false) {
+      setOnboardingProfile({
+        id: cachedUser.id,
+        display_name: cachedUser.display_name || cachedUser.name || "",
+        handle: cachedUser.handle || cachedUser.username || "",
+        age: cachedUser.age ?? null,
+        onboarding_completed: false,
+      });
+    }
+
+    getOwnProfileForOnboarding()
+      .then((prof) => {
+        if (prof && prof.onboarding_completed === false) {
+          setOnboardingProfile(prof);
+        } else {
+          setOnboardingProfile(null);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setIsCheckingOnboarding(false);
+      });
+  };
 
   const handleLogin = () => {
     setIsAuthenticated(true);
     sessionStorage.setItem("35mm-auth", "true");
+    if (isRealSupabaseUser()) {
+      setIsCheckingOnboarding(true);
+      refreshOnboardingGate();
+    }
   };
 
   const handleSkipAuth = () => {
     setIsAuthenticated(true);
+    setOnboardingProfile(null);
+    setIsCheckingOnboarding(false);
     sessionStorage.setItem("35mm-auth", "true");
   };
 
   const handleLogout = async () => {
     await logout();
     setIsAuthenticated(false);
+    setOnboardingProfile(null);
+    setIsCheckingOnboarding(false);
     setViewedFriendId(null);
     setWrapUserId(null);
     setActivePage("Home");
@@ -152,10 +212,49 @@ export default function App() {
 
   // Boot Supabase session persistence listener + global auth events
   useEffect(() => {
+    let activeMount = true;
+    if (isRealSupabaseUser()) {
+      getOwnProfileForOnboarding()
+        .then((prof) => {
+          if (!activeMount) return;
+          if (prof && prof.onboarding_completed === false) {
+            setOnboardingProfile(prof);
+          } else {
+            setOnboardingProfile(null);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (activeMount) setIsCheckingOnboarding(false);
+        });
+    }
+
     const cleanupSupabase = initAuthListener();
     const unsubAuth = subscribeAuth((session) => {
       const hasSession = Boolean(session) || sessionStorage.getItem("35mm-auth") === "true";
       setIsAuthenticated(hasSession);
+      if (session?.user && !session.user.isGuest) {
+        if (session.user.onboarding_completed === false) {
+          setOnboardingProfile({
+            id: session.user.id,
+            display_name: session.user.display_name || session.user.name || "",
+            handle: session.user.handle || session.user.username || "",
+            avatar_url: session.user.avatar_url || session.user.avatar || "",
+            age: session.user.age ?? null,
+            gender: session.user.gender ?? "Prefer not to say",
+            onboarding_completed: false,
+          });
+          setIsCheckingOnboarding(false);
+        } else if (session.user.onboarding_completed === true) {
+          setOnboardingProfile(null);
+          setIsCheckingOnboarding(false);
+        } else {
+          refreshOnboardingGate();
+        }
+      } else {
+        setOnboardingProfile(null);
+        setIsCheckingOnboarding(false);
+      }
     });
     const handleAuthEvent = () => {
       const isAuth = Boolean(getSession()) || sessionStorage.getItem("35mm-auth") === "true";
@@ -163,10 +262,13 @@ export default function App() {
     };
     const handleLogoutEvent = () => {
       setIsAuthenticated(false);
+      setOnboardingProfile(null);
+      setIsCheckingOnboarding(false);
     };
     window.addEventListener("35mm:auth-changed", handleAuthEvent);
     window.addEventListener("35mm:logout", handleLogoutEvent);
     return () => {
+      activeMount = false;
       cleanupSupabase();
       unsubAuth();
       window.removeEventListener("35mm:auth-changed", handleAuthEvent);
@@ -207,6 +309,29 @@ export default function App() {
   // Login Page
   if (!isAuthenticated) {
     return <Login onLogin={handleLogin} onSkip={handleSkipAuth} />;
+  }
+
+  // First-time onboarding gate for signed-in Supabase users with onboarding_completed === false
+  if (isRealSupabaseUser() && onboardingProfile?.onboarding_completed === false) {
+    return (
+      <OnboardingModal
+        key={`${onboardingProfile.id}:${onboardingProfile.display_name || ""}`}
+        profile={onboardingProfile}
+        onComplete={() => {
+          setOnboardingProfile(null);
+          setIsCheckingOnboarding(false);
+        }}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (isRealSupabaseUser() && isCheckingOnboarding && !onboardingProfile) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--mv-bg)] text-[var(--mv-text)]">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-current/20 border-t-current opacity-60" />
+      </div>
+    );
   }
 
   // Main Authenticated Application
@@ -267,9 +392,12 @@ export default function App() {
     ),
   };
 
+  const navActivePage = activePage === "Profile" && Boolean(viewedFriendId) ? "Friends" : activePage;
+
   return (
     <Layout
       activePage={activePage}
+      navActivePage={navActivePage}
       onPageChange={handlePageChange}
       onOpenFusion={handleOpenFusion}
       onOpenWrap={handleOpenWrap}

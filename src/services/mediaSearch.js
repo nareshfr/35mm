@@ -1,9 +1,8 @@
 /**
- * Media Search Service (Trakt Public GET + Mock Fallback)
+ * Media Search Service (Trakt Movies/Shows, Google Books / Open Library, Jikan v4 Manga)
  *
- * Uses Trakt's public search endpoint when a public client ID is configured,
- * and gracefully falls back to a curated local catalog when offline,
- * unconfigured, or rate-limited.
+ * Queries real keyless APIs for Books & Manga alongside Trakt public endpoints
+ * for Movies & Shows, falling back gracefully to local catalog when offline.
  */
 
 import { POSTER_MAP, TRAKT_CATALOG } from "../lib/trakt";
@@ -177,6 +176,9 @@ function normalizeTraktResult(entry) {
 
   return {
     id: `trakt-${mediaType === "show" ? "s" : "m"}-${traktId || slug || media.title}`,
+    mediaKey: `trakt:${mediaType}:${traktId || slug || media.title}`,
+    media_key: `trakt:${mediaType}:${traktId || slug || media.title}`,
+    media_type: mediaType === "show" ? "Shows" : "Movies",
     traktId,
     tmdbId,
     slug,
@@ -185,39 +187,274 @@ function normalizeTraktResult(entry) {
     mediaType,
     category: mediaType === "show" ? "Shows" : "Movies",
     poster: (slug && POSTER_MAP[slug]) || null,
+    poster_url: (slug && POSTER_MAP[slug]) || null,
     genres: formatGenres(media.genres || []),
     overview: media.overview || "",
     rating: normalizedRating,
   };
 }
 
-/**
- * @typedef {Object} MediaMatch
- * @property {string} id
- * @property {number|null} traktId
- * @property {number|null} tmdbId
- * @property {string|null} slug
- * @property {string} title
- * @property {number|null} year
- * @property {'movie'|'show'} mediaType
- * @property {'Movies'|'Shows'} category
- * @property {string|null} poster
- * @property {string[]} genres
- * @property {string} overview
- * @property {number|null} rating
- */
+function normalizeBookThumbnail(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  return rawUrl
+    .replace(/^http:\/\//i, "https://")
+    .replace(/([?&])zoom=1\b/g, "$1zoom=2");
+}
+
+function extractYearFromDate(dateStr) {
+  if (!dateStr) return null;
+  const match = String(dateStr).match(/\d{4}/);
+  if (!match) return null;
+  const yr = parseInt(match[0], 10);
+  return Number.isFinite(yr) ? yr : null;
+}
 
 /**
- * Search movies and/or TV shows via Trakt public GET API with local fallback.
+ * Search manga via Jikan v4 (MyAnimeList) public API.
  *
  * @param {string} query
- * @param {'movie'|'show'} [type]
+ * @param {number} [limit=6]
  * @returns {Promise<MediaMatch[]>}
  */
-export async function searchMedia(query, type) {
+export async function searchMangaJikan(query, limit = 6) {
   const cleanQuery = (query || "").trim();
   if (!cleanQuery) return [];
 
+  try {
+    const url = `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(cleanQuery)}&limit=${limit}&sfw=true`;
+    const response = await fetch(url);
+    if (!response.ok) return [];
+    const payload = await response.json();
+    const list = Array.isArray(payload?.data) ? payload.data : [];
+
+    return list.map((item) => {
+      const malId = item.mal_id;
+      const mediaKey = `manga:${malId}`;
+      const posterUrl =
+        item.images?.jpg?.large_image_url ||
+        item.images?.jpg?.image_url ||
+        item.images?.webp?.large_image_url ||
+        null;
+      const authors = Array.isArray(item.authors)
+        ? item.authors.map((a) => a?.name).filter(Boolean)
+        : [];
+      const genres = [
+        ...(Array.isArray(item.genres) ? item.genres : []),
+        ...(Array.isArray(item.themes) ? item.themes : []),
+        ...(Array.isArray(item.demographics) ? item.demographics : []),
+      ]
+        .map((g) => g?.name)
+        .filter(Boolean)
+        .slice(0, 4);
+      const chapters =
+        typeof item.chapters === "number" && Number.isFinite(item.chapters)
+          ? item.chapters
+          : 0;
+      const volumes =
+        typeof item.volumes === "number" && Number.isFinite(item.volumes)
+          ? item.volumes
+          : 0;
+      const externalRating =
+        typeof item.score === "number" && item.score > 0
+          ? Number((item.score / 2).toFixed(1))
+          : null;
+      const year =
+        item.published?.prop?.from?.year ||
+        extractYearFromDate(item.published?.from) ||
+        null;
+      const synopsis = item.synopsis || "";
+
+      return {
+        id: mediaKey,
+        media_key: mediaKey,
+        mediaKey,
+        media_type: "Manga",
+        mediaType: "manga",
+        category: "Manga",
+        traktId: null,
+        tmdbId: null,
+        malId,
+        slug: null,
+        title: item.title_english || item.title || "Untitled",
+        year,
+        poster_url: posterUrl,
+        poster: posterUrl,
+        backdrop: posterUrl,
+        genres,
+        authors,
+        author: authors.join(", "),
+        progress_total: chapters,
+        totalUnits: chapters,
+        chapters,
+        volumes,
+        synopsis,
+        overview: synopsis,
+        externalRating,
+        rating: externalRating,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function searchBooksOpenLibrary(query, limit = 6) {
+  try {
+    const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=${limit}`;
+    const response = await fetch(url);
+    if (!response.ok) return [];
+    const payload = await response.json();
+    const docs = Array.isArray(payload?.docs) ? payload.docs : [];
+
+    return docs.map((doc, index) => {
+      const workKey = String(doc.key || "").replace(/^\/works\//, "") || doc.cover_edition_key || `ol-${index}`;
+      const mediaKey = `book:${workKey}`;
+      const posterUrl = doc.cover_i
+        ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`
+        : null;
+      const authors = Array.isArray(doc.author_name) ? doc.author_name.filter(Boolean) : [];
+      const genres = Array.isArray(doc.subject) ? doc.subject.slice(0, 4) : [];
+      const pageCount =
+        typeof doc.number_of_pages_median === "number" && Number.isFinite(doc.number_of_pages_median)
+          ? doc.number_of_pages_median
+          : 0;
+      const externalRating =
+        typeof doc.ratings_average === "number" && doc.ratings_average > 0
+          ? Number(Math.min(5, doc.ratings_average).toFixed(1))
+          : null;
+      const synopsis =
+        typeof doc.first_sentence === "string"
+          ? doc.first_sentence
+          : Array.isArray(doc.first_sentence)
+          ? doc.first_sentence[0] || ""
+          : "";
+
+      return {
+        id: mediaKey,
+        media_key: mediaKey,
+        mediaKey,
+        media_type: "Books",
+        mediaType: "book",
+        category: "Books",
+        traktId: null,
+        tmdbId: null,
+        slug: null,
+        title: doc.title || "Untitled",
+        year: Number.isFinite(Number(doc.first_publish_year))
+          ? Number(doc.first_publish_year)
+          : null,
+        poster_url: posterUrl,
+        poster: posterUrl,
+        backdrop: posterUrl,
+        genres,
+        authors,
+        author: authors.join(", "),
+        progress_total: pageCount,
+        totalUnits: pageCount,
+        pageCount,
+        synopsis,
+        overview: synopsis,
+        externalRating,
+        rating: externalRating,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Search books via Google Books API with Open Library fallback.
+ *
+ * @param {string} query
+ * @param {number} [limit=6]
+ * @returns {Promise<MediaMatch[]>}
+ */
+export async function searchBooks(query, limit = 6) {
+  const cleanQuery = (query || "").trim();
+  if (!cleanQuery) return [];
+
+  try {
+    const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(cleanQuery)}&maxResults=${limit}`;
+    const response = await fetch(url);
+    if (response.ok) {
+      const payload = await response.json();
+      const items = Array.isArray(payload?.items) ? payload.items : [];
+      if (items.length > 0) {
+        return items.map((vol) => {
+          const info = vol.volumeInfo || {};
+          const mediaKey = `book:${vol.id}`;
+          const rawThumb =
+            info.imageLinks?.extraLarge ||
+            info.imageLinks?.large ||
+            info.imageLinks?.medium ||
+            info.imageLinks?.thumbnail ||
+            info.imageLinks?.smallThumbnail ||
+            null;
+          const posterUrl = normalizeBookThumbnail(rawThumb);
+          const authors = Array.isArray(info.authors) ? info.authors.filter(Boolean) : [];
+          const genres = Array.isArray(info.categories)
+            ? info.categories
+                .flatMap((c) => String(c).split("/").map((s) => s.trim()))
+                .filter(Boolean)
+                .slice(0, 4)
+            : [];
+          const pageCount =
+            typeof info.pageCount === "number" && Number.isFinite(info.pageCount)
+              ? info.pageCount
+              : 0;
+          const externalRating =
+            typeof info.averageRating === "number" && info.averageRating > 0
+              ? Number(Math.min(5, info.averageRating).toFixed(1))
+              : null;
+          const synopsis = info.description || "";
+
+          return {
+            id: mediaKey,
+            media_key: mediaKey,
+            mediaKey,
+            media_type: "Books",
+            mediaType: "book",
+            category: "Books",
+            traktId: null,
+            tmdbId: null,
+            slug: null,
+            title: info.title || "Untitled",
+            year: extractYearFromDate(info.publishedDate),
+            poster_url: posterUrl,
+            poster: posterUrl,
+            backdrop: posterUrl,
+            genres,
+            authors,
+            author: authors.join(", "),
+            progress_total: pageCount,
+            totalUnits: pageCount,
+            pageCount,
+            synopsis,
+            overview: synopsis,
+            externalRating,
+            rating: externalRating,
+          };
+        });
+      }
+    }
+  } catch {
+    // Fall back silently to Open Library
+  }
+
+  return searchBooksOpenLibrary(cleanQuery, limit);
+}
+
+function normalizeSearchType(type) {
+  const lower = String(type || "").toLowerCase().trim();
+  if (lower === "movie" || lower === "movies") return "movie";
+  if (lower === "show" || lower === "shows") return "show";
+  if (lower === "book" || lower === "books") return "book";
+  if (lower === "manga") return "manga";
+  return null;
+}
+
+async function searchTraktMoviesAndShows(cleanQuery, type) {
   const searchType = type === "movie" || type === "show" ? type : "movie,show";
 
   const reqConfig = buildTraktRequest(`/search/${searchType}`, {
@@ -245,6 +482,7 @@ export async function searchMedia(query, type) {
                 return {
                   ...item,
                   poster: resolved.poster,
+                  poster_url: resolved.poster,
                   backdrop: resolved.backdrop || item.backdrop,
                   tmdbId: resolved.tmdbId || item.tmdbId,
                 };
@@ -255,7 +493,7 @@ export async function searchMedia(query, type) {
                   item.mediaType === "show" ? "tv" : "movie"
                 );
                 if (images?.poster) {
-                  return { ...item, poster: images.poster };
+                  return { ...item, poster: images.poster, poster_url: images.poster };
                 }
               }
               return item;
@@ -274,8 +512,117 @@ export async function searchMedia(query, type) {
     localResults.map(async (item) => {
       if (item.poster && !isInvalidPoster(item.poster)) return item;
       const resolved = await resolveMediaPoster(item);
-      return resolved?.poster ? { ...item, poster: resolved.poster } : item;
+      return resolved?.poster
+        ? { ...item, poster: resolved.poster, poster_url: resolved.poster }
+        : item;
     })
   );
+}
+
+function mergeRankedGlobalResults(query, lists) {
+  const normQ = normalizeText(query);
+  const rawQ = query.trim().toLowerCase();
+  const seen = new Set();
+  const scored = [];
+
+  lists.forEach((group, groupIdx) => {
+    (Array.isArray(group) ? group : []).forEach((item, itemIdx) => {
+      if (!item?.title) return;
+      const dedupeKey = `${item.mediaType}:${item.title.toLowerCase().trim()}:${item.year || ""}`;
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
+
+      const titleLower = item.title.toLowerCase().trim();
+      const normTitle = normalizeText(item.title);
+      let relevance = 0;
+      if (titleLower === rawQ || (normQ && normTitle === normQ)) relevance = 100;
+      else if (titleLower.startsWith(rawQ) || (normQ && normTitle.startsWith(normQ))) relevance = 75;
+      else if (titleLower.includes(rawQ) || (normQ && normTitle.includes(normQ))) relevance = 45;
+      else relevance = 20;
+
+      if (item.poster && !isInvalidPoster(item.poster)) relevance += 8;
+
+      // Slight interleave tie-breaker so Books & Manga appear cleanly alongside Movies/Shows
+      scored.push({
+        item,
+        relevance,
+        interleave: itemIdx * 3 + groupIdx,
+      });
+    });
+  });
+
+  return scored
+    .sort((a, b) => b.relevance - a.relevance || a.interleave - b.interleave)
+    .map((entry) => entry.item);
+}
+
+/**
+ * @typedef {Object} MediaMatch
+ * @property {string} id
+ * @property {string} [media_key]
+ * @property {string} [media_type]
+ * @property {number|null} traktId
+ * @property {number|null} tmdbId
+ * @property {string|null} slug
+ * @property {string} title
+ * @property {number|null} year
+ * @property {'movie'|'show'|'book'|'manga'} mediaType
+ * @property {'Movies'|'Shows'|'Books'|'Manga'} category
+ * @property {string|null} poster
+ * @property {string|null} [poster_url]
+ * @property {string[]} genres
+ * @property {string} [author]
+ * @property {number} [progress_total]
+ * @property {number} [volumes]
+ * @property {string} overview
+ * @property {string} [synopsis]
+ * @property {number|null} rating
+ * @property {number|null} [externalRating]
+ */
+
+/**
+ * Search Movies/Shows (Trakt), Books (Google Books / Open Library), and Manga (Jikan v4).
+ *
+ * @param {string} query
+ * @param {'movie'|'show'|'book'|'manga'} [type]
+ * @returns {Promise<MediaMatch[]>}
+ */
+export async function searchMedia(query, type) {
+  const cleanQuery = (query || "").trim();
+  if (!cleanQuery) return [];
+
+  const normalizedType = normalizeSearchType(type);
+
+  if (normalizedType === "movie" || normalizedType === "show") {
+    return searchTraktMoviesAndShows(cleanQuery, normalizedType);
+  }
+
+  if (normalizedType === "book") {
+    const books = await searchBooks(cleanQuery, 6);
+    if (books.length > 0) return books;
+    return searchLocalFallback(cleanQuery, "book");
+  }
+
+  if (normalizedType === "manga") {
+    const manga = await searchMangaJikan(cleanQuery, 6);
+    if (manga.length > 0) return manga;
+    return searchLocalFallback(cleanQuery, "manga");
+  }
+
+  // Global search across Movies/Shows, Books, and Manga simultaneously
+  const [traktRes, booksRes, mangaRes] = await Promise.allSettled([
+    searchTraktMoviesAndShows(cleanQuery),
+    searchBooks(cleanQuery, 4),
+    searchMangaJikan(cleanQuery, 4),
+  ]);
+
+  const traktItems = traktRes.status === "fulfilled" ? traktRes.value : [];
+  const bookItems = booksRes.status === "fulfilled" ? booksRes.value : [];
+  const mangaItems = mangaRes.status === "fulfilled" ? mangaRes.value : [];
+
+  const merged = mergeRankedGlobalResults(cleanQuery, [traktItems, bookItems, mangaItems]);
+  if (merged.length > 0) return merged.slice(0, 14);
+
+  return searchLocalFallback(cleanQuery);
 }
 

@@ -20,11 +20,25 @@ const INITIAL_PREVIEW = {
   rows: [],
 };
 
-export default function Searchbar({ value, onChange, onToast, onSelectUser, className = "" }) {
+export default function Searchbar({
+  value,
+  onChange,
+  onToast,
+  onSelectUser,
+  mobileCompact = false,
+  className = "",
+}) {
   const containerRef = useRef(null);
   const inputRef = useRef(null);
 
   const [isFocused, setIsFocused] = useState(false);
+  const [isMobileExpanded, setIsMobileExpanded] = useState(false);
+  const [prevMobileCompact, setPrevMobileCompact] = useState(mobileCompact);
+
+  if (prevMobileCompact !== mobileCompact) {
+    setPrevMobileCompact(mobileCompact);
+    setIsMobileExpanded(false);
+  }
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [highlightedPersonIndex, setHighlightedPersonIndex] = useState(0);
   const [preview, setPreview] = useState(INITIAL_PREVIEW);
@@ -227,11 +241,14 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
       if (containerRef.current && !containerRef.current.contains(event.target)) {
         setIsFocused(false);
         setPreview((prev) => (prev.mode === "idle" ? prev : INITIAL_PREVIEW));
+        if (mobileCompact && !value) {
+          setIsMobileExpanded(false);
+        }
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
     return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, []);
+  }, [mobileCompact, value]);
 
   const handleInputChange = (nextValue) => {
     setHighlightedIndex(0);
@@ -428,6 +445,9 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
       } else {
         onChange("");
         setIsFocused(false);
+        if (mobileCompact) {
+          setIsMobileExpanded(false);
+        }
         inputRef.current?.blur();
       }
       return;
@@ -507,11 +527,50 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
     (isCommandMode && dropdownMode !== "idle");
 
   return (
-    <div ref={containerRef} className={`relative w-full max-w-[230px] md:max-w-md ${className}`}>
+    <div ref={containerRef} className={`relative w-full md:max-w-md ${className}`}>
+      {mobileCompact && !isMobileExpanded && (
+        <div className="flex justify-end md:hidden">
+          <button
+            type="button"
+            aria-label="Open search"
+            onClick={() => {
+              setIsMobileExpanded(true);
+              setIsFocused(true);
+              requestAnimationFrame(() => inputRef.current?.focus());
+            }}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="m16 16 4.5 4.5" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       <form
         role="search"
         onSubmit={handleSubmit}
-        className={`flex h-9 shadow-none rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] px-3.5 text-[13px] items-center gap-2 sm:gap-2.5 w-full transition-all focus-within:border-black/20 dark:focus-within:border-white/25 focus-within:ring-0 ${
+        onBlur={(e) => {
+          if (mobileCompact && isMobileExpanded && !e.currentTarget.contains(e.relatedTarget) && !value) {
+            setIsMobileExpanded(false);
+            setIsFocused(false);
+          }
+        }}
+        className={`${
+          mobileCompact && !isMobileExpanded ? "hidden md:flex" : "flex"
+        } ${
+          mobileCompact && isMobileExpanded ? "animate-in fade-in slide-in-from-right-4 duration-200 md:animate-none" : ""
+        } h-9 shadow-none rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] px-3.5 text-[13px] items-center gap-2 sm:gap-2.5 w-full transition-all focus-within:border-black/20 dark:focus-within:border-white/25 focus-within:ring-0 ${
           isCommandMode || isPeopleMode
             ? "!border-[var(--accent-crimson,var(--mv-accent))] !ring-1 !ring-[var(--mv-accent-bg)]"
             : ""
@@ -581,14 +640,20 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
           </span>
         )}
 
-        {value && (
+        {(value || (mobileCompact && isMobileExpanded)) && (
           <button
             type="button"
             aria-label="Clear search"
             onClick={() => {
               setPreview(INITIAL_PREVIEW);
               onChange("");
-              inputRef.current?.focus();
+              if (mobileCompact) {
+                setIsMobileExpanded(false);
+                setIsFocused(false);
+                inputRef.current?.blur();
+              } else {
+                inputRef.current?.focus();
+              }
             }}
             className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-black/5 dark:bg-white/10 text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
           >
@@ -717,13 +782,14 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
               {displayedLiveResults.map((item) => {
                 const inLibrary =
                   (item.id && libraryIds.has(String(item.id))) ||
+                  (item.mediaKey && libraryIds.has(String(item.mediaKey))) ||
                   (item.traktId && libraryIds.has(String(item.traktId))) ||
                   (item.title && libraryIds.has(item.title.toLowerCase().trim()));
 
                 const meta = [
                   item.year,
                   item.category,
-                  item.genres?.slice(0, 2).join(", "),
+                  item.author || item.genres?.slice(0, 2).join(", "),
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -740,6 +806,7 @@ export default function Searchbar({ value, onChange, onToast, onSelectUser, clas
                       <img
                         src={
                           item.poster ||
+                          item.poster_url ||
                           "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80"
                         }
                         alt={item.title}

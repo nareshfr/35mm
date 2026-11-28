@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Search,
   Flame,
-  Sparkles,
+  Aperture,
   X,
   Lock,
 } from "lucide-react";
@@ -34,6 +34,8 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   const [activeFusion, setActiveFusion] = useState(null);
   const [hoveredFollowId, setHoveredFollowId] = useState(null);
   const [followRequests, setFollowRequests] = useState([]);
+  const [showRequestsPopover, setShowRequestsPopover] = useState(false);
+  const requestsRef = useRef(null);
   const [isLoading, setIsLoading] = useState(true);
   const [directory, setDirectory] = useState({
     following: [],
@@ -64,6 +66,29 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!showRequestsPopover || followRequests.length === 0) return;
+
+    const handleClickOutside = (event) => {
+      if (requestsRef.current && !requestsRef.current.contains(event.target)) {
+        setShowRequestsPopover(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setShowRequestsPopover(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showRequestsPopover, followRequests.length]);
 
   const handleToggleFollow = async (person) => {
     if (!person?.id) return;
@@ -117,12 +142,20 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   };
 
   const handleAcceptRequest = async (reqUser) => {
-    setFollowRequests((prev) => prev.filter((r) => r.id !== reqUser.id));
+    setFollowRequests((prev) => {
+      const next = prev.filter((r) => r.id !== reqUser.id);
+      if (next.length === 0) setShowRequestsPopover(false);
+      return next;
+    });
     await acceptFollowRequest(reqUser.id);
   };
 
   const handleDeclineRequest = async (reqUser) => {
-    setFollowRequests((prev) => prev.filter((r) => r.id !== reqUser.id));
+    setFollowRequests((prev) => {
+      const next = prev.filter((r) => r.id !== reqUser.id);
+      if (next.length === 0) setShowRequestsPopover(false);
+      return next;
+    });
     await declineFollowRequest(reqUser.id);
   };
 
@@ -414,7 +447,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             {/* Context / Archetype Line */}
             <div className="mt-2 flex items-center justify-between gap-2 text-xs min-w-0">
               <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--mv-accent-deep)]">
-                <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                <Aperture className="h-2.5 w-2.5 shrink-0" />
                 <span className="truncate">{person.archetype}</span>
               </span>
               {connectionContext && (
@@ -569,6 +602,93 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0 pb-1">
+            {followRequests.length > 0 && (
+              <div ref={requestsRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowRequestsPopover((prev) => !prev)}
+                  aria-expanded={showRequestsPopover}
+                  aria-haspopup="true"
+                  aria-label={`Follow requests (${followRequests.length})`}
+                  className={`mv-glass h-7 px-2.5 rounded-full inline-flex items-center gap-1.5 border text-[11px] font-semibold shadow-2xs transition-all duration-150 active:scale-95 cursor-pointer ${
+                    showRequestsPopover
+                      ? "border-[var(--mv-accent)]/40 bg-[var(--mv-card)] text-[var(--mv-text)] ring-1 ring-[var(--mv-accent)]/25"
+                      : "border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] hover:border-[var(--mv-muted)]/40"
+                  }`}
+                >
+                  <span>Requests</span>
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+                    {followRequests.length}
+                  </span>
+                </button>
+
+                {showRequestsPopover && (
+                  <div className="mv-glass absolute right-0 top-full mt-2 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-2xl">
+                    <div className="flex items-center justify-between px-2 py-1.5 border-b border-[var(--mv-border)]/60">
+                      <span className="font-space-mono text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
+                        Follow Requests
+                      </span>
+                      <span className="text-[10px] font-semibold text-[var(--mv-muted)] tabular-nums">
+                        {followRequests.length}
+                      </span>
+                    </div>
+
+                    <div className="mt-1 max-h-72 overflow-y-auto divide-y divide-[var(--mv-border)]/40">
+                      {followRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          onClick={() => {
+                            setShowRequestsPopover(false);
+                            onViewFriend?.(req.id);
+                          }}
+                          className="flex items-center justify-between gap-2.5 rounded-xl px-2 py-2 transition-colors hover:bg-[var(--mv-bg)]/60 cursor-pointer"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <img
+                              src={sanitizeImageUrl(req.avatar) || FALLBACK_AVATAR}
+                              alt={req.name}
+                              className="h-8 w-8 shrink-0 rounded-full border border-[var(--mv-border)] object-cover"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-[var(--mv-text)]">
+                                {req.name}
+                              </div>
+                              <div className="truncate text-[11px] text-[var(--mv-muted)]">
+                                {req.handle?.startsWith("@") ? req.handle : `@${req.handle || ""}`}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAcceptRequest(req);
+                              }}
+                              className="h-6 rounded-md bg-[var(--mv-accent)] px-2 text-[11px] font-semibold text-[var(--mv-active-text)] hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeclineRequest(req);
+                              }}
+                              className="h-6 rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 text-[11px] font-medium text-[var(--mv-muted)] hover:border-rose-400 hover:text-rose-500 active:scale-95 transition-all cursor-pointer"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -612,63 +732,6 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           </div>
         </div>
       </div>
-
-      {/* Incoming Follow Requests Strip (hidden when 0) */}
-      {followRequests.length > 0 && (
-        <section className="space-y-2.5">
-          <h2 className="font-space-mono text-[11px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-            FOLLOW REQUESTS · <span className="tabular-nums">{followRequests.length}</span>
-          </h2>
-          <div className="flex flex-col gap-1 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] px-3 py-1 sm:px-4">
-            {followRequests.map((req) => (
-              <div
-                key={req.id}
-                onClick={() => onViewFriend?.(req.id)}
-                className="flex items-center justify-between gap-3 py-2.5 cursor-pointer"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <img
-                    src={sanitizeImageUrl(req.avatar) || FALLBACK_AVATAR}
-                    alt={req.name}
-                    className="h-9 w-9 shrink-0 rounded-full border border-[var(--mv-border)] object-cover"
-                  />
-                  <div className="min-w-0">
-                    <div className="truncate text-xs sm:text-sm font-bold text-[var(--mv-text)]">
-                      {req.name}
-                    </div>
-                    <div className="truncate text-[11px] text-[var(--mv-muted)]">
-                      {req.handle}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleAcceptRequest(req);
-                    }}
-                    className="h-7 rounded-md bg-[var(--mv-accent)] px-3 text-xs font-semibold text-[var(--mv-active-text)] hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeclineRequest(req);
-                    }}
-                    className="h-7 rounded-md border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2.5 text-xs font-medium text-[var(--mv-muted)] hover:border-rose-400 hover:text-rose-500 active:scale-95 transition-all cursor-pointer"
-                  >
-                    Decline
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {/* 2. From Your Circle Strip */}
       {circleItems.length > 0 && (

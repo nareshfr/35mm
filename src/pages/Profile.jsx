@@ -2,32 +2,25 @@ import { useState, useEffect, useMemo } from "react";
 import {
   Star,
   Film,
-  Sparkles,
+  Dna,
   Heart,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Flame,
   UserPlus,
   UserMinus,
   Check,
-  Edit3,
-  SlidersHorizontal,
-  Sun,
-  Moon,
-  X,
+  Settings,
   Lock,
   Pin,
   ChevronDown,
-  LayoutList,
-  LayoutGrid,
-  LogOut,
 } from "lucide-react";
 import { currentUser, allMedia, friendsList } from "../data/mockData";
 import {
   getLibrary,
   subscribeLibrary,
   buildGenreChordMatrix,
-  seedSampleLibrary,
 } from "../services/libraryStore";
 import { isRealSupabaseUser, getSession } from "../services/authService";
 import {
@@ -54,8 +47,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const [libraryItems, setLibraryItems] = useState(() =>
     isRealSupabaseUser() ? [] : allMedia
   );
-  const [isSeeding, setIsSeeding] = useState(false);
-  const [seedStatus, setSeedStatus] = useState("");
   const [showFusionModal, setShowFusionModal] = useState(false);
   const [socialProfile, setSocialProfile] = useState(null);
   const [loadedProfileKey, setLoadedProfileKey] = useState(null);
@@ -65,31 +56,9 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const [showSocialModal, setShowSocialModal] = useState(false);
   const [socialModalTab, setSocialModalTab] = useState("followers");
   const [showEditModal, setShowEditModal] = useState(false);
-  const [showAppearanceModal, setShowAppearanceModal] = useState(false);
-  const [currentTheme, setCurrentTheme] = useState(() => (typeof window !== "undefined" ? localStorage.getItem("mv-theme") || "dark" : "dark"));
-  const [currentFont, setCurrentFont] = useState(() => (typeof window !== "undefined" ? localStorage.getItem("mv-font") || "helvetica" : "helvetica"));
-  const [currentLayout, setCurrentLayout] = useState(() => (typeof window !== "undefined" ? localStorage.getItem("35mm_library_layout") || "shelves" : "shelves"));
   const [isHoveringFollow, setIsHoveringFollow] = useState(false);
   const [scrollY, setScrollY] = useState(0);
   const [showAllFavs, setShowAllFavs] = useState(false);
-
-  useEffect(() => {
-    const handleLayoutSync = () => {
-      setCurrentLayout(localStorage.getItem("35mm_library_layout") || "shelves");
-    };
-    window.addEventListener("35mm_layout_change", handleLayoutSync);
-    window.addEventListener("storage", handleLayoutSync);
-    return () => {
-      window.removeEventListener("35mm_layout_change", handleLayoutSync);
-      window.removeEventListener("storage", handleLayoutSync);
-    };
-  }, []);
-
-  const handleLayoutChange = (mode) => {
-    setCurrentLayout(mode);
-    localStorage.setItem("35mm_library_layout", mode);
-    window.dispatchEvent(new Event("35mm_layout_change"));
-  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -150,26 +119,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     });
   };
 
-  const handleThemeChange = (newTheme) => {
-    setCurrentTheme(newTheme);
-    const root = document.documentElement;
-    root.setAttribute("data-theme", newTheme);
-    if (newTheme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-    localStorage.setItem("mv-theme", newTheme);
-    window.dispatchEvent(new CustomEvent("mv-theme-changed", { detail: newTheme }));
-  };
-
-  const handleFontChange = (newFont) => {
-    setCurrentFont(newFont);
-    document.documentElement.setAttribute("data-font", newFont);
-    localStorage.setItem("mv-font", newFont);
-    window.dispatchEvent(new CustomEvent("mv-font-changed", { detail: newFont }));
-  };
-
   const sessionUser = getSession()?.user;
   const normalizedFriendParam = String(friendId || "").replace(/^@/, "").toLowerCase();
   const isOwnProfile =
@@ -206,7 +155,24 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     followingCount: 0,
     favorites: [],
   };
-  const baseUser = isOwnProfile ? currentUser : (mockFriend ?? emptyFriendSkeleton);
+  const emptyOwnSkeleton = {
+    id: sessionUser?.id || "",
+    name: sessionUser?.name || "",
+    handle: sessionUser?.username ? `@${sessionUser.username}` : "",
+    avatar: sanitizeImageUrl(sessionUser?.avatar) || "",
+    banner: currentUser.banner,
+    bio: "",
+    archetype: "",
+    stats: { movies: 0, shows: 0, books: 0, manga: 0 },
+    followersCount: 0,
+    followingCount: 0,
+    favorites: [],
+  };
+  const baseUser = isOwnProfile
+    ? isRealSupabaseUser()
+      ? emptyOwnSkeleton
+      : currentUser
+    : mockFriend ?? emptyFriendSkeleton;
 
   const isNonFollowerOfPrivate = Boolean(
     (socialProfile?.isPrivate ?? baseUser.isPrivate) &&
@@ -646,20 +612,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             <button
               type="button"
               onClick={() => setShowEditModal(true)}
-              aria-label="Edit profile"
-              title="Edit profile"
+              aria-label="Profile & Appearance Settings"
+              title="Profile & Appearance Settings"
               className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-xs cursor-pointer outline-none focus:outline-none"
             >
-              <Edit3 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAppearanceModal(true)}
-              aria-label="Appearance & style"
-              title="Appearance & style"
-              className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-xs cursor-pointer outline-none focus:outline-none"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <Settings className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
@@ -1027,28 +984,17 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             {/* Right: Anchored Actions / 2026 Wrap + Edit/Appearance on Desktop */}
             <div className="shrink-0 flex items-center gap-2.5 self-center">
               {isOwnProfile ? (
-                /* Own Profile Desktop: Edit + Appearance + Signature 35mm Pink/Crimson 2026 Wrap button */
+                /* Own Profile Desktop: Edit Profile + Signature 35mm Pink/Crimson 2026 Wrap button */
                 <>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowEditModal(true)}
-                      aria-label="Edit profile"
-                      title="Edit profile"
-                      className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-2xs cursor-pointer outline-none"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowAppearanceModal(true)}
-                      aria-label="Appearance & style"
-                      title="Appearance & style"
-                      className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-2xs cursor-pointer outline-none"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowEditModal(true)}
+                    aria-label="Profile & Appearance Settings"
+                    title="Profile & Appearance Settings"
+                    className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-2xs cursor-pointer outline-none"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                  </button>
 
                   <button
                     type="button"
@@ -1234,10 +1180,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     <button
                       type="button"
                       onClick={() => onNavigate?.("Galaxy")}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 px-3 py-1 text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 px-3 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95"
                     >
                       <GalaxyIcon className="h-3.5 w-3.5" />
-                      <span>Explore in 3D Galaxy ↗</span>
+                      <span>Explore in 3D Galaxy</span>
+                      <ArrowUpRight size={14} className="shrink-0" />
                     </button>
                   )}
                 </div>
@@ -1338,7 +1285,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
                   }`}
                 >
-                  <Sparkles className={`h-4 w-4 ${activeTab === "dna" ? "text-[#e11d48]" : ""}`} />
+                  <Dna className={`h-4 w-4 ${activeTab === "dna" ? "text-[#e11d48]" : ""}`} />
                   <span>Taste DNA</span>
                 </button>
 
@@ -1366,10 +1313,11 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       <button
                         type="button"
                         onClick={() => onNavigate?.("Galaxy")}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-3 py-1.5 text-xs font-medium text-zinc-900 dark:text-white hover:bg-black/10 dark:hover:bg-white/15 transition-colors duration-150 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
                       >
-                        <GalaxyIcon className="h-3 w-3" />
-                        <span>Explore in 3D Galaxy ↗</span>
+                        <GalaxyIcon className="h-3.5 w-3.5" />
+                        <span>Explore in 3D Galaxy</span>
+                        <ArrowUpRight size={14} className="shrink-0" />
                       </button>
                     )}
                   </div>
@@ -1451,215 +1399,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
           onClose={() => setShowSocialModal(false)}
           onSelectUser={handleSelectUserFromModal}
         />
-      )}
-
-      {showAppearanceModal && (
-        <div
-          onClick={() => setShowAppearanceModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-5 sm:p-6 shadow-2xl space-y-5"
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between pb-1">
-              <div>
-                <h3 className="text-base font-bold text-[var(--mv-text)] flex items-center gap-2">
-                  <SlidersHorizontal className="h-4 w-4 text-[var(--mv-accent)]" />
-                  <span>Appearance & style</span>
-                </h3>
-                <p className="text-xs text-[var(--mv-muted)] mt-0.5">
-                  Customize interface modes and typography
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAppearanceModal(false)}
-                className="h-8 w-8 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:text-[var(--mv-text)] flex items-center justify-center transition-colors duration-150 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* 1. Theme Mode */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                Theme mode
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleThemeChange("dark")}
-                  className={`flex items-center justify-center gap-2 rounded-lg border p-3 text-xs font-bold transition-colors duration-150 cursor-pointer ${
-                    currentTheme === "dark"
-                      ? "border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs"
-                      : "border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <Moon className="h-4 w-4" />
-                  <span>Dark mode</span>
-                  {currentTheme === "dark" && <Check className="h-3.5 w-3.5 ml-auto" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleThemeChange("light")}
-                  className={`flex items-center justify-center gap-2 rounded-lg border p-3 text-xs font-bold transition-colors duration-150 cursor-pointer ${
-                    currentTheme === "light"
-                      ? "border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs"
-                      : "border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <Sun className="h-4 w-4" />
-                  <span>Light mode</span>
-                  {currentTheme === "light" && <Check className="h-3.5 w-3.5 ml-auto" />}
-                </button>
-              </div>
-            </div>
-
-            {/* 2. Typography & Fonts */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                Typography & font
-              </label>
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => handleFontChange("helvetica")}
-                  className={`w-full flex items-center justify-between rounded-lg border p-3 text-left transition-colors duration-150 cursor-pointer ${
-                    currentFont === "helvetica"
-                      ? "border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs"
-                      : "border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <div>
-                    <div className="text-xs font-bold font-sans">Helvetica Neue</div>
-                    <div className="text-[10px] text-[var(--mv-muted)]">Clean modern neo-grotesque</div>
-                  </div>
-                  {currentFont === "helvetica" && <Check className="h-4 w-4 text-[var(--mv-accent-deep)] shrink-0" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleFontChange("babygirl")}
-                  className={`w-full flex items-center justify-between rounded-lg border p-3 text-left transition-colors duration-150 cursor-pointer ${
-                    currentFont === "babygirl"
-                      ? "border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs"
-                      : "border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <div>
-                    <div className="text-xs font-bold font-serif">212 + SF Pro</div>
-                    <div className="text-[10px] text-[var(--mv-muted)]">Expressive editorial cinema display</div>
-                  </div>
-                  {currentFont === "babygirl" && <Check className="h-4 w-4 text-[var(--mv-accent-deep)] shrink-0" />}
-                </button>
-              </div>
-            </div>
-
-            {/* 3. Library Layout */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                Library layout
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleLayoutChange("shelves")}
-                  className={`flex items-center justify-center gap-2 rounded-lg border p-3 text-xs font-bold transition-colors duration-150 cursor-pointer ${
-                    currentLayout === "shelves"
-                      ? "border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs"
-                      : "border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <LayoutList className="h-4 w-4" />
-                  <span>Shelves</span>
-                  {currentLayout === "shelves" && <Check className="h-3.5 w-3.5 ml-auto" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleLayoutChange("classic")}
-                  className={`flex items-center justify-center gap-2 rounded-lg border p-3 text-xs font-bold transition-colors duration-150 cursor-pointer ${
-                    currentLayout === "classic"
-                      ? "border-[var(--mv-accent)] bg-[var(--mv-accent-bg)] text-[var(--mv-accent-deep)] shadow-xs"
-                      : "border-[var(--mv-border)] bg-[var(--mv-bg)] text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                  }`}
-                >
-                  <LayoutGrid className="h-4 w-4" />
-                  <span>Classic Grid</span>
-                  {currentLayout === "classic" && <Check className="h-3.5 w-3.5 ml-auto" />}
-                </button>
-              </div>
-            </div>
-
-            {/* Quick Testing Helper (Supabase Signed-In Users Only) */}
-            {isRealSupabaseUser() && (
-              <div className="space-y-1.5 pt-2">
-                <button
-                  type="button"
-                  disabled={isSeeding}
-                  onClick={async () => {
-                    setIsSeeding(true);
-                    setSeedStatus("");
-                    try {
-                      const count = await seedSampleLibrary();
-                      setSeedStatus(`Seeded ${count} starter titles`);
-                      window.dispatchEvent(
-                        new CustomEvent("35mm:toast", {
-                          detail: {
-                            title: `Seeded ${count} sample titles`,
-                            subtitle: "Saved to your cloud library",
-                          },
-                        })
-                      );
-                    } catch (err) {
-                      setSeedStatus(err?.message || "Failed to seed titles");
-                    } finally {
-                      setIsSeeding(false);
-                    }
-                  }}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] py-2 text-xs font-semibold text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-colors duration-150 cursor-pointer disabled:opacity-50"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-[var(--mv-accent-deep)]" />
-                  <span>{isSeeding ? "Seeding library..." : "Seed Sample Titles"}</span>
-                </button>
-                {seedStatus && (
-                  <p className="text-center text-[10px] text-[var(--mv-muted)]">
-                    {seedStatus}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Session Sign Out */}
-            {onLogout && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAppearanceModal(false);
-                    onLogout();
-                  }}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] py-2 text-xs font-semibold text-[var(--mv-muted)] hover:border-red-500/40 hover:text-red-400 transition-colors duration-150 cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Sign out</span>
-                </button>
-              </div>
-            )}
-
-            {/* Done Button */}
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAppearanceModal(false)}
-                className="h-8 px-4 w-full rounded-lg bg-[var(--mv-accent)] text-xs font-semibold text-[var(--mv-active-text)] shadow-xs hover:opacity-90 active:scale-95 transition-colors duration-150 cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {showEditModal && (

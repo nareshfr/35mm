@@ -9,7 +9,7 @@ import {
   Loader2,
   AlertCircle,
   Check,
-  Sparkles,
+  Terminal,
 } from "lucide-react";
 
 const COMMAND_LABELS = {
@@ -256,7 +256,7 @@ export default function CommandPreviewDropdown({
         <div className="p-2">
           <div className="flex items-center justify-between px-2.5 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
             <span className="inline-flex items-center gap-1 text-[var(--accent-crimson,var(--mv-accent-deep))]">
-              <Sparkles className="h-3 w-3" />
+              <Terminal className="h-3 w-3" />
               35mm Commands
             </span>
             <span>Tab or Enter to select</span>

@@ -5,7 +5,8 @@ import {
   Download,
   Link2,
   Check,
-  Sparkles,
+  Dna,
+  Film,
   Flame,
   RotateCw,
   X,
@@ -708,7 +709,7 @@ export default function WrapStudio({
       {wrapData && isEmptyWrap && (
         <section className="py-16 sm:py-20 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
-            <Sparkles className="h-5 w-5 text-[var(--mv-accent-deep)]" />
+            <Film className="h-5 w-5 text-[var(--mv-accent-deep)]" />
           </div>
           <h2 className="mt-4 text-base font-bold text-[var(--mv-text)]">
             Log your first title to unlock your 2026 Wrap
@@ -952,7 +953,7 @@ export default function WrapStudio({
               /* FRIEND WRAP VIEW — COMPACT TASTE FUSION CARD */
               <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] p-5 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--mv-accent-deep)]">
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Dna className="h-3.5 w-3.5" />
                   <span>Taste Fusion Comparison</span>
                 </div>
 

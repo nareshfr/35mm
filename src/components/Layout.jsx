@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import SmoothScroll from "./SmoothScroll";
 import Sidebar from "./sidebar";
 import Searchbar from "./Searchbar";
-import Shuffle from "./Shuffle";
+import BrandLogo from "./BrandLogo";
 import AppearanceMenu from "./AppearanceMenu";
 import Toast from "./Toast";
 import MediaDetailDrawer from "./MediaDetailDrawer";
@@ -11,6 +11,7 @@ import { OPEN_MEDIA_EVENT } from "../services/mediaDetails";
 
 export default function Layout({
   activePage,
+  navActivePage = activePage,
   onPageChange,
   onOpenFusion,
   onOpenWrap,
@@ -20,7 +21,7 @@ export default function Layout({
   onViewUser,
   children,
 }) {
-  const [fontKey, setFontKey] = useState("helvetica");
+  const [, setFontKey] = useState("helvetica");
   const [toast, setToast] = useState(null);
   const [activeMediaDetail, setActiveMediaDetail] = useState(null);
   const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
@@ -69,6 +70,8 @@ export default function Layout({
   }, []);
 
   const isGalaxy = activePage === "Galaxy";
+  const hideMobileSearch = activePage === "Galaxy" || activePage === "Taste Fusion";
+  const compactMobileSearch = activePage === "My Library" || activePage === "Profile";
 
   // Force Dark-Mode chrome across the entire app while on the Galaxy page
   useEffect(() => {
@@ -109,7 +112,7 @@ export default function Layout({
       )}
 
       <Sidebar
-        active={activePage}
+        active={navActivePage}
         onChange={onPageChange}
         isGalaxy={isGalaxy}
         isMorphedChat={!isDesktop && isMobileChatOpen}
@@ -145,54 +148,31 @@ export default function Layout({
           )}
 
           <div className="relative pointer-events-none px-4 py-2.5 flex items-center justify-between gap-3 w-full md:px-8 lg:px-10 md:py-3 lg:py-4">
-            {/* 35mm Logo Wordmark on left */}
+            {/* 35MM Logo Wordmark on left */}
             <div className="pointer-events-auto flex items-center justify-start shrink-0 min-w-0 overflow-visible py-0.5">
-              <Shuffle
-                key={`${fontKey}-${isGalaxy ? "galaxy" : "normal"}`}
-                text="35mm"
-                tag="span"
-                className="whitespace-nowrap select-none overflow-visible"
-                style={{
-                  fontFamily: '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
-                  fontWeight: 900,
-                  fontStyle: "italic",
-                  fontSize: "clamp(15px, 3.8vw, 19px)",
-                  letterSpacing: "0.02em",
-                  color: isGalaxy ? "#FFFFFF" : "var(--mv-text)",
-                  display: "inline-block",
-                  lineHeight: 1.25,
-                  paddingRight: "4px",
-                  paddingBottom: "1px",
-                }}
-                textAlign="left"
-                effect="slide"
-                shuffleDirection="right"
-                duration={0.35}
-                animationMode="evenodd"
-                shuffleTimes={1}
-                ease="power3.out"
-                stagger={0.03}
-                threshold={0.1}
-                triggerOnce={true}
-                triggerOnHover={true}
-                hoverRadius={0}
-                motionBlur={false}
-                respectReducedMotion={true}
+              <BrandLogo
+                forceDark={isGalaxy}
+                sizeClass="text-[16px] md:text-[18px] lg:text-[20px]"
               />
             </div>
 
-            {/* Frosted-Glass Search Pill on right on mobile, centered on desktop */}
-            <div className="pointer-events-auto max-w-[230px] flex-1 min-w-0 flex justify-end md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md md:w-full md:mx-auto md:justify-center">
+            {/* Frosted-Glass Search Pill centered on desktop, context-aware on mobile */}
+            <div
+              className={`pointer-events-auto flex-1 min-w-0 justify-end md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md md:w-full md:mx-auto md:justify-center ${
+                hideMobileSearch ? "hidden md:flex" : "flex"
+              }`}
+            >
               <Searchbar
                 value={searchQuery}
                 onChange={onSearchChange}
                 onToast={handleToast}
                 onSelectUser={onViewUser}
+                mobileCompact={compactMobileSearch}
               />
             </div>
 
-            {/* Desktop-only Appearance Menu */}
-            <div className="pointer-events-auto hidden md:flex items-center justify-end ml-auto shrink-0">
+            {/* Global Appearance Menu (desktop only) */}
+            <div className="pointer-events-auto hidden md:flex items-center justify-end shrink-0 md:ml-auto">
               <AppearanceMenu
                 onFontChange={setFontKey}
                 onLogout={onLogout}

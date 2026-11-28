@@ -17,7 +17,7 @@ function isUuid(val) {
   return UUID_REGEX.test(String(val || "").trim());
 }
 
-// Explicit public columns for `public.profiles` — never select `email` for other users.
+// Explicit public columns for `public.profiles` — never select `email` or `age` for other users.
 const PUBLIC_PROFILE_COLUMNS =
   "id, handle, display_name, bio, archetype, primary_medium, avatar_url, banner_url, is_private, wrap_public, pinned_media_ids, created_at";
 
@@ -129,40 +129,37 @@ function extractTopGenresFromLibrary(items, fallbackArchetype) {
 }
 
 function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
-  const id = row?.id || sbUser?.id || currentUser.id;
+  const id = row?.id || sbUser?.id || "";
   const cleanHandle = (row?.handle || sbUser?.username || "explorer").replace(/^@/, "");
-  const displayName = row?.display_name || row?.full_name || sbUser?.name || cleanHandle;
   const isOwn = sbUser ? id === sbUser.id : true;
+  const displayName =
+    String(row?.display_name || row?.full_name || (isOwn ? sbUser?.name : "") || "").trim() ||
+    cleanHandle;
 
   const followersCount =
     counts?.followersCount !== undefined
       ? counts.followersCount
-      : isOwn
-      ? state.followerCountOverrides[currentUser.id] ?? 0
       : 0;
   const followingCount =
     counts?.followingCount !== undefined
       ? counts.followingCount
-      : isOwn
-      ? state.followingCountOverrides[currentUser.id] ?? 0
       : 0;
 
   const library = Array.isArray(extra.library) ? extra.library : [];
   const favorites = library.filter((m) => m.favorite);
 
   return {
-    ...currentUser,
     id,
     name: displayName,
     handle: `@${cleanHandle}`,
     username: `@${cleanHandle}`,
-    bio: row?.bio ?? (isOwn ? currentUser.bio : "") ?? "",
+    bio: row?.bio || "",
     archetype: row?.archetype || "",
-    primaryMedium: row?.primary_medium ?? currentUser.primaryMedium ?? "Movies",
+    primaryMedium: row?.primary_medium || "Movies",
     avatar:
       sanitizeImageUrl(row?.avatar_url) ||
       (isOwn ? sanitizeImageUrl(sbUser?.avatar) : "") ||
-      currentUser.avatar,
+      "",
     banner: sanitizeImageUrl(row?.banner_url) || currentUser.banner,
     isPrivate: Boolean(row?.is_private),
     wrapPublic: row?.wrap_public !== undefined ? Boolean(row.wrap_public) : true,
@@ -178,7 +175,7 @@ function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
     mutualFriends: Array.isArray(extra.mutualFriends) ? extra.mutualFriends : [],
     library,
     favorites,
-    stats: isOwn && !extra.library ? currentUser.stats : buildLibraryStats(library),
+    stats: isOwn && !extra.library ? { movies: 0, shows: 0, books: 0, manga: 0 } : buildLibraryStats(library),
     topGenres: extractTopGenresFromLibrary(library, row?.archetype),
     tasteMatch: extra.tasteMatch ?? 78,
     isOwnProfile: isOwn,

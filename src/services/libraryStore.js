@@ -358,10 +358,16 @@ function parseProgressNumbers(item, mediaType) {
   let total =
     typeof item.progressTotal === "number"
       ? item.progressTotal
+      : typeof item.progress_total === "number"
+      ? item.progress_total
       : typeof item.totalEpisodes === "number"
       ? item.totalEpisodes
       : typeof item.totalPages === "number"
       ? item.totalPages
+      : typeof item.pageCount === "number"
+      ? item.pageCount
+      : typeof item.chapters === "number"
+      ? item.chapters
       : typeof item.totalUnits === "number"
       ? item.totalUnits
       : null;
@@ -443,6 +449,9 @@ function formatProgressDisplay(mediaType, dbStatus, cur, total, watchedEpisodes 
     if (mediaType === "Shows") progress = `S1: E${safeCur} / ${safeTotal}`;
     else if (mediaType === "Books") progress = `p. ${safeCur} / ${safeTotal}`;
     else if (mediaType === "Manga") progress = `Ch. ${safeCur} / ${safeTotal}`;
+  } else if (safeCur > 0) {
+    if (mediaType === "Books") progress = `p. ${safeCur}`;
+    else if (mediaType === "Manga") progress = `Ch. ${safeCur}`;
   }
   return { progress, progressPct: pct };
 }
@@ -560,7 +569,14 @@ export function mapDbRowToUiItem(row) {
     slug: base?.slug ?? null,
     title: row.title,
     category: mediaType,
-    mediaType: mediaType === "Shows" ? "show" : "movie",
+    mediaType:
+      mediaType === "Shows"
+        ? "show"
+        : mediaType === "Books"
+        ? "book"
+        : mediaType === "Manga"
+        ? "manga"
+        : "movie",
     year: row.year ?? base?.year ?? null,
     rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
     status: toUiStatus(row.status, mediaType),
@@ -569,6 +585,11 @@ export function mapDbRowToUiItem(row) {
         ? getShowProgress({ status: row.status, watchedEpisodes, progressTotal: total }).activeSeason
         : null,
     genres: Array.isArray(row.genres) ? row.genres : base?.genres || [],
+    authors: base?.authors || (base?.author ? [base.author] : []),
+    author: Array.isArray(base?.authors) ? base.authors.join(", ") : base?.author || "",
+    pageCount: mediaType === "Books" ? (total || base?.pageCount || 0) : null,
+    chapters: mediaType === "Manga" ? (total || base?.chapters || 0) : null,
+    volumes: mediaType === "Manga" ? (base?.volumes || 0) : null,
     poster,
     backdrop: base?.backdrop || poster || "",
     description: base?.description || "",

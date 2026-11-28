@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Dna } from "lucide-react";
 
 export default function TasteMatchBar({
   score = 0,
@@ -21,7 +21,7 @@ export default function TasteMatchBar({
       {showLabel && (
         <div className="flex items-center justify-between text-xs font-semibold">
           <div className="flex items-center gap-1.5 text-[var(--mv-text)]">
-            <Sparkles className="h-3 w-3 text-[var(--mv-accent-deep)]" />
+            <Dna className="h-3 w-3 text-[var(--mv-accent-deep)]" />
             <span>Taste Alignment</span>
             {affinity && (
               <span className="hidden font-normal text-[var(--mv-muted)] sm:inline">

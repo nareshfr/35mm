@@ -161,13 +161,18 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       if (isTv) {
         const sp = getShowProgress(data.libraryItem || data);
         setCurrentUnitProgress(sp.totalWatchedEps);
+      } else if (typeof data.libraryItem?.progressCurrent === "number" && data.libraryItem.progressCurrent > 0) {
+        setCurrentUnitProgress(data.libraryItem.progressCurrent);
       } else if (data.userProgress) {
         const numMatch = data.userProgress.match(/(\d+)\s*\/\s*(\d+)/);
+        const singleMatch = !numMatch && data.userProgress.match(/(?:p\.|Ch\.)\s*(\d+)/i);
         if (numMatch) {
           setCurrentUnitProgress(parseInt(numMatch[1], 10));
+        } else if (singleMatch) {
+          setCurrentUnitProgress(parseInt(singleMatch[1], 10));
         } else {
           setCurrentUnitProgress(
-            data.userProgressPct
+            data.userProgressPct && data.totalUnits
               ? Math.round((data.userProgressPct / 100) * data.totalUnits)
               : 0
           );
@@ -324,16 +329,19 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
     currentStatus === "Reading";
 
   const showProgressStrip =
-    isInLibrary &&
-    !isMovie &&
-    isWatchingOrReading &&
-    Boolean(isShow || details?.totalUnits);
+    isReadingCategory ||
+    (isInLibrary &&
+      !isMovie &&
+      isWatchingOrReading &&
+      Boolean(isShow || details?.totalUnits));
 
   const progressPct =
     isShow && showProgress
       ? showProgress.progressPct
-      : details?.totalUnits
+      : details?.totalUnits > 0
       ? Math.min(100, Math.round((currentUnitProgress / details.totalUnits) * 100))
+      : currentStatus === "Completed"
+      ? 100
       : 0;
 
   const formatProgressLabel = () => {
@@ -342,10 +350,14 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       return `S${showProgress.activeSeason} · E${showProgress.watchedInSeason} / ${showProgress.totalInSeason}`;
     }
     if (details.category === "Books") {
-      return `p. ${currentUnitProgress} / ${details.totalUnits}`;
+      return details.totalUnits > 0
+        ? `p. ${currentUnitProgress} / ${details.totalUnits}`
+        : `p. ${currentUnitProgress}`;
     }
     if (details.category === "Manga") {
-      return `Ch. ${currentUnitProgress} / ${details.totalUnits}`;
+      return details.totalUnits > 0
+        ? `Ch. ${currentUnitProgress} / ${details.totalUnits}`
+        : `Ch. ${currentUnitProgress}`;
     }
     return `${currentUnitProgress} / ${details.totalUnits} ${details.unitType || ""}`;
   };
@@ -374,20 +386,29 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
         ? completedPrecision || "day"
         : null;
 
-    const total = details.totalUnits || 10;
-    const clampedUnit = Math.max(0, Math.min(total, nextUnit));
+    const rawTotal = isReadingCategory
+      ? Number(details.totalUnits) || 0
+      : details.totalUnits || 10;
+    const clampedUnit =
+      rawTotal > 0 ? Math.max(0, Math.min(rawTotal, nextUnit)) : Math.max(0, nextUnit);
     const nextPct = isMovie
-      ? (nextStatus === "Completed" ? 100 : 0)
-      : Math.min(100, Math.round((clampedUnit / total) * 100));
+      ? nextStatus === "Completed"
+        ? 100
+        : 0
+      : rawTotal > 0
+      ? Math.min(100, Math.round((clampedUnit / rawTotal) * 100))
+      : nextStatus === "Completed"
+      ? 100
+      : 0;
 
     let progressStr = null;
     if (!isMovie) {
       if (details.category === "Shows") {
-        progressStr = `S1: E${clampedUnit} / ${total}`;
+        progressStr = `S1: E${clampedUnit} / ${rawTotal}`;
       } else if (details.category === "Books") {
-        progressStr = `p. ${clampedUnit} / ${total}`;
+        progressStr = rawTotal > 0 ? `p. ${clampedUnit} / ${rawTotal}` : `p. ${clampedUnit}`;
       } else if (details.category === "Manga") {
-        progressStr = `Ch. ${clampedUnit} / ${total}`;
+        progressStr = rawTotal > 0 ? `Ch. ${clampedUnit} / ${rawTotal}` : `Ch. ${clampedUnit}`;
       }
     }
 
@@ -406,7 +427,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
             progress: progressStr,
             progressPct: nextPct,
             progressCurrent: isMovie ? (nextStatus === "Completed" ? 1 : 0) : clampedUnit,
-            progressTotal: isMovie ? 1 : total,
+            progressTotal: isMovie ? 1 : rawTotal > 0 ? rawTotal : null,
           }),
       favorite: nextFav,
       note: nextNote,
@@ -529,15 +550,43 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
       return;
     }
 
-    const total = details.totalUnits || 10;
-    const next = Math.max(0, Math.min(total, currentUnitProgress + delta));
+    const rawTotal = isReadingCategory
+      ? Number(details.totalUnits) || 0
+      : details.totalUnits || 10;
+    const next =
+      rawTotal > 0
+        ? Math.max(0, Math.min(rawTotal, currentUnitProgress + delta))
+        : Math.max(0, currentUnitProgress + delta);
     setCurrentUnitProgress(next);
 
-    const isFinished = next >= total;
-    const nextStatus = isFinished ? "Completed" : (isReadingCategory ? "Currently Reading" : "Currently Watching");
-    if (isFinished) {
-      setCurrentStatus("Completed");
-    }
+    const isFinished = rawTotal > 0 && next >= rawTotal;
+    const nextStatus = isFinished
+      ? "Completed"
+      : isReadingCategory
+      ? "Currently Reading"
+      : "Currently Watching";
+    setCurrentStatus(nextStatus);
+
+    await persistChanges({
+      unitProgress: next,
+      status: nextStatus,
+    });
+  };
+
+  const handleReadingProgressCommit = async (rawValue) => {
+    if (!details) return;
+    const parsed = Math.max(0, Math.floor(Number(rawValue) || 0));
+    const rawTotal = Number(details.totalUnits) || 0;
+    const next = rawTotal > 0 ? Math.min(rawTotal, parsed) : parsed;
+    setCurrentUnitProgress(next);
+
+    const isFinished = rawTotal > 0 && next >= rawTotal;
+    const nextStatus = isFinished
+      ? "Completed"
+      : next > 0
+      ? "Currently Reading"
+      : currentStatus;
+    setCurrentStatus(nextStatus);
 
     await persistChanges({
       unitProgress: next,
@@ -762,8 +811,8 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[var(--mv-card)] via-[var(--mv-card)]/60 to-transparent" />
 
-              {/* Trailer Play Button */}
-              {details?.trailerId && (
+              {/* Trailer Play Button (Movies & Shows only) */}
+              {!isReadingCategory && details?.trailerId && (
                 <button
                   type="button"
                   onClick={() => setShowTrailer(true)}
@@ -1280,17 +1329,58 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                 </div>
               )}
 
-              {/* Conditional Progress Strip (Shows, Books, Manga marked Watching/Reading) */}
+              {/* Conditional Progress Strip (Shows, Books, Manga) */}
               {showProgressStrip && (
-                <div className="space-y-1.5 pt-0.5">
-                  <div className="flex items-center justify-between text-xs">
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-[var(--mv-text)]">
-                        {formatProgressLabel()}
-                      </span>
-                      <span className="text-[11px] text-[var(--mv-muted)]">
-                        ({progressPct}%)
-                      </span>
+                      {isReadingCategory ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-[var(--mv-muted)]">
+                            {details.category === "Books" ? "Page" : "Ch."}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={details.totalUnits > 0 ? details.totalUnits : undefined}
+                            value={currentUnitProgress}
+                            onChange={(e) => {
+                              const nextVal = Math.max(0, parseInt(e.target.value || "0", 10) || 0);
+                              setCurrentUnitProgress(
+                                details.totalUnits > 0
+                                  ? Math.min(details.totalUnits, nextVal)
+                                  : nextVal
+                              );
+                            }}
+                            onBlur={(e) => handleReadingProgressCommit(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.currentTarget.blur();
+                              }
+                            }}
+                            aria-label={
+                              details.category === "Books"
+                                ? "Current page number"
+                                : "Current chapter number"
+                            }
+                            className="h-6 w-16 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 font-mono text-xs font-semibold text-[var(--mv-text)] outline-none focus:border-[var(--mv-accent)] tabular-nums"
+                          />
+                          {details.totalUnits > 0 && (
+                            <span className="font-mono text-xs text-[var(--mv-muted)] tabular-nums">
+                              / {details.totalUnits}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="font-mono text-xs font-semibold text-[var(--mv-text)]">
+                          {formatProgressLabel()}
+                        </span>
+                      )}
+                      {details.totalUnits > 0 && (
+                        <span className="text-[11px] text-[var(--mv-muted)] tabular-nums">
+                          ({progressPct}%)
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -1302,16 +1392,62 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
                       >
                         <Minus className="h-3 w-3" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleProgressStep(details.unitType === "p" ? 10 : 1)}
-                        disabled={currentUnitProgress >= details.totalUnits}
-                        aria-label="Increment progress"
-                        className="flex h-6 items-center gap-1 rounded-lg border border-[var(--mv-accent)]/40 bg-[var(--mv-accent-bg)] px-2 text-xs font-bold text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] disabled:opacity-30 transition-colors shadow-2xs cursor-pointer"
-                      >
-                        <Plus className="h-3 w-3" />
-                        <span>+{details.unitType === "p" ? "10p" : `1 ${details.unitType || "Ep"}`}</span>
-                      </button>
+                      {details.category === "Books" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleProgressStep(10)}
+                            disabled={details.totalUnits > 0 && currentUnitProgress >= details.totalUnits}
+                            aria-label="Add 10 pages"
+                            className="flex h-6 items-center gap-1 rounded-lg border border-[var(--mv-accent)]/40 bg-[var(--mv-accent-bg)] px-2 text-xs font-bold text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] disabled:opacity-30 transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>+10p</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProgressStep(25)}
+                            disabled={details.totalUnits > 0 && currentUnitProgress >= details.totalUnits}
+                            aria-label="Add 25 pages"
+                            className="flex h-6 items-center gap-1 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-2 text-xs font-bold text-[var(--mv-text)] hover:border-[var(--mv-accent)]/40 hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:opacity-30 transition-colors cursor-pointer"
+                          >
+                            <span>+25p</span>
+                          </button>
+                        </>
+                      ) : details.category === "Manga" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleProgressStep(1)}
+                            disabled={details.totalUnits > 0 && currentUnitProgress >= details.totalUnits}
+                            aria-label="Add 1 chapter"
+                            className="flex h-6 items-center gap-1 rounded-lg border border-[var(--mv-accent)]/40 bg-[var(--mv-accent-bg)] px-2 text-xs font-bold text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] disabled:opacity-30 transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>+1 Ch</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProgressStep(5)}
+                            disabled={details.totalUnits > 0 && currentUnitProgress >= details.totalUnits}
+                            aria-label="Add 5 chapters"
+                            className="flex h-6 items-center gap-1 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-card)] px-2 text-xs font-bold text-[var(--mv-text)] hover:border-[var(--mv-accent)]/40 hover:bg-[var(--mv-accent-bg)] hover:text-[var(--mv-accent-deep)] disabled:opacity-30 transition-colors cursor-pointer"
+                          >
+                            <span>+5 Ch</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleProgressStep(1)}
+                          disabled={details.totalUnits > 0 && currentUnitProgress >= details.totalUnits}
+                          aria-label="Increment progress"
+                          className="flex h-6 items-center gap-1 rounded-lg border border-[var(--mv-accent)]/40 bg-[var(--mv-accent-bg)] px-2 text-xs font-bold text-[var(--mv-accent-deep)] hover:bg-[var(--mv-accent)] hover:text-[var(--mv-active-text)] disabled:opacity-30 transition-colors shadow-2xs cursor-pointer"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>+1 {details.unitType || "Ep"}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1530,11 +1666,15 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
             </div>
           )}
 
-          {/* Directors / Creators */}
+          {/* Author(s) / Mangaka / Directors */}
           {details?.creators && details.creators.length > 0 && (
             <div className="space-y-1.5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-                {isReadingCategory ? "Author / Creator" : "Director / Creator"}
+                {details?.category === "Books"
+                  ? "Author(s)"
+                  : details?.category === "Manga"
+                  ? "Mangaka / Author"
+                  : "Director / Creator"}
               </h3>
               <div className="flex flex-wrap gap-2">
                 {details.creators.map((name) => (
@@ -1549,8 +1689,8 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
             </div>
           )}
 
-          {/* Cast / Key Characters */}
-          {details?.cast && details.cast.length > 0 && (
+          {/* Cast / Key Characters (Movies & Shows only) */}
+          {!isReadingCategory && details?.cast && details.cast.length > 0 && (
             <div className="space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--mv-muted)]">
                 Key Cast & Characters

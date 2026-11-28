@@ -146,6 +146,8 @@ function pickBestSearchMatch(results, rawTitle) {
 function mediaTypeHintToSearch(mediaType) {
   if (mediaType === "movie") return "movie";
   if (mediaType === "show") return "show";
+  if (mediaType === "book") return "book";
+  if (mediaType === "manga") return "manga";
   return undefined;
 }
 
@@ -233,10 +235,17 @@ async function performMarkSeasonCompleted(title, seasonNum) {
   };
 }
 
+function mediaTypeToPreferCategory(mediaType) {
+  if (mediaType === "show") return "Shows";
+  if (mediaType === "movie") return "Movies";
+  if (mediaType === "book") return "Books";
+  if (mediaType === "manga") return "Manga";
+  return null;
+}
+
 async function performMarkCompleted(title, { mediaType = null } = {}) {
   const library = await getLibrary().catch(() => []);
-  const preferCat =
-    mediaType === "show" ? "Shows" : mediaType === "movie" ? "Movies" : null;
+  const preferCat = mediaTypeToPreferCategory(mediaType);
   let target = findInLibrary(library, title, preferCat);
 
   if (!target) {
@@ -270,8 +279,7 @@ async function performRateTitle(title, ratingVal, { mediaType = null } = {}) {
   }
   const clamped = Number(Math.min(5, Math.max(0.5, rawScore)).toFixed(1));
   const library = await getLibrary().catch(() => []);
-  const preferCat =
-    mediaType === "show" ? "Shows" : mediaType === "movie" ? "Movies" : null;
+  const preferCat = mediaTypeToPreferCategory(mediaType);
   const existing = findInLibrary(library, title, preferCat);
 
   if (existing) {
@@ -432,6 +440,14 @@ async function resolveVerifiedRecommendations(rawTitles, library, hintMediaType 
   const searchResults = await Promise.all(
     uniqueCandidates.slice(0, 4).map(async (recTitle) => {
       if (hintMediaType === "book" || hintMediaType === "manga") {
+        const hits = await searchMedia(recTitle, hintMediaType).catch(() => []);
+        const best = pickBestSearchMatch(hits, recTitle);
+        if (best && !watchedKeys.has(normalizeTitleKey(best.title))) {
+          return {
+            ...best,
+            posterUrl: best.poster || best.poster_url || null,
+          };
+        }
         const category = hintMediaType === "book" ? "Books" : "Manga";
         const hydrated = await resolveMediaPoster({ title: recTitle, category }).catch(() => null);
         const poster = hydrated?.poster || null;
