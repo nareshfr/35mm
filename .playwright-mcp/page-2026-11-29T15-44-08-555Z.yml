@@ -1,0 +1,311 @@
+- generic [ref=f2e3]:
+  - navigation "Main navigation" [ref=f2e4]:
+    - button "Home" [ref=f2e5] [cursor=pointer]:
+      - generic [aria-hidden]: Home
+    - button "My Library" [ref=f2e6] [cursor=pointer]:
+      - generic [aria-hidden]: My Library
+    - button "Friends" [active] [ref=f2e7] [cursor=pointer]:
+      - generic [aria-hidden]: Friends
+    - button "Galaxy" [ref=f2e8] [cursor=pointer]:
+      - generic [aria-hidden]: Galaxy
+    - button "Taste Fusion" [ref=f2e9] [cursor=pointer]:
+      - generic [aria-hidden]: Taste Fusion
+    - button "Profile" [ref=f2e10] [cursor=pointer]:
+      - img "Nrs" [ref=f2e11]
+      - generic [aria-hidden]: Profile
+  - button "35mm Assistant Sprite (Cmd+J)" [ref=f2e35] [cursor=pointer]
+  - main [ref=f2e36]:
+    - generic:
+      - generic:
+        - generic "35MM" [ref=f2e38]:
+          - generic [ref=f2e39]:
+            - generic [ref=f2e40]:
+              - generic [ref=f2e41]: "3"
+              - generic [ref=f2e42]: "5"
+            - generic [ref=f2e43]:
+              - generic [ref=f2e44]: M
+              - generic [ref=f2e45]: M
+        - generic [ref=f2e46]:
+          - search [ref=f2e48]:
+            - searchbox "Search, @user, /" [ref=f2e818]
+          - button "Ask 35mm (⌘J)" [ref=f2e53] [cursor=pointer]:
+            - generic [aria-hidden]: Ask 35mm (⌘J)
+        - button "Appearance settings" [ref=f2e56] [cursor=pointer]
+    - generic [ref=f2e819]:
+      - generic [ref=f2e820]:
+        - heading "Friends" [level=1] [ref=f2e822]
+        - generic [ref=f2e823]:
+          - generic [ref=f2e824]:
+            - button "All" [ref=f2e825] [cursor=pointer]
+            - button "Following (3)" [ref=f2e826] [cursor=pointer]
+            - button "Suggested (5)" [ref=f2e828] [cursor=pointer]
+          - generic [ref=f2e830]:
+            - button "Open Taste Fusion with top friend" [ref=f2e831] [cursor=pointer]:
+              - generic [ref=f2e834]: Fusion
+            - searchbox "Search friends..." [ref=f2e839]
+      - generic [ref=f2e840]:
+        - heading "From your circle" [level=2] [ref=f2e842]
+        - generic [ref=f2e844]:
+          - article [ref=f2e845] [cursor=pointer]:
+            - img "Arrival" [ref=f2e847]
+            - generic [ref=f2e848]:
+              - heading "Arrival" [level=4] [ref=f2e849]
+              - generic [ref=f2e850]:
+                - img "Elena" [ref=f2e853]
+                - generic [ref=f2e854]: ★ 5.0
+          - article [ref=f2e855] [cursor=pointer]:
+            - img "Stories of Your Life" [ref=f2e857]
+            - generic [ref=f2e858]:
+              - heading "Stories of Your Life" [level=4] [ref=f2e859]
+              - generic [ref=f2e860]:
+                - img "Elena" [ref=f2e863]
+                - generic [ref=f2e864]: ★ 5.0
+          - article [ref=f2e865] [cursor=pointer]:
+            - img "Arrival" [ref=f2e867]
+            - generic [ref=f2e868]:
+              - heading "Arrival" [level=4] [ref=f2e869]
+              - generic [ref=f2e870]:
+                - img "Elena" [ref=f2e873]
+                - generic [ref=f2e874]: ★ 5.0
+          - article [ref=f2e875] [cursor=pointer]:
+            - img "Berserk" [ref=f2e877]
+            - generic [ref=f2e878]:
+              - heading "Berserk" [level=4] [ref=f2e879]
+              - generic [ref=f2e880]:
+                - img "Marcus" [ref=f2e883]
+                - generic [ref=f2e884]: ★ 5.0
+          - article [ref=f2e885] [cursor=pointer]:
+            - img "Berserk" [ref=f2e887]
+            - generic [ref=f2e888]:
+              - heading "Berserk" [level=4] [ref=f2e889]
+              - generic [ref=f2e890]:
+                - img "Marcus" [ref=f2e893]
+                - generic [ref=f2e894]: ★ 5.0
+          - article [ref=f2e895] [cursor=pointer]:
+            - img "Berserk" [ref=f2e897]
+            - generic [ref=f2e898]:
+              - heading "Berserk" [level=4] [ref=f2e899]
+              - generic [ref=f2e900]:
+                - img "Marcus" [ref=f2e903]
+                - generic [ref=f2e904]: ★ 5.0
+          - article [ref=f2e905] [cursor=pointer]:
+            - img "Interstellar" [ref=f2e907]
+            - generic [ref=f2e908]:
+              - heading "Interstellar" [level=4] [ref=f2e909]
+              - generic [ref=f2e910]:
+                - img "Elena" [ref=f2e913]
+                - generic [ref=f2e914]: ★ 4.9
+          - article [ref=f2e915] [cursor=pointer]:
+            - 'img "Dune: Part Two" [ref=f2e917]'
+            - generic [ref=f2e918]:
+              - 'heading "Dune: Part Two" [level=4] [ref=f2e919]'
+              - generic [ref=f2e920]:
+                - img "Elena" [ref=f2e923]
+                - generic [ref=f2e924]: ★ 4.9
+          - article [ref=f2e925] [cursor=pointer]:
+            - img "Dark" [ref=f2e927]
+            - generic [ref=f2e928]:
+              - heading "Dark" [level=4] [ref=f2e929]
+              - generic [ref=f2e930]:
+                - img "Elena" [ref=f2e933]
+                - generic [ref=f2e934]: ★ 4.9
+          - article [ref=f2e935] [cursor=pointer]:
+            - img "Mindhunter" [ref=f2e937]
+            - generic [ref=f2e938]:
+              - heading "Mindhunter" [level=4] [ref=f2e939]
+              - generic [ref=f2e940]:
+                - img "Elena" [ref=f2e943]
+                - generic [ref=f2e944]: ★ 4.9
+      - generic [ref=f2e945]:
+        - generic [ref=f2e946]:
+          - heading "Following · 3" [level=2] [ref=f2e947]
+          - generic [ref=f2e948]:
+            - article [ref=f2e949] [cursor=pointer]:
+              - generic [ref=f2e950]:
+                - generic [ref=f2e951]:
+                  - generic [ref=f2e952]:
+                    - generic [ref=f2e953]:
+                      - img "Elena Rostova" [ref=f2e955]
+                      - generic [ref=f2e956]:
+                        - heading "Elena Rostova" [level=3] [ref=f2e957]
+                        - generic [ref=f2e958]:
+                          - generic [ref=f2e959]: "@elena_cine"
+                          - generic [ref=f2e960]: Mutual
+                    - button "Following" [ref=f2e962]
+                  - generic [ref=f2e963]: The Mind-Bending Realist
+                  - generic [ref=f2e973]:
+                    - generic [ref=f2e974]: 94% match
+                    - generic [ref=f2e975]: Sci-Fi · Psychological Thriller
+                - generic [ref=f2e978]:
+                  - generic [ref=f2e979]:
+                    - generic [ref=f2e980]:
+                      - img "Interstellar" [ref=f2e981]
+                      - img "Arrival" [ref=f2e982]
+                      - img "Dark" [ref=f2e983]
+                    - generic [ref=f2e984]: 3 shared
+                  - button "Taste Fusion" [ref=f2e985]
+            - article [ref=f2e989] [cursor=pointer]:
+              - generic [ref=f2e990]:
+                - generic [ref=f2e991]:
+                  - generic [ref=f2e992]:
+                    - generic [ref=f2e993]:
+                      - img "Marcus Vance" [ref=f2e995]
+                      - generic [ref=f2e996]:
+                        - heading "Marcus Vance" [level=3] [ref=f2e997]
+                        - generic [ref=f2e998]:
+                          - generic [ref=f2e999]: "@marcus_v"
+                          - generic [ref=f2e1000]: Mutual
+                    - button "Following" [ref=f2e1002]
+                  - generic [ref=f2e1003]: The Dystopian Archivist
+                  - generic [ref=f2e1013]:
+                    - generic [ref=f2e1014]: 88% match
+                    - generic [ref=f2e1015]: Cyberpunk · Dark Fantasy
+                - generic [ref=f2e1018]:
+                  - generic [ref=f2e1019]:
+                    - generic [ref=f2e1020]:
+                      - img "Berserk" [ref=f2e1021]
+                      - img "Blade Runner 2049" [ref=f2e1022]
+                      - img "Neuromancer" [ref=f2e1023]
+                    - generic [ref=f2e1024]: 3 shared
+                  - button "Taste Fusion" [ref=f2e1025]
+            - article [ref=f2e1029] [cursor=pointer]:
+              - generic [ref=f2e1030]:
+                - generic [ref=f2e1031]:
+                  - generic [ref=f2e1032]:
+                    - generic [ref=f2e1033]:
+                      - img "Sophia Chen" [ref=f2e1035]
+                      - generic [ref=f2e1036]:
+                        - heading "Sophia Chen" [level=3] [ref=f2e1037]
+                        - generic [ref=f2e1038]:
+                          - generic [ref=f2e1039]: "@sophia_reads"
+                          - generic [ref=f2e1040]: Mutual
+                    - button "Following" [ref=f2e1042]
+                  - generic [ref=f2e1043]: The Cosmic Theorist
+                  - generic [ref=f2e1053]:
+                    - generic [ref=f2e1054]: 79% match
+                    - generic [ref=f2e1055]: Hard Sci-Fi · Animation
+                - generic [ref=f2e1058]:
+                  - generic [ref=f2e1059]:
+                    - generic [ref=f2e1060]:
+                      - img "Three-Body Problem" [ref=f2e1061]
+                      - img "Arcane" [ref=f2e1062]
+                    - generic [ref=f2e1063]: 2 shared
+                  - button "Taste Fusion" [ref=f2e1064]
+        - generic [ref=f2e1068]:
+          - heading "Mutuals & suggested · 5" [level=2] [ref=f2e1069]
+          - generic [ref=f2e1070]:
+            - article [ref=f2e1071] [cursor=pointer]:
+              - generic [ref=f2e1072]:
+                - generic [ref=f2e1073]:
+                  - generic [ref=f2e1074]:
+                    - generic [ref=f2e1075]:
+                      - img "Dev Patel" [ref=f2e1077]
+                      - generic [ref=f2e1078]:
+                        - heading "Dev Patel" [level=3] [ref=f2e1079]
+                        - generic [ref=f2e1080]: "@dev_screen"
+                    - button "+ Follow" [ref=f2e1083]
+                  - generic [ref=f2e1084]:
+                    - generic [ref=f2e1085]: The Narrative Classicist
+                    - generic [ref=f2e1093]: Followed by Elena & Marcus
+                  - generic [ref=f2e1095]:
+                    - generic [ref=f2e1096]: 68% match
+                    - generic [ref=f2e1097]: Historical Drama · Crime
+                - generic [ref=f2e1100]:
+                  - generic [ref=f2e1101]:
+                    - img "Monster" [ref=f2e1103]
+                    - generic [ref=f2e1104]: 1 shared
+                  - button "Taste Fusion" [ref=f2e1105]
+            - article [ref=f2e1109] [cursor=pointer]:
+              - generic [ref=f2e1110]:
+                - generic [ref=f2e1111]:
+                  - generic [ref=f2e1112]:
+                    - generic [ref=f2e1113]:
+                      - img "Jordan Blake" [ref=f2e1115]
+                      - generic [ref=f2e1116]:
+                        - heading "Jordan Blake" [level=3] [ref=f2e1117]
+                        - generic [ref=f2e1118]: "@jordan_noir"
+                    - button "Follow Back" [ref=f2e1121]
+                  - generic [ref=f2e1122]:
+                    - generic [ref=f2e1123]: The Neo-Noir Minimalist
+                    - generic [ref=f2e1131]: Follows you · Followed by Elena & Sophia
+                  - generic [ref=f2e1133]:
+                    - generic [ref=f2e1134]: 85% match
+                    - generic [ref=f2e1135]: Neo-Noir · Psychological Thriller
+                - generic [ref=f2e1138]:
+                  - generic [ref=f2e1139]:
+                    - generic [ref=f2e1140]:
+                      - img "Blade Runner 2049" [ref=f2e1141]
+                      - img "Drive" [ref=f2e1142]
+                      - img "Severance" [ref=f2e1143]
+                    - generic [ref=f2e1144]: 3 shared
+                  - button "Taste Fusion" [ref=f2e1145]
+            - article [ref=f2e1149] [cursor=pointer]:
+              - generic [ref=f2e1150]:
+                - generic [ref=f2e1151]:
+                  - generic [ref=f2e1152]:
+                    - generic [ref=f2e1153]:
+                      - img "Maya Lin" [ref=f2e1155]
+                      - generic [ref=f2e1156]:
+                        - heading "Maya Lin" [level=3] [ref=f2e1157]
+                        - generic [ref=f2e1158]: "@maya_scifi"
+                    - button "Follow Back" [ref=f2e1161]
+                  - generic [ref=f2e1162]:
+                    - generic [ref=f2e1163]: The Speculative Architect
+                    - generic [ref=f2e1171]: Follows you · Followed by Marcus
+                  - generic [ref=f2e1173]:
+                    - generic [ref=f2e1174]: 91% match
+                    - generic [ref=f2e1175]: Hard Sci-Fi · Speculative Fiction
+                - generic [ref=f2e1178]:
+                  - generic [ref=f2e1179]:
+                    - generic [ref=f2e1180]:
+                      - img "Arrival" [ref=f2e1181]
+                      - 'img "Dune: Part Two" [ref=f2e1182]'
+                      - img "Project Hail Mary" [ref=f2e1183]
+                    - generic [ref=f2e1184]: 3 shared
+                  - button "Taste Fusion" [ref=f2e1185]
+            - article [ref=f2e1189] [cursor=pointer]:
+              - generic [ref=f2e1190]:
+                - generic [ref=f2e1191]:
+                  - generic [ref=f2e1192]:
+                    - generic [ref=f2e1193]:
+                      - img "Lucas Moreau" [ref=f2e1195]
+                      - generic [ref=f2e1196]:
+                        - heading "Lucas Moreau" [level=3] [ref=f2e1197]
+                        - generic [ref=f2e1198]: "@lucas_auteur"
+                    - button "+ Follow" [ref=f2e1201]
+                  - generic [ref=f2e1202]:
+                    - generic [ref=f2e1203]: The Celluloid Purist
+                    - generic [ref=f2e1211]: Followed by Elena & Marcus
+                  - generic [ref=f2e1213]:
+                    - generic [ref=f2e1214]: 82% match
+                    - generic [ref=f2e1215]: Auteur Cinema · Drama
+                - generic [ref=f2e1218]:
+                  - generic [ref=f2e1219]:
+                    - generic [ref=f2e1220]:
+                      - img "Oppenheimer" [ref=f2e1221]
+                      - img "Interstellar" [ref=f2e1222]
+                    - generic [ref=f2e1223]: 2 shared
+                  - button "Taste Fusion" [ref=f2e1224]
+            - article [ref=f2e1228] [cursor=pointer]:
+              - generic [ref=f2e1229]:
+                - generic [ref=f2e1230]:
+                  - generic [ref=f2e1231]:
+                    - generic [ref=f2e1232]:
+                      - img "Priya Sharma" [ref=f2e1234]
+                      - generic [ref=f2e1235]:
+                        - heading "Priya Sharma" [level=3] [ref=f2e1236]
+                        - generic [ref=f2e1237]: "@priya_stream"
+                    - button "Follow Back" [ref=f2e1240]
+                  - generic [ref=f2e1241]:
+                    - generic [ref=f2e1242]: The Kinetic Animator
+                    - generic [ref=f2e1250]: Follows you · Followed by Sophia
+                  - generic [ref=f2e1252]:
+                    - generic [ref=f2e1253]: 87% match
+                    - generic [ref=f2e1254]: Cyberpunk · Animation
+                - generic [ref=f2e1257]:
+                  - generic [ref=f2e1258]:
+                    - generic [ref=f2e1259]:
+                      - img "Arcane" [ref=f2e1260]
+                      - img "Berserk" [ref=f2e1261]
+                    - generic [ref=f2e1262]: 2 shared
+                  - button "Taste Fusion" [ref=f2e1263]

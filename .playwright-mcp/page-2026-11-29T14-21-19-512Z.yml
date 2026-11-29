@@ -1,0 +1,37 @@
+- generic [ref=e3]:
+  - generic [ref=e4]:
+    - 'group "Dune: Part Two" [ref=e6]'
+    - generic:
+      - generic "35MM":
+        - generic:
+          - generic:
+            - generic: "3"
+            - generic: "5"
+          - generic:
+            - generic: M
+            - generic: M
+      - generic: TOP RATED ARCHIVE
+    - generic:
+      - 'heading "Dune: Part Two" [level=2]'
+      - paragraph: 2024 · Sci-Fi / Adventure · ★ 4.9
+    - generic: Drag to spin archive
+  - generic [ref=e9]:
+    - generic [ref=e10]:
+      - heading "Create your account" [level=1] [ref=e11]
+      - paragraph [ref=e12]: Track films, shows, books, and manga in one place.
+    - button "Continue with Google" [ref=e14] [cursor=pointer]
+    - generic [ref=e21]: or
+    - generic [ref=e25]:
+      - generic [ref=e27]:
+        - generic: "@"
+        - textbox "handle (e.g. nrs_35)" [ref=e28]
+      - textbox "Email address" [ref=e30]
+      - generic [ref=e32]:
+        - textbox "Password (min 8 chars)" [ref=e33]
+        - button "Show password" [ref=e34] [cursor=pointer]
+      - button "Sign up" [disabled] [ref=e38] [cursor=pointer]
+      - paragraph [ref=e42]: By continuing, you agree to 35mm Terms of Service and Privacy Policy.
+    - paragraph [ref=e44]:
+      - text: Already have an account?
+      - button "Log in" [ref=e45] [cursor=pointer]
+    - button "Continue as Guest →" [ref=e47] [cursor=pointer]

@@ -1,0 +1,33 @@
+- generic [ref=f7e3]:
+  - navigation "Main navigation" [ref=f7e4]:
+    - button "Home" [ref=f7e5] [cursor=pointer]:
+      - generic [aria-hidden]: Home
+    - button "My Library" [ref=f7e6] [cursor=pointer]:
+      - generic [aria-hidden]: My Library
+    - button "Friends" [ref=f7e7] [cursor=pointer]:
+      - generic [aria-hidden]: Friends
+    - button "Galaxy" [ref=f7e8] [cursor=pointer]:
+      - generic [aria-hidden]: Galaxy
+    - button "Taste Fusion" [ref=f7e9] [cursor=pointer]:
+      - generic [aria-hidden]: Taste Fusion
+    - button "Profile" [ref=f7e10] [cursor=pointer]:
+      - img "Nrs" [ref=f7e11]
+      - generic [aria-hidden]: Profile
+  - button "35mm Assistant Sprite (Cmd+J)" [ref=f7e12] [cursor=pointer]
+  - main [ref=f7e13]:
+    - generic:
+      - generic:
+        - generic "35MM" [ref=f7e15]:
+          - generic [ref=f7e16]:
+            - generic [ref=f7e17]:
+              - generic [ref=f7e18]: "3"
+              - generic [ref=f7e19]: "5"
+            - generic [ref=f7e20]:
+              - generic [ref=f7e21]: M
+              - generic [ref=f7e22]: M
+        - generic [ref=f7e23]:
+          - search [ref=f7e25]:
+            - searchbox "Search, @user, /" [ref=f7e29]
+          - button "Ask 35mm (⌘J)" [ref=f7e30] [cursor=pointer]:
+            - generic [aria-hidden]: Ask 35mm (⌘J)
+        - button "Appearance settings" [ref=f7e33] [cursor=pointer]

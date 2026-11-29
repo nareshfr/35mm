@@ -1,0 +1,318 @@
+- generic [ref=f7e1]:
+  - generic [ref=f7e3]:
+    - navigation "Main navigation" [ref=f7e4]:
+      - button "Home" [ref=f7e5] [cursor=pointer]:
+        - generic [aria-hidden]: Home
+      - button "My Library" [ref=f7e6] [cursor=pointer]:
+        - generic [aria-hidden]: My Library
+      - button "Friends" [ref=f7e7] [cursor=pointer]:
+        - generic [aria-hidden]: Friends
+      - button "Galaxy" [ref=f7e8] [cursor=pointer]:
+        - generic [aria-hidden]: Galaxy
+      - button "Taste Fusion" [ref=f7e9] [cursor=pointer]:
+        - generic [aria-hidden]: Taste Fusion
+      - button "Profile" [ref=f7e10] [cursor=pointer]:
+        - img "Nrs" [ref=f7e11]
+        - generic [aria-hidden]: Profile
+    - button "35mm Assistant Sprite (Cmd+J)" [ref=f7e12] [cursor=pointer]
+    - main [ref=f7e13]:
+      - generic:
+        - generic:
+          - generic "35MM" [ref=f7e15]:
+            - generic [ref=f7e16]:
+              - generic [ref=f7e17]:
+                - generic [ref=f7e18]: "3"
+                - generic [ref=f7e19]: "5"
+              - generic [ref=f7e20]:
+                - generic [ref=f7e21]: M
+                - generic [ref=f7e22]: M
+          - generic [ref=f7e23]:
+            - search [ref=f7e25]:
+              - searchbox "Search, @user, /" [ref=f7e29]
+            - button "Ask 35mm (⌘J)" [ref=f7e30] [cursor=pointer]:
+              - generic [aria-hidden]: Ask 35mm (⌘J)
+          - button "Appearance settings" [ref=f7e33] [cursor=pointer]
+      - generic [ref=f7e44]:
+        - generic [ref=f7e45]:
+          - button "Go back" [ref=f7e46] [cursor=pointer]
+          - generic [ref=f7e49]: 35MM · TASTE FUSION
+          - button "Share Story" [active] [ref=f7e50] [cursor=pointer]
+        - generic [ref=f7e58]:
+          - generic [ref=f7e59]:
+            - generic [ref=f7e60]:
+              - generic [ref=f7e61]:
+                - img "Nrs" [ref=f7e62]
+                - button [ref=f7e63] [cursor=pointer]:
+                  - img "Elena Rostova" [ref=f7e64]
+              - heading "Nrs × Elena Rostova Elena Rostova" [level=1] [ref=f7e65]:
+                - generic [ref=f7e66]: Nrs
+                - generic [ref=f7e67]: ×
+                - generic [ref=f7e68] [cursor=pointer]:
+                  - generic [ref=f7e69]: Elena Rostova
+                  - combobox "Switch friend" [ref=f7e72]:
+                    - option "Elena Rostova" [selected]
+                    - option "Marcus Vance"
+                    - option "Sophia Chen"
+                    - option "Dev Patel"
+                    - option "Jordan Blake"
+                    - option "Maya Lin"
+                    - option "Lucas Moreau"
+                    - option "Priya Sharma"
+            - generic [ref=f7e73]:
+              - generic [ref=f7e74]: 66%
+              - generic [ref=f7e75]: TASTE MATCH
+            - generic [ref=f7e76]:
+              - paragraph [ref=f7e77]: Brought together by Interstellar
+              - generic [ref=f7e78]: MOV 61% · TV 45% · BKS 67% · MNG 40% · 10 SHARED
+          - generic [ref=f7e81]:
+            - img "The Matrix" [ref=f7e83] [cursor=pointer]
+            - generic [ref=f7e84]:
+              - generic [ref=f7e85]:
+                - generic [ref=f7e89]:
+                  - text: Tonight's pick ·
+                  - generic [ref=f7e90]: 1/12
+                - heading "The Matrix" [level=2] [ref=f7e91] [cursor=pointer]
+                - paragraph [ref=f7e92]: 1999 · Movies · Action, Science Fiction
+                - generic [ref=f7e93]: 72% fit
+              - generic [ref=f7e95]:
+                - button "Watchlist" [ref=f7e96] [cursor=pointer]
+                - button "Next" [ref=f7e99] [cursor=pointer]
+        - generic [ref=f7e104]:
+          - tablist "Taste Fusion view mode" [ref=f7e107]:
+            - tab "Highlights" [selected] [ref=f7e108] [cursor=pointer]
+            - tab "All Titles · 37" [ref=f7e109] [cursor=pointer]
+          - generic [ref=f7e110]:
+            - generic [ref=f7e111]:
+              - heading "Watch together (11)" [level=3] [ref=f7e113]:
+                - text: Watch together
+                - generic [ref=f7e114]: (11)
+              - generic [ref=f7e115]:
+                - generic [ref=f7e116] [cursor=pointer]:
+                  - generic [ref=f7e117]:
+                    - img "Gladiator II" [ref=f7e118]
+                    - button "Add to watchlist" [ref=f7e119]
+                  - generic [ref=f7e121]:
+                    - heading "Gladiator II" [level=4] [ref=f7e122]
+                    - paragraph [ref=f7e123]: 72% fit
+                - generic [ref=f7e124] [cursor=pointer]:
+                  - generic [ref=f7e125]:
+                    - generic "The Substance" [ref=f7e126]: T
+                    - button "Add to watchlist" [ref=f7e129]
+                  - generic [ref=f7e131]:
+                    - heading "The Substance" [level=4] [ref=f7e132]
+                    - paragraph [ref=f7e133]: 71% fit
+                - generic [ref=f7e134] [cursor=pointer]:
+                  - generic [ref=f7e135]:
+                    - 'img "Alien: Romulus" [ref=f7e136]'
+                    - button "Add to watchlist" [ref=f7e137]
+                  - generic [ref=f7e139]:
+                    - 'heading "Alien: Romulus" [level=4] [ref=f7e140]'
+                    - paragraph [ref=f7e141]: 71% fit
+                - generic [ref=f7e142] [cursor=pointer]:
+                  - generic [ref=f7e143]:
+                    - img "Deadpool & Wolverine" [ref=f7e144]
+                    - button "Add to watchlist" [ref=f7e145]
+                  - generic [ref=f7e147]:
+                    - heading "Deadpool & Wolverine" [level=4] [ref=f7e148]
+                    - paragraph [ref=f7e149]: 69% fit
+                - generic [ref=f7e150] [cursor=pointer]:
+                  - generic [ref=f7e151]:
+                    - img "Poor Things" [ref=f7e152]
+                    - button "Add to watchlist" [ref=f7e153]
+                  - generic [ref=f7e155]:
+                    - heading "Poor Things" [level=4] [ref=f7e156]
+                    - paragraph [ref=f7e157]: 68% fit
+                - generic [ref=f7e158] [cursor=pointer]:
+                  - generic [ref=f7e159]:
+                    - img "Pulp Fiction" [ref=f7e160]
+                    - button "Add to watchlist" [ref=f7e161]
+                  - generic [ref=f7e163]:
+                    - heading "Pulp Fiction" [level=4] [ref=f7e164]
+                    - paragraph [ref=f7e165]: 68% fit
+                - generic [ref=f7e166] [cursor=pointer]:
+                  - generic [ref=f7e167]:
+                    - img "Peaky Blinders" [ref=f7e168]
+                    - button "Add to watchlist" [ref=f7e169]
+                  - generic [ref=f7e171]:
+                    - heading "Peaky Blinders" [level=4] [ref=f7e172]
+                    - paragraph [ref=f7e173]: 68% fit
+                - generic [ref=f7e174] [cursor=pointer]:
+                  - generic [ref=f7e175]:
+                    - img "Better Call Saul" [ref=f7e176]
+                    - button "Add to watchlist" [ref=f7e177]
+                  - generic [ref=f7e179]:
+                    - heading "Better Call Saul" [level=4] [ref=f7e180]
+                    - paragraph [ref=f7e181]: 68% fit
+                - generic [ref=f7e182] [cursor=pointer]:
+                  - generic [ref=f7e183]:
+                    - generic "Fargo" [ref=f7e184]: F
+                    - button "Add to watchlist" [ref=f7e187]
+                  - generic [ref=f7e189]:
+                    - heading "Fargo" [level=4] [ref=f7e190]
+                    - paragraph [ref=f7e191]: 68% fit
+                - generic [ref=f7e192] [cursor=pointer]:
+                  - generic [ref=f7e193]:
+                    - generic "Mr. Robot" [ref=f7e194]: M
+                    - button "Add to watchlist" [ref=f7e197]
+                  - generic [ref=f7e199]:
+                    - heading "Mr. Robot" [level=4] [ref=f7e200]
+                    - paragraph [ref=f7e201]: 68% fit
+                - generic [ref=f7e202] [cursor=pointer]:
+                  - generic [ref=f7e203]:
+                    - img "Fight Club" [ref=f7e204]
+                    - button "Add to watchlist" [ref=f7e205]
+                  - generic [ref=f7e207]:
+                    - heading "Fight Club" [level=4] [ref=f7e208]
+                    - paragraph [ref=f7e209]: 65% fit
+            - generic [ref=f7e210]:
+              - heading "Both loved (10)" [level=3] [ref=f7e212]:
+                - text: Both loved
+                - generic [ref=f7e213]: (10)
+              - generic [ref=f7e214]:
+                - generic [ref=f7e215] [cursor=pointer]:
+                  - img "Interstellar" [ref=f7e217]
+                  - generic [ref=f7e218]:
+                    - heading "Interstellar" [level=4] [ref=f7e219]
+                    - paragraph [ref=f7e220]:
+                      - generic [ref=f7e221]: You 4.9★
+                      - text: ·
+                      - generic [ref=f7e222]: Elena 4.9★
+                - generic [ref=f7e223] [cursor=pointer]:
+                  - img "Arrival" [ref=f7e225]
+                  - generic [ref=f7e226]:
+                    - heading "Arrival" [level=4] [ref=f7e227]
+                    - paragraph [ref=f7e228]:
+                      - generic [ref=f7e229]: You 4.8★
+                      - text: ·
+                      - generic [ref=f7e230]: Elena 5.0★
+                - generic [ref=f7e231] [cursor=pointer]:
+                  - 'img "Dune: Part Two" [ref=f7e233]'
+                  - generic [ref=f7e234]:
+                    - 'heading "Dune: Part Two" [level=4] [ref=f7e235]'
+                    - paragraph [ref=f7e236]:
+                      - generic [ref=f7e237]: You 4.9★
+                      - text: ·
+                      - generic [ref=f7e238]: Elena 4.9★
+                - generic [ref=f7e239] [cursor=pointer]:
+                  - img "Dark" [ref=f7e241]
+                  - generic [ref=f7e242]:
+                    - heading "Dark" [level=4] [ref=f7e243]
+                    - paragraph [ref=f7e244]:
+                      - generic [ref=f7e245]: You 4.9★
+                      - text: ·
+                      - generic [ref=f7e246]: Elena 4.9★
+                - generic [ref=f7e247] [cursor=pointer]:
+                  - img "Monster" [ref=f7e249]
+                  - generic [ref=f7e250]:
+                    - heading "Monster" [level=4] [ref=f7e251]
+                    - paragraph [ref=f7e252]:
+                      - generic [ref=f7e253]: You 4.9★
+                      - text: ·
+                      - generic [ref=f7e254]: Elena 4.9★
+                - generic [ref=f7e255] [cursor=pointer]:
+                  - img "Succession" [ref=f7e257]
+                  - generic [ref=f7e258]:
+                    - heading "Succession" [level=4] [ref=f7e259]
+                    - paragraph [ref=f7e260]:
+                      - generic [ref=f7e261]: You 4.9★
+                      - text: ·
+                      - generic [ref=f7e262]: Elena 4.8★
+                - generic [ref=f7e263] [cursor=pointer]:
+                  - img "Severance" [ref=f7e265]
+                  - generic [ref=f7e266]:
+                    - heading "Severance" [level=4] [ref=f7e267]
+                    - paragraph [ref=f7e268]:
+                      - generic [ref=f7e269]: You 4.8★
+                      - text: ·
+                      - generic [ref=f7e270]: Elena 4.8★
+                - generic [ref=f7e271] [cursor=pointer]:
+                  - img "Blade Runner 2049" [ref=f7e273]
+                  - generic [ref=f7e274]:
+                    - heading "Blade Runner 2049" [level=4] [ref=f7e275]
+                    - paragraph [ref=f7e276]:
+                      - generic [ref=f7e277]: You 4.7★
+                      - text: ·
+                      - generic [ref=f7e278]: Elena 4.8★
+                - generic [ref=f7e279] [cursor=pointer]:
+                  - img "Oppenheimer" [ref=f7e281]
+                  - generic [ref=f7e282]:
+                    - heading "Oppenheimer" [level=4] [ref=f7e283]
+                    - paragraph [ref=f7e284]:
+                      - generic [ref=f7e285]: You 4.8★
+                      - text: ·
+                      - generic [ref=f7e286]: Elena 4.7★
+                - generic [ref=f7e287] [cursor=pointer]:
+                  - img "Project Hail Mary" [ref=f7e289]
+                  - generic [ref=f7e290]:
+                    - heading "Project Hail Mary" [level=4] [ref=f7e291]
+                    - paragraph [ref=f7e292]:
+                      - generic [ref=f7e293]: You 4.8★
+                      - text: ·
+                      - generic [ref=f7e294]: Elena 4.4★
+            - generic [ref=f7e295]:
+              - heading "Steal from Elena (3)" [level=3] [ref=f7e297]:
+                - text: Steal from Elena
+                - generic [ref=f7e298]: (3)
+              - generic [ref=f7e299]:
+                - generic [ref=f7e300] [cursor=pointer]:
+                  - generic [ref=f7e301]:
+                    - img "Stories of Your Life" [ref=f7e302]
+                    - button "Add to watchlist" [ref=f7e303]
+                  - generic [ref=f7e305]:
+                    - heading "Stories of Your Life" [level=4] [ref=f7e306]
+                    - paragraph [ref=f7e307]: Elena ★ 5.0
+                - generic [ref=f7e308] [cursor=pointer]:
+                  - generic [ref=f7e309]:
+                    - img "Mindhunter" [ref=f7e310]
+                    - button "Add to watchlist" [ref=f7e311]
+                  - generic [ref=f7e313]:
+                    - heading "Mindhunter" [level=4] [ref=f7e314]
+                    - paragraph [ref=f7e315]: Elena ★ 4.9
+                - generic [ref=f7e316] [cursor=pointer]:
+                  - generic [ref=f7e317]:
+                    - img "20th Century Boys" [ref=f7e318]
+                    - button "Add to watchlist" [ref=f7e319]
+                  - generic [ref=f7e321]:
+                    - heading "20th Century Boys" [level=4] [ref=f7e322]
+                    - paragraph [ref=f7e323]: Elena ★ 4.8
+  - generic [ref=f7e325]:
+    - generic [ref=f7e326]:
+      - generic [ref=f7e335]:
+        - heading "Share Blend Story" [level=3] [ref=f7e336]
+        - paragraph [ref=f7e337]: 9:16 · 1080×1920 PNG
+      - button "Close modal" [ref=f7e338] [cursor=pointer]
+    - generic [ref=f7e342]:
+      - generic [ref=f7e345]:
+        - generic:
+          - img "Interstellar"
+        - generic [ref=f7e346]:
+          - generic [ref=f7e347]:
+            - generic [ref=f7e348]:
+              - generic [ref=f7e349]: 35MM
+              - generic [ref=f7e350]: 2K26 / TASTE FUSION
+            - generic [ref=f7e351]:
+              - generic [ref=f7e352]:
+                - img "Nrs" [ref=f7e353]
+                - img "Elena" [ref=f7e354]
+              - generic [ref=f7e355]:
+                - generic [ref=f7e356]: Nrs × Elena
+                - generic [ref=f7e357]: 10 SHARED
+          - generic [ref=f7e358]:
+            - generic [ref=f7e359]:
+              - generic [ref=f7e360]: BROUGHT TOGETHER BY
+              - generic [ref=f7e361]: Interstellar
+            - generic [ref=f7e362]:
+              - generic [ref=f7e363]: 66%
+              - generic [ref=f7e364]: TASTE MATCH
+            - generic [ref=f7e365]: MOV 61% · TV 45% · BKS 67% · MNG 40% · 35MM
+      - generic [ref=f7e366]:
+        - generic [ref=f7e367]:
+          - text: Frame Still
+          - generic [ref=f7e368]:
+            - generic [ref=f7e369]: Interstellar
+            - button "Frame" [ref=f7e370] [cursor=pointer]
+        - generic [ref=f7e375]:
+          - button "Share Story" [ref=f7e376] [cursor=pointer]
+          - generic [ref=f7e384]:
+            - button "Save PNG" [ref=f7e385] [cursor=pointer]
+            - button "Copy link" [ref=f7e390] [cursor=pointer]

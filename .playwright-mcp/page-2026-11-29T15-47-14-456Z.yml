@@ -1,0 +1,402 @@
+- generic [ref=f2e3]:
+  - navigation "Main navigation" [ref=f2e4]:
+    - button "Home" [active] [ref=f2e2155] [cursor=pointer]
+    - button "My Library" [ref=f2e2156] [cursor=pointer]
+    - button "35mm Assistant Sprite (Cmd+J)" [ref=f2e2161] [cursor=pointer]
+    - button "Friends" [ref=f2e2162] [cursor=pointer]
+    - button "Profile" [ref=f2e2163] [cursor=pointer]:
+      - img "Nrs" [ref=f2e2164]
+  - main [ref=f2e36]:
+    - generic:
+      - generic:
+        - generic "35MM" [ref=f2e38]:
+          - generic [ref=f2e39]:
+            - generic [ref=f2e40]:
+              - generic [ref=f2e41]: "3"
+              - generic [ref=f2e42]: "5"
+            - generic [ref=f2e43]:
+              - generic [ref=f2e44]: M
+              - generic [ref=f2e45]: M
+        - search [ref=f2e48]:
+          - searchbox "Search, @user, /" [ref=f2e818]
+    - generic [ref=f2e2522]:
+      - generic [ref=f2e2523]:
+        - button "Dismiss 2026 Wrap" [ref=f2e2524] [cursor=pointer]
+        - button "2026 Wrap Watch Reel 78 MOVIES · 26 SHOWS · 22 BOOKS · 16 MANGA" [ref=f2e2528] [cursor=pointer]:
+          - generic [ref=f2e2529]:
+            - generic [ref=f2e2530]: "2026"
+            - generic [ref=f2e2531]: Wrap
+          - generic [ref=f2e2532]: Watch Reel
+          - generic [ref=f2e2535]: 78 MOVIES · 26 SHOWS · 22 BOOKS · 16 MANGA
+      - generic [ref=f2e2536]:
+        - generic [ref=f2e2537]:
+          - generic [ref=f2e2538]:
+            - generic [ref=f2e2539]:
+              - generic [ref=f2e2540]:
+                - heading "Continue Watching & Reading" [level=3] [ref=f2e2541]
+                - paragraph [ref=f2e2542]: Pick up right where you left off across all media
+              - button "View all" [ref=f2e2543] [cursor=pointer]
+            - generic [ref=f2e2548]:
+              - generic [ref=f2e2550]:
+                - generic [ref=f2e2552] [cursor=pointer]:
+                  - generic [ref=f2e2553]:
+                    - img "Lost"
+                  - generic [ref=f2e2554]:
+                    - generic [ref=f2e2555]:
+                      - generic [ref=f2e2556]:
+                        - generic [ref=f2e2557]: Shows
+                        - generic [ref=f2e2558]: "2004"
+                      - heading "Lost" [level=4] [ref=f2e2559]
+                      - paragraph [ref=f2e2560]: Mystery / Action & Adventure / Drama
+                    - generic [ref=f2e2562]:
+                      - generic [ref=f2e2563]: "S1: E0 / 8"
+                      - generic [ref=f2e2564]:
+                        - generic [ref=f2e2565]: 0%
+                        - button "+1 Ep" [ref=f2e2566]
+                        - button "Complete" [ref=f2e2568]
+                - generic [ref=f2e2574] [cursor=pointer]:
+                  - generic [ref=f2e2575]:
+                    - 'img "Dune: Part Two"'
+                  - generic [ref=f2e2576]:
+                    - generic [ref=f2e2577]:
+                      - generic [ref=f2e2578]:
+                        - generic [ref=f2e2579]: Movies
+                        - generic [ref=f2e2580]: "2024"
+                      - 'heading "Dune: Part Two" [level=4] [ref=f2e2581]'
+                      - paragraph [ref=f2e2582]: Sci-Fi / Adventure
+                    - generic [ref=f2e2583]:
+                      - generic [ref=f2e2584]: Up Next
+                      - button "Watched" [ref=f2e2585]
+                - generic [ref=f2e2590] [cursor=pointer]:
+                  - generic [ref=f2e2591]:
+                    - img "Arcane"
+                  - generic [ref=f2e2592]:
+                    - generic [ref=f2e2593]:
+                      - generic [ref=f2e2594]:
+                        - generic [ref=f2e2595]: Shows
+                        - generic [ref=f2e2596]: "2021"
+                      - heading "Arcane" [level=4] [ref=f2e2597]
+                      - paragraph [ref=f2e2598]: Animation / Sci-Fi
+                    - generic [ref=f2e2600]:
+                      - generic [ref=f2e2601]: "S2: E6 / 9"
+                      - generic [ref=f2e2602]:
+                        - generic [ref=f2e2603]: 66%
+                        - button "+1 Ep" [ref=f2e2604]
+                        - button "Complete" [ref=f2e2606]
+                - generic [ref=f2e2613] [cursor=pointer]:
+                  - generic [ref=f2e2614]:
+                    - img "Severance"
+                  - generic [ref=f2e2615]:
+                    - generic [ref=f2e2616]:
+                      - generic [ref=f2e2617]:
+                        - generic [ref=f2e2618]: Shows
+                        - generic [ref=f2e2619]: "2022"
+                      - heading "Severance" [level=4] [ref=f2e2620]
+                      - paragraph [ref=f2e2621]: Sci-Fi / Thriller
+                    - generic [ref=f2e2623]:
+                      - generic [ref=f2e2624]: "S1: E8 / 9"
+                      - generic [ref=f2e2625]:
+                        - generic [ref=f2e2626]: 88%
+                        - button "+1 Ep" [ref=f2e2627]
+                        - button "Complete" [ref=f2e2629]
+              - generic [ref=f2e2635]:
+                - button "Go to slide 1" [ref=f2e2636] [cursor=pointer]
+                - button "Go to slide 2" [ref=f2e2637] [cursor=pointer]
+                - button "Go to slide 3" [ref=f2e2638] [cursor=pointer]
+                - button "Go to slide 4" [ref=f2e2639] [cursor=pointer]
+          - generic [ref=f2e2640]:
+            - generic [ref=f2e2641]:
+              - generic [ref=f2e2642]:
+                - heading "Global Trending Now" [level=3] [ref=f2e2643]
+                - paragraph [ref=f2e2644]: What the community is watching right now
+              - generic [ref=f2e2645]:
+                - tablist "Segmented tabs" [ref=f2e2646]:
+                  - tab "Movies" [selected] [ref=f2e2647] [cursor=pointer]
+                  - tab "TV Shows" [ref=f2e2649] [cursor=pointer]
+                - button "View all" [ref=f2e2651] [cursor=pointer]
+            - generic [ref=f2e2656]:
+              - article [ref=f2e2657] [cursor=pointer]:
+                - generic [ref=f2e2658]:
+                  - img "You Can See Everything" [ref=f2e2659]
+                  - generic [ref=f2e2660]: "4.4"
+                  - generic [ref=f2e2664]: "2562"
+                  - button "Add to Watchlist" [ref=f2e2668]
+                - generic [ref=f2e2671]:
+                  - heading "You Can See Everything" [level=4] [ref=f2e2672]
+                  - paragraph [ref=f2e2673]: 2026 · Documentary
+              - article [ref=f2e2674] [cursor=pointer]:
+                - generic [ref=f2e2675]:
+                  - img "Street Fighter" [ref=f2e2676]
+                  - generic [ref=f2e2677]: "3.3"
+                  - generic [ref=f2e2681]: "2055"
+                  - button "Add to Watchlist" [ref=f2e2685]
+                - generic [ref=f2e2688]:
+                  - heading "Street Fighter" [level=4] [ref=f2e2689]
+                  - paragraph [ref=f2e2690]: 2026 · Action
+              - article [ref=f2e2691] [cursor=pointer]:
+                - generic [ref=f2e2692]:
+                  - img "The Odyssey" [ref=f2e2693]
+                  - generic [ref=f2e2694]: "4.3"
+                  - generic [ref=f2e2698]: "1929"
+                  - button "Add to Watchlist" [ref=f2e2702]
+                - generic [ref=f2e2705]:
+                  - heading "The Odyssey" [level=4] [ref=f2e2706]
+                  - paragraph [ref=f2e2707]: 2026 · Adventure
+              - article [ref=f2e2708] [cursor=pointer]:
+                - generic [ref=f2e2709]:
+                  - img "Heart of the Beast" [ref=f2e2710]
+                  - generic [ref=f2e2711]: "3.9"
+                  - generic [ref=f2e2715]: "1167"
+                  - button "Add to Watchlist" [ref=f2e2719]
+                - generic [ref=f2e2722]:
+                  - heading "Heart of the Beast" [level=4] [ref=f2e2723]
+                  - paragraph [ref=f2e2724]: 2026 · Adventure
+              - article [ref=f2e2725] [cursor=pointer]:
+                - generic [ref=f2e2726]:
+                  - 'img "Spider-Man: Brand New Day" [ref=f2e2727]'
+                  - generic [ref=f2e2728]: "4.3"
+                  - generic [ref=f2e2732]: "1106"
+                  - button "Add to Watchlist" [ref=f2e2736]
+                - generic [ref=f2e2739]:
+                  - 'heading "Spider-Man: Brand New Day" [level=4] [ref=f2e2740]'
+                  - paragraph [ref=f2e2741]: 2026 · Science Fiction
+              - article [ref=f2e2742] [cursor=pointer]:
+                - generic [ref=f2e2743]:
+                  - img "Way of the Warrior Kid" [ref=f2e2744]
+                  - generic [ref=f2e2745]: "3.8"
+                  - generic [ref=f2e2749]: "988"
+                  - button "Add to Watchlist" [ref=f2e2753]
+                - generic [ref=f2e2756]:
+                  - heading "Way of the Warrior Kid" [level=4] [ref=f2e2757]
+                  - paragraph [ref=f2e2758]: 2026 · Drama
+              - article [ref=f2e2759] [cursor=pointer]:
+                - generic [ref=f2e2760]:
+                  - img "Resident Evil" [ref=f2e2761]
+                  - generic [ref=f2e2762]: "3.8"
+                  - generic [ref=f2e2766]: "959"
+                  - button "Add to Watchlist" [ref=f2e2770]
+                - generic [ref=f2e2773]:
+                  - heading "Resident Evil" [level=4] [ref=f2e2774]
+                  - paragraph [ref=f2e2775]: 2026 · Horror
+              - article [ref=f2e2776] [cursor=pointer]:
+                - generic [ref=f2e2777]:
+                  - img "Guarding Stars" [ref=f2e2778]
+                  - generic [ref=f2e2779]: "3.7"
+                  - generic [ref=f2e2783]: "928"
+                  - button "Add to Watchlist" [ref=f2e2787]
+                - generic [ref=f2e2790]:
+                  - heading "Guarding Stars" [level=4] [ref=f2e2791]
+                  - paragraph [ref=f2e2792]: 2026 · Comedy
+              - article [ref=f2e2793] [cursor=pointer]:
+                - generic [ref=f2e2794]:
+                  - img "Wicker" [ref=f2e2795]
+                  - generic [ref=f2e2796]: "3.8"
+                  - generic [ref=f2e2800]: "902"
+                  - button "Add to Watchlist" [ref=f2e2804]
+                - generic [ref=f2e2807]:
+                  - heading "Wicker" [level=4] [ref=f2e2808]
+                  - paragraph [ref=f2e2809]: 2026 · Romance
+              - article [ref=f2e2810] [cursor=pointer]:
+                - generic [ref=f2e2811]:
+                  - 'img "The Hunger Games: Sunrise on the Reaping" [ref=f2e2812]'
+                  - generic [ref=f2e2813]: "4.2"
+                  - generic [ref=f2e2817]: "888"
+                  - button "Add to Watchlist" [ref=f2e2821]
+                - generic [ref=f2e2824]:
+                  - 'heading "The Hunger Games: Sunrise on the Reaping" [level=4] [ref=f2e2825]'
+                  - paragraph [ref=f2e2826]: 2026 · Science Fiction
+              - article [ref=f2e2827] [cursor=pointer]:
+                - generic [ref=f2e2828]:
+                  - img "The Mosquito Bowl" [ref=f2e2829]
+                  - generic [ref=f2e2830]: "3.8"
+                  - generic [ref=f2e2834]: "852"
+                  - button "Add to Watchlist" [ref=f2e2838]
+                - generic [ref=f2e2841]:
+                  - heading "The Mosquito Bowl" [level=4] [ref=f2e2842]
+                  - paragraph [ref=f2e2843]: 2026 · History
+              - article [ref=f2e2844] [cursor=pointer]:
+                - generic [ref=f2e2845]:
+                  - img "The Social Reckoning" [ref=f2e2846]
+                  - generic [ref=f2e2847]: "3.5"
+                  - generic [ref=f2e2851]: "750"
+                  - button "Add to Watchlist" [ref=f2e2855]
+                - generic [ref=f2e2858]:
+                  - heading "The Social Reckoning" [level=4] [ref=f2e2859]
+                  - paragraph [ref=f2e2860]: 2026 · Drama
+              - article [ref=f2e2861] [cursor=pointer]:
+                - generic [ref=f2e2862]:
+                  - img "Steps" [ref=f2e2863]
+                  - generic [ref=f2e2864]: "3.9"
+                  - generic [ref=f2e2868]: "726"
+                  - button "Add to Watchlist" [ref=f2e2872]
+                - generic [ref=f2e2875]:
+                  - heading "Steps" [level=4] [ref=f2e2876]
+                  - paragraph [ref=f2e2877]: 2026 · Animation
+              - article [ref=f2e2878] [cursor=pointer]:
+                - generic [ref=f2e2879]:
+                  - img "Clashing Through the Snow" [ref=f2e2880]
+                  - generic [ref=f2e2881]: "3.5"
+                  - generic [ref=f2e2885]: "718"
+                  - button "Add to Watchlist" [ref=f2e2889]
+                - generic [ref=f2e2892]:
+                  - heading "Clashing Through the Snow" [level=4] [ref=f2e2893]
+                  - paragraph [ref=f2e2894]: 2026 · Comedy
+              - article [ref=f2e2895] [cursor=pointer]:
+                - generic [ref=f2e2896]:
+                  - img "Breeder" [ref=f2e2897]
+                  - generic [ref=f2e2898]: "3.5"
+                  - generic [ref=f2e2902]: "702"
+                  - button "Add to Watchlist" [ref=f2e2906]
+                - generic [ref=f2e2909]:
+                  - heading "Breeder" [level=4] [ref=f2e2910]
+                  - paragraph [ref=f2e2911]: 2026 · Thriller
+              - article [ref=f2e2912] [cursor=pointer]:
+                - generic [ref=f2e2913]:
+                  - img "The Hunger Games" [ref=f2e2914]
+                  - generic [ref=f2e2915]: "3.9"
+                  - generic [ref=f2e2919]: "680"
+                  - button "Add to Watchlist" [ref=f2e2923]
+                - generic [ref=f2e2926]:
+                  - heading "The Hunger Games" [level=4] [ref=f2e2927]
+                  - paragraph [ref=f2e2928]: 2012 · Adventure
+              - article [ref=f2e2929] [cursor=pointer]:
+                - generic [ref=f2e2930]:
+                  - img "Home Alone" [ref=f2e2931]
+                  - generic [ref=f2e2932]: "4"
+                  - generic [ref=f2e2936]: "557"
+                  - button "Add to Watchlist" [ref=f2e2940]
+                - generic [ref=f2e2943]:
+                  - heading "Home Alone" [level=4] [ref=f2e2944]
+                  - paragraph [ref=f2e2945]: 1990 · Comedy
+              - article [ref=f2e2946] [cursor=pointer]:
+                - generic [ref=f2e2947]:
+                  - 'img "The Hunger Games: Catching Fire" [ref=f2e2948]'
+                  - generic [ref=f2e2949]: "4"
+                  - generic [ref=f2e2953]: "556"
+                  - button "Add to Watchlist" [ref=f2e2957]
+                - generic [ref=f2e2960]:
+                  - 'heading "The Hunger Games: Catching Fire" [level=4] [ref=f2e2961]'
+                  - paragraph [ref=f2e2962]: 2013 · Action
+              - article [ref=f2e2963] [cursor=pointer]:
+                - generic [ref=f2e2964]:
+                  - img "The End of Oak Street" [ref=f2e2965]
+                  - generic [ref=f2e2966]: "3.3"
+                  - generic [ref=f2e2970]: "525"
+                  - button "Add to Watchlist" [ref=f2e2974]
+                - generic [ref=f2e2977]:
+                  - heading "The End of Oak Street" [level=4] [ref=f2e2978]
+                  - paragraph [ref=f2e2979]: 2026 · Thriller
+              - article [ref=f2e2980] [cursor=pointer]:
+                - generic [ref=f2e2981]:
+                  - 'img "The Hunger Games: The Ballad of Songbirds & Snakes" [ref=f2e2982]'
+                  - generic [ref=f2e2983]: "3.8"
+                  - generic [ref=f2e2987]: "498"
+                  - button "Add to Watchlist" [ref=f2e2991]
+                - generic [ref=f2e2994]:
+                  - 'heading "The Hunger Games: The Ballad of Songbirds & Snakes" [level=4] [ref=f2e2995]'
+                  - paragraph [ref=f2e2996]: 2023 · Science Fiction
+          - generic [ref=f2e2997]:
+            - generic [ref=f2e2998]:
+              - generic [ref=f2e2999]:
+                - heading "From Your Circle" [level=3] [ref=f2e3000]
+                - paragraph [ref=f2e3001]: Recent high-rated logs from friends you follow
+              - button "View circle" [ref=f2e3002] [cursor=pointer]
+            - generic [ref=f2e3007]:
+              - article [ref=f2e3008] [cursor=pointer]:
+                - img "Arrival" [ref=f2e3010]
+                - generic [ref=f2e3011]:
+                  - heading "Arrival" [level=4] [ref=f2e3012]
+                  - generic [ref=f2e3013]:
+                    - img "Elena" [ref=f2e3016]
+                    - generic [ref=f2e3017]: ★ 5.0
+              - article [ref=f2e3018] [cursor=pointer]:
+                - img "Stories of Your Life" [ref=f2e3020]
+                - generic [ref=f2e3021]:
+                  - heading "Stories of Your Life" [level=4] [ref=f2e3022]
+                  - generic [ref=f2e3023]:
+                    - img "Elena" [ref=f2e3026]
+                    - generic [ref=f2e3027]: ★ 5.0
+              - article [ref=f2e3028] [cursor=pointer]:
+                - img "Arrival" [ref=f2e3030]
+                - generic [ref=f2e3031]:
+                  - heading "Arrival" [level=4] [ref=f2e3032]
+                  - generic [ref=f2e3033]:
+                    - img "Elena" [ref=f2e3036]
+                    - generic [ref=f2e3037]: ★ 5.0
+              - article [ref=f2e3038] [cursor=pointer]:
+                - img "Berserk" [ref=f2e3040]
+                - generic [ref=f2e3041]:
+                  - heading "Berserk" [level=4] [ref=f2e3042]
+                  - generic [ref=f2e3043]:
+                    - img "Marcus" [ref=f2e3046]
+                    - generic [ref=f2e3047]: ★ 5.0
+              - article [ref=f2e3048] [cursor=pointer]:
+                - img "Berserk" [ref=f2e3050]
+                - generic [ref=f2e3051]:
+                  - heading "Berserk" [level=4] [ref=f2e3052]
+                  - generic [ref=f2e3053]:
+                    - img "Marcus" [ref=f2e3056]
+                    - generic [ref=f2e3057]: ★ 5.0
+              - article [ref=f2e3058] [cursor=pointer]:
+                - img "Berserk" [ref=f2e3060]
+                - generic [ref=f2e3061]:
+                  - heading "Berserk" [level=4] [ref=f2e3062]
+                  - generic [ref=f2e3063]:
+                    - img "Marcus" [ref=f2e3066]
+                    - generic [ref=f2e3067]: ★ 5.0
+        - complementary [ref=f2e3068]:
+          - generic [ref=f2e3069]:
+            - generic [ref=f2e3070]:
+              - heading "Friends Activity" [level=3] [ref=f2e3071]
+              - button "Find friends" [ref=f2e3072] [cursor=pointer]
+            - generic [ref=f2e3077]:
+              - generic [ref=f2e3078] [cursor=pointer]:
+                - img "Elena Rostova" [ref=f2e3079]
+                - generic [ref=f2e3080]:
+                  - generic [ref=f2e3081]:
+                    - heading "Elena Rostova" [level=4] [ref=f2e3082]
+                    - generic [ref=f2e3083]: 94%
+                  - generic [ref=f2e3084]:
+                    - generic [ref=f2e3085]: "Rated 5★ Dune: Part Two"
+                    - generic [ref=f2e3086]: 2h ago
+              - generic [ref=f2e3087] [cursor=pointer]:
+                - img "Marcus Vance" [ref=f2e3088]
+                - generic [ref=f2e3089]:
+                  - generic [ref=f2e3090]:
+                    - heading "Marcus Vance" [level=4] [ref=f2e3091]
+                    - generic [ref=f2e3092]: 88%
+                  - generic [ref=f2e3093]:
+                    - generic [ref=f2e3094]: Read Ch. 180 of Berserk
+                    - generic [ref=f2e3095]: 5h ago
+              - generic [ref=f2e3096] [cursor=pointer]:
+                - img "Sophia Chen" [ref=f2e3097]
+                - generic [ref=f2e3098]:
+                  - generic [ref=f2e3099]:
+                    - heading "Sophia Chen" [level=4] [ref=f2e3100]
+                    - generic [ref=f2e3101]: 79%
+                  - generic [ref=f2e3102]:
+                    - generic [ref=f2e3103]: Completed Project Hail Mary
+                    - generic [ref=f2e3104]: 1 day ago
+              - generic [ref=f2e3105] [cursor=pointer]:
+                - img "Dev Patel" [ref=f2e3106]
+                - generic [ref=f2e3107]:
+                  - generic [ref=f2e3108]:
+                    - heading "Dev Patel" [level=4] [ref=f2e3109]
+                    - generic [ref=f2e3110]: 68%
+                  - generic [ref=f2e3111]:
+                    - generic [ref=f2e3112]: Watched Severance S1 finale
+                    - generic [ref=f2e3113]: 2 days ago
+          - generic [ref=f2e3114]:
+            - generic [ref=f2e3115]: Taste Fusion
+            - heading "Compare taste with Elena Rostova" [level=4] [ref=f2e3119]
+            - paragraph [ref=f2e3120]:
+              - text: Elena is
+              - strong [ref=f2e3121]: The Mind-Bending Realist
+              - text: . You both share
+              - generic [ref=f2e3122]: 94%
+              - text: compatibility in Science Fiction and Thrillers
+            - generic [ref=f2e3127]:
+              - img "Interstellar" [ref=f2e3128]
+              - img "Arrival" [ref=f2e3129]
+              - img "Dark" [ref=f2e3130]
+            - button "Compare taste" [ref=f2e3131] [cursor=pointer]

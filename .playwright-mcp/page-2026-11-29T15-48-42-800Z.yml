@@ -1,0 +1,58 @@
+- generic [ref=f3e3]:
+  - navigation "Main navigation" [ref=f3e5]:
+    - button "Home" [ref=f3e6] [cursor=pointer]
+    - button "My Library" [ref=f3e7] [cursor=pointer]
+    - button "35mm Assistant Sprite (Cmd+J)" [ref=f3e12] [cursor=pointer]
+    - button "Friends" [ref=f3e13] [cursor=pointer]
+    - button "Profile" [ref=f3e14] [cursor=pointer]:
+      - img "Nrs" [ref=f3e15]
+  - main [ref=f3e16]:
+    - generic "35MM" [ref=f3e18]:
+      - generic [ref=f3e19]:
+        - generic [ref=f3e20]:
+          - generic [ref=f3e21]: "3"
+          - generic [ref=f3e22]: "5"
+        - generic [ref=f3e23]:
+          - generic [ref=f3e24]: M
+          - generic [ref=f3e25]: M
+    - generic [ref=f3e29]:
+      - generic:
+        - generic [ref=f3e30]:
+          - generic [ref=f3e32]: Taste Galaxy
+          - generic [ref=f3e33]: 3D ORBIT
+        - paragraph [ref=f3e34]: 22 Titles · 5 Clusters · 43 Constellations
+      - button "Legend ▾" [ref=f3e35] [cursor=pointer]
+      - generic [ref=f3e41]:
+        - generic: "Left-click: rotate, Mouse-wheel/middle-click: zoom, Right-click: pan"
+        - generic:
+          - generic: Lost
+          - generic: Interstellar
+          - generic: Arrival
+          - generic: Blade Runner 2049
+          - generic: "Dune: Part Two"
+          - generic: Oppenheimer
+          - generic: The Dark Knight
+          - generic: "Spider-Man: Across the Spider-Verse"
+          - generic: Parasite
+          - generic: Arcane
+          - generic: Dark
+          - generic: Severance
+          - generic: "Cyberpunk: Edgerunners"
+          - generic: Shōgun
+          - generic: Breaking Bad
+          - generic: The Last of Us
+          - generic: Succession
+          - generic: Chernobyl
+          - generic: True Detective
+          - generic: The Bear
+          - generic: Stranger Things
+          - generic: Game of Thrones
+      - generic [ref=f3e43]:
+        - generic [ref=f3e44]:
+          - button "All" [ref=f3e45] [cursor=pointer]
+          - button "Movies" [ref=f3e46] [cursor=pointer]
+          - button "Shows" [ref=f3e47] [cursor=pointer]
+        - button "Recenter" [ref=f3e49] [cursor=pointer]
+        - generic [ref=f3e51]:
+          - button "−" [ref=f3e52] [cursor=pointer]
+          - button "+" [ref=f3e53] [cursor=pointer]

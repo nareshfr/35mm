@@ -39,6 +39,7 @@ import { isRealSupabaseUser } from "../services/authService";
 import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import GlobalTrendingModal from "../components/GlobalTrendingModal";
+import FadeScrollRail from "../components/FadeScrollRail";
 
 const FALLBACK_POSTER =
   "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -825,11 +826,13 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                 </div>
               </div>
 
-              {/* Horizontal Scrollable Rail with subtle edge gradients */}
+              {/* Horizontal Scrollable Rail with dynamic edge fades */}
               <div className="relative max-w-full">
-                <div
-                  ref={railRef}
-                  className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                <FadeScrollRail
+                  onRailNode={(node) => {
+                    railRef.current = node;
+                  }}
+                  className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory pb-2 pr-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
                 >
                   {(trendingTab === "movies" ? traktTrendingMovies : traktTrendingShows).map((item, index) => {
                     const itemWithCategory = {
@@ -905,7 +908,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                       </article>
                     );
                   })}
-                </div>
+                </FadeScrollRail>
               </div>
             </section>
           )}
@@ -933,7 +936,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             </div>
 
             <div className="relative -mx-4 sm:mx-0">
-              <div className="flex gap-3 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory px-4 sm:px-0 pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 sm:gap-4 sm:overflow-visible sm:pb-0">
+              <FadeScrollRail className="flex gap-3 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory px-4 sm:px-0 pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 sm:gap-4 sm:overflow-visible sm:pb-0">
                 {circleItems.map((item) => (
                   <article
                     key={`circle-${item.id || item.title}`}
@@ -984,7 +987,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     </div>
                   </article>
                 ))}
-              </div>
+              </FadeScrollRail>
             </div>
           </section>
           )}

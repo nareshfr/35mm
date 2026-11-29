@@ -291,6 +291,7 @@ const InfiniteMenu = ({
       orientation: quatNormalize([0.08, -0.3, 0, 1]),
       axis: [0, 1, 0],
       speed: settingsRef.current.intro && !reduce ? 3.2 : 0,
+      introRand: Math.random(),
       camera: 0,
       target: -1,
       front: 0,
@@ -340,15 +341,25 @@ const InfiniteMenu = ({
       state.tiles.forEach((tile, i) => data.set([tile[0], tile[1], tile[2], state.assign[i]], i * 4));
       gl.bindBuffer(gl.ARRAY_BUFFER, tileBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      const targetItem = Math.floor(state.introRand * itemsList);
       let first = -1;
       let firstZ = -2;
       state.tiles.forEach((tile, i) => {
         const z = rotate(state.orientation, tile)[2];
-        if (state.assign[i] === 0 && z > firstZ) {
+        if (state.assign[i] === targetItem && z > firstZ) {
           firstZ = z;
           first = i;
         }
       });
+      if (first < 0) {
+        state.tiles.forEach((tile, i) => {
+          const z = rotate(state.orientation, tile)[2];
+          if (z > firstZ) {
+            firstZ = z;
+            first = i;
+          }
+        });
+      }
       state.target = first;
     };
 

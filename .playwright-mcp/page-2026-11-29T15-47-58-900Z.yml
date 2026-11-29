@@ -1,0 +1,156 @@
+- generic [ref=f2e3]:
+  - navigation "Main navigation" [ref=f2e3185]:
+    - button "Home" [ref=f2e3186] [cursor=pointer]
+    - button "My Library" [active] [ref=f2e3187] [cursor=pointer]
+    - button "35mm Assistant Sprite (Cmd+J)" [ref=f2e3188] [cursor=pointer]
+    - button "Friends" [ref=f2e3189] [cursor=pointer]
+    - button "Profile" [ref=f2e3190] [cursor=pointer]:
+      - img "Nrs" [ref=f2e3191]
+  - main [ref=f2e36]:
+    - generic:
+      - generic:
+        - generic "35MM" [ref=f2e38]:
+          - generic [ref=f2e39]:
+            - generic [ref=f2e40]:
+              - generic [ref=f2e41]: "3"
+              - generic [ref=f2e42]: "5"
+            - generic [ref=f2e43]:
+              - generic [ref=f2e44]: M
+              - generic [ref=f2e45]: M
+        - button "Open search" [ref=f2e3193] [cursor=pointer]
+    - generic [ref=f2e3197]:
+      - generic [ref=f2e3198]:
+        - generic [ref=f2e3199]:
+          - button "All" [ref=f2e3200] [cursor=pointer]
+          - button "Movies" [ref=f2e3201] [cursor=pointer]
+          - button "Shows" [ref=f2e3202] [cursor=pointer]
+          - button "Books" [ref=f2e3203] [cursor=pointer]
+          - button "Manga" [ref=f2e3204] [cursor=pointer]
+        - generic [ref=f2e3205]: 28 titles
+      - generic [ref=f2e3206]:
+        - generic [ref=f2e3207]:
+          - generic [ref=f2e3208]:
+            - generic [ref=f2e3210]:
+              - heading "In Progress" [level=3] [ref=f2e3211]
+              - generic [ref=f2e3212]: (6)
+            - generic [ref=f2e3213]:
+              - article [ref=f2e3215] [cursor=pointer]:
+                - generic [ref=f2e3216]:
+                  - 'img "Dune: Part Two" [ref=f2e3217]'
+                  - generic [ref=f2e3218]: "4.9"
+                  - button "Remove favorite" [ref=f2e3222]
+                - generic [ref=f2e3227]:
+                  - 'heading "Dune: Part Two" [level=4] [ref=f2e3228]'
+                  - generic [ref=f2e3229]:
+                    - generic [ref=f2e3230]: Movies
+                    - generic [ref=f2e3231]: Watching
+              - article [ref=f2e3233] [cursor=pointer]:
+                - generic [ref=f2e3234]:
+                  - img "Arcane" [ref=f2e3235]
+                  - generic [ref=f2e3236]: "4.9"
+                  - button "Remove favorite" [ref=f2e3240]
+                  - 'generic "Season 1: 0/8 eps" [ref=f2e3244]'
+                - generic [ref=f2e3245]:
+                  - heading "Arcane" [level=4] [ref=f2e3246]
+                  - generic [ref=f2e3247]:
+                    - generic [ref=f2e3248]: Shows
+                    - generic [ref=f2e3249]: S1 · 0/8 eps
+              - article [ref=f2e3251] [cursor=pointer]:
+                - generic [ref=f2e3252]:
+                  - img "Severance" [ref=f2e3253]
+                  - generic [ref=f2e3254]: "4.8"
+                  - button "Mark as favorite" [ref=f2e3258]
+                  - 'generic "Season 1: 0/8 eps" [ref=f2e3262]'
+                - generic [ref=f2e3263]:
+                  - heading "Severance" [level=4] [ref=f2e3264]
+                  - generic [ref=f2e3265]:
+                    - generic [ref=f2e3266]: Shows
+                    - generic [ref=f2e3267]: S1 · 0/8 eps
+              - article [ref=f2e3269] [cursor=pointer]:
+                - generic [ref=f2e3270]:
+                  - img "The Bear" [ref=f2e3271]
+                  - generic [ref=f2e3272]: "4.8"
+                  - button "Remove favorite" [ref=f2e3276]
+                  - 'generic "Season 1: 0/8 eps" [ref=f2e3280]'
+                - generic [ref=f2e3281]:
+                  - heading "The Bear" [level=4] [ref=f2e3282]
+                  - generic [ref=f2e3283]:
+                    - generic [ref=f2e3284]: Shows
+                    - generic [ref=f2e3285]: S1 · 0/8 eps
+              - article [ref=f2e3287] [cursor=pointer]:
+                - generic [ref=f2e3288]:
+                  - img "Project Hail Mary" [ref=f2e3289]
+                  - generic [ref=f2e3290]: "4.8"
+                  - button "Remove favorite" [ref=f2e3294]
+                - generic [ref=f2e3299]:
+                  - heading "Project Hail Mary" [level=4] [ref=f2e3300]
+                  - generic [ref=f2e3301]:
+                    - generic [ref=f2e3302]: Books
+                    - generic [ref=f2e3303]: Reading
+              - article [ref=f2e3305] [cursor=pointer]:
+                - generic [ref=f2e3306]:
+                  - img "Berserk" [ref=f2e3307]
+                  - generic [ref=f2e3308]: "5"
+                  - button "Remove favorite" [ref=f2e3312]
+                - generic [ref=f2e3317]:
+                  - heading "Berserk" [level=4] [ref=f2e3318]
+                  - generic [ref=f2e3319]:
+                    - generic [ref=f2e3320]: Manga
+                    - generic [ref=f2e3321]: Reading
+          - generic [ref=f2e3322]:
+            - generic [ref=f2e3324]:
+              - heading "Planned" [level=3] [ref=f2e3325]
+              - generic [ref=f2e3326]: (1)
+            - article [ref=f2e3329] [cursor=pointer]:
+              - generic [ref=f2e3330]:
+                - img "Lost" [ref=f2e3331]
+                - generic [ref=f2e3332]: "4"
+                - button "Mark as complete" [ref=f2e3336]
+                - button "Mark as favorite" [ref=f2e3339]
+              - generic [ref=f2e3342]:
+                - heading "Lost" [level=4] [ref=f2e3343]
+                - generic [ref=f2e3344]:
+                  - generic [ref=f2e3345]: S1 · 0/8
+                  - button "Complete" [ref=f2e3346]
+        - generic [ref=f2e3347]:
+          - generic [ref=f2e3348]:
+            - generic [ref=f2e3349]:
+              - heading "Completed" [level=3] [ref=f2e3350]
+              - generic [ref=f2e3351]: (21)
+            - tablist "Completed view mode" [ref=f2e3353]:
+              - tab "Reel" [selected] [ref=f2e3354] [cursor=pointer]
+              - tab "Grid" [ref=f2e3358] [cursor=pointer]
+          - region "Image carousel" [ref=f2e3367]:
+            - generic [aria-hidden]:
+              - generic:
+                - text: Interstellar
+                - generic: 2014 · Movies · ★ 4.9
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - generic: "1"
+                      - generic: "2"
+                      - generic: "3"
+                      - generic: "4"
+                      - generic: "5"
+                      - generic: "6"
+                      - generic: "7"
+                      - generic: "8"
+                      - generic: "9"
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - generic: "1"
+                      - generic: "2"
+                      - generic: "3"
+                      - generic: "4"
+                      - generic: "5"
+                      - generic: "6"
+                      - generic: "7"
+                      - generic: "8"
+                      - generic: "9"
+                - generic: /
+                - generic: "21"
+            - generic [ref=f2e3369]: Interstellar, 1 of 21

@@ -503,6 +503,7 @@ export default function Login({ onLogin, onSkip }) {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={signupEmail}
                   onChange={(e) => {
                     setSignupEmail(e.target.value);
@@ -541,6 +542,7 @@ export default function Login({ onLogin, onSkip }) {
                   <input
                     type={showPassword ? "text" : "password"}
                     required
+                    autoComplete="new-password"
                     value={signupPassword}
                     onChange={(e) => setSignupPassword(e.target.value)}
                     placeholder="Password (min 8 chars)"
@@ -623,6 +625,7 @@ export default function Login({ onLogin, onSkip }) {
                 <input
                   type="text"
                   required
+                  autoComplete="username"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
                   placeholder="Email or @handle"
@@ -636,6 +639,7 @@ export default function Login({ onLogin, onSkip }) {
                   <input
                     type={showPassword ? "text" : "password"}
                     required
+                    autoComplete="current-password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Password"

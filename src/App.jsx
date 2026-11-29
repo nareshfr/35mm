@@ -306,6 +306,20 @@ export default function App() {
     });
   };
 
+  const handleSearchChange = (nextQuery) => {
+    setSearchQuery(nextQuery);
+    const value = String(nextQuery || "");
+    const trimmed = value.trim();
+    if (
+      trimmed.length > 0 &&
+      !value.startsWith("@") &&
+      !value.startsWith("/") &&
+      activePage !== "My Library"
+    ) {
+      handlePageChange("My Library");
+    }
+  };
+
   // Login Page
   if (!isAuthenticated) {
     return <Login onLogin={handleLogin} onSkip={handleSkipAuth} />;
@@ -402,7 +416,7 @@ export default function App() {
       onOpenFusion={handleOpenFusion}
       onOpenWrap={handleOpenWrap}
       searchQuery={searchQuery}
-      onSearchChange={setSearchQuery}
+      onSearchChange={handleSearchChange}
       onLogout={handleLogout}
       onViewUser={handleViewFriend}
     >

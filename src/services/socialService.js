@@ -1477,13 +1477,15 @@ export function buildCircleItemsFromUsers(users, { limit = 6 } = {}) {
         return;
       }
 
-      const key =
+      const normalizedTitle = String(media.title).trim().toLowerCase();
+      if (!normalizedTitle || seenInFriend.has(normalizedTitle)) return;
+      seenInFriend.add(normalizedTitle);
+
+      const mediaKey =
         media.mediaKey ||
         media.media_key ||
         computeMediaKey(media) ||
-        `title:${String(media.title).toLowerCase().trim()}`;
-      if (!key || seenInFriend.has(key)) return;
-      seenInFriend.add(key);
+        `title:${normalizedTitle}`;
 
       const effectiveRating =
         rawRating > 0 ? rawRating : friend.isRealUser ? null : 4.5;
@@ -1495,11 +1497,11 @@ export function buildCircleItemsFromUsers(users, { limit = 6 } = {}) {
         updatedAt: media.updatedAt || null,
       };
 
-      const existing = grouped.get(key);
+      const existing = grouped.get(normalizedTitle);
       if (!existing) {
-        grouped.set(key, {
+        grouped.set(normalizedTitle, {
           ...media,
-          mediaKey: key,
+          mediaKey,
           friendName: friendFirstName,
           friendAvatar,
           friendRating: effectiveRating,

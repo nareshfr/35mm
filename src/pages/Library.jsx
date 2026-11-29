@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Search,
   Plus,
+  FolderInput,
 } from "lucide-react";
 import {
   getLibrary,
@@ -29,6 +30,8 @@ import { isInvalidPoster, resolveMediaPoster } from "../services/posterHydration
 import { formatCompletedDate, getTodayDateString } from "../utils/completionDate";
 import { allMedia } from "../data/mockData";
 import FlexCarousel from "../components/FlexCarousel";
+import ImportLibraryModal from "../components/ImportLibraryModal";
+import FadeScrollRail from "../components/FadeScrollRail";
 
 const STARTER_ESSENTIALS = [
   allMedia.find((m) => m.title === "Interstellar"),
@@ -74,7 +77,7 @@ function focusGlobalSearchBar() {
   }
 }
 
-function StarterEmptyState({ category, totalLibraryCount, onQuickLog }) {
+function StarterEmptyState({ category, totalLibraryCount, onQuickLog, onOpenImport }) {
   const [hydratedPosters, setHydratedPosters] = useState({});
   const [busyKey, setBusyKey] = useState(null);
 
@@ -158,14 +161,26 @@ function StarterEmptyState({ category, totalLibraryCount, onQuickLog }) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={focusGlobalSearchBar}
-          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[var(--mv-accent)] px-4 py-2 text-xs font-semibold text-[var(--mv-active-text)] shadow-xs transition-all hover:opacity-90 active:scale-95 cursor-pointer"
-        >
-          <Search className="h-3.5 w-3.5" />
-          <span>{isBrandNew ? "Search a title" : `Search ${category}`}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-black/12 dark:border-white/15 bg-black/[0.03] dark:bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition-all hover:border-[#e11d48]/50 hover:text-[#e11d48] active:scale-95 cursor-pointer"
+            >
+              <FolderInput className="h-3.5 w-3.5" />
+              <span>Import from Letterboxd / Netflix</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={focusGlobalSearchBar}
+            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[var(--mv-accent)] px-4 py-2 text-xs font-semibold text-[var(--mv-active-text)] shadow-xs transition-all hover:opacity-90 active:scale-95 cursor-pointer"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span>{isBrandNew ? "Search a title" : `Search ${category}`}</span>
+          </button>
+        </div>
       </div>
 
       {/* Curated 1-Tap Starter Shelf */}
@@ -579,6 +594,7 @@ export default function Library({ searchQuery = "" }) {
   const [category, setCategory] = useState("All");
   const [completedViewMode, setCompletedViewMode] = useState("reel");
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [traktResults, setTraktResults] = useState([]);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 768 : false
@@ -643,7 +659,7 @@ export default function Library({ searchQuery = "" }) {
 
   useEffect(() => {
     const query = effectiveSearchQuery.trim();
-    if (query.length < 2) return;
+    if (query.length < 2) return undefined;
 
     const categoryHint =
       category === "Movies"
@@ -657,17 +673,26 @@ export default function Library({ searchQuery = "" }) {
         : undefined;
 
     let active = true;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      searchMedia(query, categoryHint).then((results) => {
-        if (active && Array.isArray(results)) {
+      searchMedia(query, categoryHint, {
+        signal: controller.signal,
+        onUpdate: (partial) => {
+          if (active && !controller.signal.aborted && Array.isArray(partial)) {
+            setTraktResults(partial);
+          }
+        },
+      }).then((results) => {
+        if (active && !controller.signal.aborted && Array.isArray(results)) {
           setTraktResults(results);
         }
       });
-    }, 250);
+    }, 180);
 
     return () => {
       active = false;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [effectiveSearchQuery, category]);
 
@@ -807,7 +832,7 @@ export default function Library({ searchQuery = "" }) {
                   </div>
 
                   {/* Horizontal Scrollable Poster Rail */}
-                  <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                  <FadeScrollRail className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-10 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                     {inProgressItems.map((media) => (
                       <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
                         <FramelessPosterCard
@@ -819,7 +844,7 @@ export default function Library({ searchQuery = "" }) {
                         />
                       </div>
                     ))}
-                  </div>
+                  </FadeScrollRail>
                 </section>
               )}
 
@@ -838,7 +863,7 @@ export default function Library({ searchQuery = "" }) {
                   </div>
 
                   {/* Horizontal Scrollable Poster Rail */}
-                  <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-4 sm:pr-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                  <FadeScrollRail className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x pb-2 pr-10 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                     {plannedItems.map((media) => (
                       <div key={media.id} className="w-[136px] sm:w-[156px] shrink-0 snap-start">
                         <FramelessPosterCard
@@ -853,7 +878,7 @@ export default function Library({ searchQuery = "" }) {
                         />
                       </div>
                     ))}
-                  </div>
+                  </FadeScrollRail>
                 </section>
               )}
             </div>
@@ -954,6 +979,7 @@ export default function Library({ searchQuery = "" }) {
               <StarterEmptyState
                 category={category}
                 totalLibraryCount={libraryItems.length}
+                onOpenImport={() => setShowImportModal(true)}
               />
             ))}
         </div>
@@ -1091,6 +1117,10 @@ export default function Library({ searchQuery = "" }) {
           </div>,
           document.body
         )}
+      <ImportLibraryModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+      />
     </section>
   );
 }

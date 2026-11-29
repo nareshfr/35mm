@@ -5,8 +5,8 @@ import { executeAssistantCommand } from "../services/assistantService";
 import { openMediaDetail } from "../services/mediaDetails";
 import { saveLibraryItem } from "../services/libraryStore";
 
-const FLOATING_SPRITE_SIZE = 64;
-const FLOATING_SPRITE_SCALE = 0.48;
+const FLOATING_SPRITE_SIZE = 58;
+const FLOATING_SPRITE_SCALE = 0.44;
 const DOCK_SPRITE_SIZE = 54;
 const DOCK_SPRITE_SCALE = 0.42;
 
@@ -52,6 +52,7 @@ export default function CinemaSprite({
   variant = "floating",
   isCommandOpen: controlledOpen,
   onCommandOpenChange,
+  summonSignal = 0,
 }) {
   const isDock = variant === "dock";
   const spriteSize = isDock ? DOCK_SPRITE_SIZE : FLOATING_SPRITE_SIZE;
@@ -66,6 +67,8 @@ export default function CinemaSprite({
   const voiceCancelledRef = useRef(false);
   const timersRef = useRef([]);
   const voiceHintTimerRef = useRef(null);
+  const shouldFocusOnMountRef = useRef(false);
+  const lastSummonSignalRef = useRef(summonSignal);
 
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isCommandOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
@@ -95,6 +98,8 @@ export default function CinemaSprite({
     lean: 0,
     bubbleRightAlign: true,
   });
+  const [isSummoning, setIsSummoning] = useState(false);
+  const [summonPulseSeq, setSummonPulseSeq] = useState(0);
   const [speechBubble, setSpeechBubble] = useState(null); // { text, ok } | null
   const [recommendations, setRecommendations] = useState([]);
   const [recommendationReply, setRecommendationReply] = useState("");
@@ -182,6 +187,59 @@ export default function CinemaSprite({
       if (unmountTimer) window.clearTimeout(unmountTimer);
     };
   }, [isCommandOpen]);
+
+  // Auto-focus desktop command input once mounted when summoned/opened
+  useEffect(() => {
+    if (isCommandOpen && isBarMounted && shouldFocusOnMountRef.current) {
+      shouldFocusOnMountRef.current = false;
+      const rafId = requestAnimationFrame(() => inputRef.current?.focus());
+      return () => cancelAnimationFrame(rafId);
+    }
+    return undefined;
+  }, [isCommandOpen, isBarMounted]);
+
+  // Dynamic summon animation when triggered from top Searchbar icon
+  useEffect(() => {
+    if (isDock || summonSignal === lastSummonSignalRef.current) return undefined;
+    lastSummonSignalRef.current = summonSignal;
+
+    clearScheduledTimers();
+    shouldFocusOnMountRef.current = true;
+    setFlightPos({
+      dx: 0,
+      dy: 0,
+      scale: 1,
+      opacity: 1,
+      lean: 0,
+      bubbleRightAlign: true,
+      transitionStyle: "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+    });
+
+    setSummonPulseSeq((seq) => seq + 1);
+    setIsSummoning(false);
+    const rafId = requestAnimationFrame(() => {
+      setIsSummoning(true);
+    });
+
+    animRef.current.bodyScaleX = 1.18;
+    animRef.current.bodyScaleY = 0.82;
+    animRef.current.blinkTarget = 0.06;
+
+    scheduleTimer(() => {
+      animRef.current.blinkTarget = 1.0;
+      setSpriteState("happy");
+    }, 95);
+
+    scheduleTimer(() => {
+      setIsSummoning(false);
+    }, 520);
+
+    scheduleTimer(() => {
+      setSpriteState((prev) => (prev === "happy" ? "idle" : prev));
+    }, 950);
+
+    return () => cancelAnimationFrame(rafId);
+  }, [clearScheduledTimers, isDock, scheduleTimer, summonSignal]);
 
   // Page-load / refresh intro swoop from viewport center to resting corner
   useLayoutEffect(() => {
@@ -761,6 +819,7 @@ export default function CinemaSprite({
         setIsCommandOpen((prev) => {
           const next = !prev;
           if (next) {
+            shouldFocusOnMountRef.current = true;
             window.setTimeout(() => inputRef.current?.focus(), 20);
           } else {
             stopVoiceInput();
@@ -783,7 +842,8 @@ export default function CinemaSprite({
     const onPointerDownOutside = (e) => {
       const inContainer = containerRef.current?.contains(e.target);
       const inChips = chipsPortalRef.current?.contains(e.target);
-      if (isCommandOpen && !inContainer && !inChips) {
+      const inTrigger = Boolean(e.target?.closest?.('[data-sprite-trigger="true"]'));
+      if (isCommandOpen && !inContainer && !inChips && !inTrigger) {
         setIsCommandOpen(false);
         stopVoiceInput();
         setVoiceHint("");
@@ -904,6 +964,7 @@ export default function CinemaSprite({
     setIsCommandOpen((prev) => {
       const next = !prev;
       if (next) {
+        shouldFocusOnMountRef.current = true;
         window.setTimeout(() => inputRef.current?.focus(), 30);
       } else {
         stopVoiceInput();
@@ -1241,25 +1302,26 @@ export default function CinemaSprite({
     );
   }
 
-  // Desktop (md:+): Floating bottom-right Sprite + spacious Glass Output Panel
+  // Desktop (md:+): Anchored at bottom-right (bottom-6 right-6), panel opens directly above
   return (
     <div
       ref={containerRef}
-      className="pointer-events-none fixed bottom-6 right-6 z-40 flex items-end gap-3"
+      className="pointer-events-none fixed bottom-6 right-6 z-50 h-[58px] w-[58px]"
     >
       {isBarMounted && (
         <div
+          data-lenis-prevent
           style={{
             transformOrigin: "bottom right",
             opacity: isBarVisible ? 1 : 0,
             transform: isBarVisible
               ? "translate3d(0, 0, 0) scale(1)"
-              : "translate3d(12px, 10px, 0) scale(0.9)",
+              : "translate3d(10px, 12px, 0) scale(0.9)",
             transition: isBarVisible
-              ? "transform 280ms cubic-bezier(0.22, 1.25, 0.36, 1), opacity 220ms ease-out"
+              ? "transform 280ms cubic-bezier(0.22, 1.28, 0.36, 1), opacity 220ms ease-out"
               : "transform 180ms ease-in, opacity 160ms ease-in",
           }}
-          className="pointer-events-auto mb-1 w-[420px] lg:w-[460px] max-h-[72vh] overflow-y-auto rounded-2xl border border-black/10 dark:border-white/12 bg-white/76 dark:bg-[#141115]/82 p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.18)] dark:shadow-[0_16px_40px_-14px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+          className="pointer-events-auto absolute bottom-[72px] right-0 z-50 w-[420px] lg:w-[460px] max-w-[calc(100vw-3rem)] max-h-[min(72vh,calc(100vh-8.5rem))] overflow-y-auto rounded-2xl border border-black/10 dark:border-white/12 bg-white/76 dark:bg-[#141115]/82 p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.18)] dark:shadow-[0_16px_40px_-14px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
         >
           {renderPosterGrid(false)}
 
@@ -1310,7 +1372,7 @@ export default function CinemaSprite({
       )}
 
       {/* Untransformed Resting Anchor Slot (used cleanly for screen-flight math) */}
-      <div ref={restSlotRef} className="relative h-16 w-16 shrink-0">
+      <div ref={restSlotRef} className="relative h-[58px] w-[58px] shrink-0 drop-shadow-[0_6px_14px_rgba(225,29,72,0.22)]">
         {/* Flying Sprite Wrapper */}
         <div
           style={{
@@ -1318,7 +1380,7 @@ export default function CinemaSprite({
             transform: `translate3d(${flightPos.dx}px, ${flightPos.dy}px, 0) scale(${flightPos.scale})`,
             transition: flightPos.transitionStyle,
           }}
-          className="relative h-16 w-16"
+          className="relative h-[58px] w-[58px]"
         >
           {speechBubble && (
             <div
@@ -1341,6 +1403,14 @@ export default function CinemaSprite({
             </div>
           )}
 
+          {summonPulseSeq > 0 && (
+            <span
+              key={summonPulseSeq}
+              aria-hidden="true"
+              className="mv-sprite-ripple pointer-events-none absolute inset-1 rounded-full border-2 border-[#e11d48]/55 bg-[#e11d48]/20"
+            />
+          )}
+
           {spriteState === "listening" && (
             <span
               aria-hidden="true"
@@ -1348,24 +1418,31 @@ export default function CinemaSprite({
             />
           )}
 
-          <button
-            type="button"
-            onClick={handleSpriteClick}
-            aria-label="35mm Assistant Sprite (Cmd+J)"
-            aria-expanded={isCommandOpen}
-            title="Ask 35mm (⌘J)"
-            className={`pointer-events-auto relative h-16 w-16 rounded-full flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#e11d48]/70 transition-transform active:scale-95 ${
-              spriteState === "listening"
-                ? "ring-2 ring-[#e11d48] ring-offset-2 ring-offset-transparent"
-                : ""
+          <div
+            className={`relative h-[58px] w-[58px] ${
+              isSummoning ? "mv-sprite-summon-hop" : ""
             }`}
+            onAnimationEnd={() => setIsSummoning(false)}
           >
-            <canvas
-              ref={canvasRef}
-              style={{ width: `${spriteSize}px`, height: `${spriteSize}px` }}
-              className="block pointer-events-none"
-            />
-          </button>
+            <button
+              type="button"
+              onClick={handleSpriteClick}
+              aria-label="35mm Assistant Sprite (Cmd+J)"
+              aria-expanded={isCommandOpen}
+              title="Ask 35mm (⌘J)"
+              className={`pointer-events-auto relative h-[58px] w-[58px] rounded-full flex items-center justify-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#e11d48]/70 transition-transform active:scale-95 ${
+                spriteState === "listening"
+                  ? "ring-2 ring-[#e11d48] ring-offset-2 ring-offset-transparent"
+                  : ""
+              }`}
+            >
+              <canvas
+                ref={canvasRef}
+                style={{ width: `${spriteSize}px`, height: `${spriteSize}px` }}
+                className="block pointer-events-none"
+              />
+            </button>
+          </div>
         </div>
       </div>
     </div>

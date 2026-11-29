@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Terminal, CornerDownLeft, Plus, Check, AtSign } from "lucide-react";
+import { Terminal, CornerDownLeft, Plus, Check, AtSign, Loader2 } from "lucide-react";
 import { COMMAND_SPECS, parseCommand } from "../services/commandParser";
 import { searchMedia } from "../services/mediaSearch";
 import { getSocialDirectory, searchUsers, subscribeSocial } from "../services/socialService";
@@ -11,6 +11,7 @@ import {
   subscribeLibrary,
 } from "../services/libraryStore";
 import { openMediaDetail } from "../services/mediaDetails";
+import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import CommandPreviewDropdown from "./CommandPreviewDropdown";
 
 const INITIAL_PREVIEW = {
@@ -37,7 +38,7 @@ export default function Searchbar({
 
   if (prevMobileCompact !== mobileCompact) {
     setPrevMobileCompact(mobileCompact);
-    setIsMobileExpanded(false);
+    setIsMobileExpanded(Boolean(mobileCompact && value.trim().length > 0));
   }
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [highlightedPersonIndex, setHighlightedPersonIndex] = useState(0);
@@ -68,17 +69,20 @@ export default function Searchbar({
   // Normal live search state
   const [liveSearchResults, setLiveSearchResults] = useState([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
+  const [libraryItems, setLibraryItems] = useState([]);
   const [libraryIds, setLibraryIds] = useState(new Set());
 
-  // Track items in library for "+ Add" vs "✓ In Library"
+  // Track items in library for instant local search + "+ Add" vs "✓ In Library"
   useEffect(() => {
     let active = true;
     const syncLibrary = () => {
       getLibrary().then((items) => {
         if (active && Array.isArray(items)) {
+          setLibraryItems(items);
           const ids = new Set();
           items.forEach((it) => {
             if (it.id) ids.add(String(it.id));
+            if (it.mediaKey) ids.add(String(it.mediaKey));
             if (it.traktId) ids.add(String(it.traktId));
             if (it.title) ids.add(it.title.toLowerCase().trim());
           });
@@ -148,27 +152,59 @@ export default function Searchbar({
     });
   };
 
-  // Debounced live catalog search for non-command searches
-  useEffect(() => {
-    if (!canLiveSearch) return;
+  // Instant "In Your Library" matches (0ms latency)
+  const inLibraryMatches = useMemo(() => {
+    if (!canLiveSearch || libraryItems.length === 0) return [];
+    const q = trimmedQuery.toLowerCase();
+    return libraryItems
+      .filter((item) => {
+        const title = (item.title || "").toLowerCase();
+        const author = (item.author || "").toLowerCase();
+        const genres = Array.isArray(item.genres) ? item.genres.join(" ").toLowerCase() : "";
+        return title.includes(q) || author.includes(q) || genres.includes(q);
+      })
+      .sort((a, b) => {
+        const aStarts = (a.title || "").toLowerCase().startsWith(q) ? 1 : 0;
+        const bStarts = (b.title || "").toLowerCase().startsWith(q) ? 1 : 0;
+        return bStarts - aStarts;
+      })
+      .slice(0, 4);
+  }, [canLiveSearch, libraryItems, trimmedQuery]);
 
-    let active = true;
+  // Debounced live catalog search for non-command searches (180ms + 200ms progressive TMDB streaming)
+  const searchReqIdRef = useRef(0);
+  useEffect(() => {
+    if (!canLiveSearch) return undefined;
+
+    const reqId = ++searchReqIdRef.current;
+    const controller = new AbortController();
+
     const timer = setTimeout(() => {
       setIsSearchingLive(true);
-      searchMedia(trimmedQuery)
+      searchMedia(trimmedQuery, undefined, {
+        signal: controller.signal,
+        onUpdate: (partial) => {
+          if (reqId !== searchReqIdRef.current || controller.signal.aborted) return;
+          setLiveSearchResults(Array.isArray(partial) ? partial.slice(0, 8) : []);
+        },
+      })
         .then((results) => {
-          if (active) {
-            setLiveSearchResults(Array.isArray(results) ? results.slice(0, 6) : []);
-          }
+          if (reqId !== searchReqIdRef.current || controller.signal.aborted) return;
+          setLiveSearchResults(Array.isArray(results) ? results.slice(0, 8) : []);
+        })
+        .catch(() => {
+          if (reqId !== searchReqIdRef.current || controller.signal.aborted) return;
+          setLiveSearchResults([]);
         })
         .finally(() => {
-          if (active) setIsSearchingLive(false);
+          if (reqId === searchReqIdRef.current) setIsSearchingLive(false);
         });
-    }, 200);
+    }, 180);
 
     return () => {
-      active = false;
       clearTimeout(timer);
+      controller.abort();
+      setIsSearchingLive(false);
     };
   }, [trimmedQuery, canLiveSearch]);
 
@@ -289,12 +325,14 @@ export default function Searchbar({
         return;
       }
 
-      const matchLists = await Promise.all(
+      const settledLists = await Promise.allSettled(
         parsedResult.items.map((item) => searchMedia(item.title))
       );
 
       const rows = parsedResult.items.map((parsedItem, idx) => {
-        const candidates = Array.isArray(matchLists[idx]) ? matchLists[idx] : [];
+        const res = settledLists[idx];
+        const candidates =
+          res?.status === "fulfilled" && Array.isArray(res.value) ? res.value : [];
         return {
           key: `${idx}-${parsedItem.rawText}`,
           parsed: parsedItem,
@@ -508,7 +546,11 @@ export default function Searchbar({
       }
       return;
     }
-    if (!isCommandMode) return;
+    if (!isCommandMode) {
+      setIsFocused(false);
+      inputRef.current?.blur();
+      return;
+    }
 
     if (dropdownMode === "autocomplete" && autocompleteSpecs.length > 0) {
       const selected = autocompleteSpecs[highlightedIndex] || autocompleteSpecs[0];
@@ -771,20 +813,82 @@ export default function Searchbar({
 
       {/* Normal Live Search Results Dropdown */}
       {!isCommandMode && !isPeopleMode && isFocused && value.trim().length >= 2 && (
-        <div className="fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-full md:mt-2 md:max-h-96 rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
+        <div
+          data-lenis-prevent
+          className="fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-full md:mt-2 md:max-h-[420px] rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150"
+        >
+          {/* Group 1: In Your Library (instant match) */}
+          {inLibraryMatches.length > 0 && (
+            <div className="mb-1.5">
+              <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
+                <span>In Your Library</span>
+                <span className="tabular-nums">{inLibraryMatches.length}</span>
+              </div>
+              <div className="space-y-0.5">
+                {inLibraryMatches.map((item) => {
+                  const posterSrc =
+                    sanitizeImageUrl(item.poster || item.poster_url) ||
+                    "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
+                  const meta = [item.year, item.category, item.status]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <div
+                      key={`lib-${item.id || item.mediaKey || item.title}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleSelectLiveResult(item)}
+                      className="flex items-center justify-between gap-3 p-2 rounded-xl transition-colors hover:bg-[var(--mv-accent-bg)]/40 cursor-pointer text-left"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <img
+                          src={posterSrc}
+                          alt={item.title}
+                          className="h-11 w-8 rounded-lg object-cover shrink-0 shadow-xs border border-[var(--mv-border)]/60"
+                          onError={(e) => {
+                            e.target.src =
+                              "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <h4 className="truncate text-xs sm:text-sm font-bold text-[var(--mv-text)] leading-snug">
+                            {item.title}
+                          </h4>
+                          <p className="truncate text-[10px] sm:text-[11px] text-[var(--mv-muted)] mt-0.5 tabular-nums">
+                            {meta}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-white/[0.06] text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
+                        <Check className="h-3 w-3 text-[#e11d48]" />
+                        <span className="hidden sm:inline">In Library</span>
+                        <span className="sm:hidden">Saved</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Group 2: Global Matches */}
           <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--mv-muted)]">
-            <span>Global Search Matches</span>
-            {isSearchingLive && <span>Searching...</span>}
+            <span>Global Matches</span>
+            {isSearchingLive && <Loader2 className="h-3 w-3 animate-spin text-[var(--mv-muted)]" />}
           </div>
 
           {displayedLiveResults.length > 0 ? (
-            <div className="mt-1 space-y-0.5 max-h-[calc(65dvh-40px)] md:max-h-96 overflow-y-auto">
+            <div className="mt-0.5 space-y-0.5">
               {displayedLiveResults.map((item) => {
                 const inLibrary =
                   (item.id && libraryIds.has(String(item.id))) ||
                   (item.mediaKey && libraryIds.has(String(item.mediaKey))) ||
                   (item.traktId && libraryIds.has(String(item.traktId))) ||
                   (item.title && libraryIds.has(item.title.toLowerCase().trim()));
+
+                const posterSrc =
+                  sanitizeImageUrl(item.poster || item.poster_url) ||
+                  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
 
                 const meta = [
                   item.year,
@@ -796,19 +900,15 @@ export default function Searchbar({
 
                 return (
                   <div
-                    key={item.id || item.title}
+                    key={item.id || `${item.category}-${item.title}`}
                     role="button"
                     tabIndex={0}
                     onClick={() => handleSelectLiveResult(item)}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl transition-colors hover:bg-[var(--mv-accent-bg)]/40 cursor-pointer text-left"
+                    className="flex items-center justify-between gap-3 p-2 rounded-xl transition-colors hover:bg-[var(--mv-accent-bg)]/40 cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <img
-                        src={
-                          item.poster ||
-                          item.poster_url ||
-                          "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80"
-                        }
+                        src={posterSrc}
                         alt={item.title}
                         className="h-11 w-8 rounded-lg object-cover shrink-0 shadow-xs border border-[var(--mv-border)]/60"
                         onError={(e) => {
@@ -854,9 +954,13 @@ export default function Searchbar({
                 );
               })}
             </div>
-          ) : !isSearchingLive ? (
+          ) : !isSearchingLive && inLibraryMatches.length === 0 ? (
             <div className="p-4 text-center text-xs text-[var(--mv-muted)]">
-              No direct matches found for "{value}". Press Enter to view full library.
+              No matches found for "{value}". Try a different title or press `/watched`.
+            </div>
+          ) : !isSearchingLive ? (
+            <div className="px-3 py-2 text-xs text-[var(--mv-muted)]">
+              No additional global matches found.
             </div>
           ) : null}
         </div>

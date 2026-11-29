@@ -131,6 +131,7 @@ export default function Sidebar({
   isGalaxy = false,
   isMorphedChat = false,
   centerSlot = null,
+  desktopBottomSlot = null,
 }) {
   const buttonRefs = useRef({});
   const [indicator, setIndicator] = useState(null);
@@ -333,59 +334,62 @@ export default function Sidebar({
   const morphedMobile = !isDesktop && isMorphedChat;
 
   return (
-    <nav
-      aria-label={morphedMobile ? "35mm companion input" : "Main navigation"}
-      className={`mv-glass fixed bottom-4 left-1/2 -translate-x-1/2 translate-y-0 z-40 flex flex-row items-center overflow-visible rounded-full backdrop-blur-xl border border-white/10 shadow-2xl md:bottom-auto md:top-1/2 md:left-6 md:-translate-y-1/2 md:translate-x-0 md:flex-col md:gap-3 md:p-2 md:px-2 md:py-2 md:z-50 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        morphedMobile
-          ? "w-[calc(100vw-24px)] max-w-md gap-2 px-3 py-2"
-          : "gap-1.5 px-3 py-1.5"
-      } ${
-        isGalaxy
-          ? "!bg-black/60 !border-white/10 !text-white [&_.mv-inactive]:!text-white/60 [&_.mv-inactive:hover]:!text-white [&_.mv-inactive:hover]:!bg-white/10"
-          : ""
-      }`}
-    >
-      {/* Crisp Single Sliding Indicator (strictly across non-Profile route icons) */}
-      {showIndicator && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 rounded-full"
-          style={{
-            width: indicator.w,
-            height: indicator.h,
-            transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0) ${
-              isStretching
-                ? isDesktop
-                  ? "scaleY(1.12) scaleX(0.92)"
-                  : "scaleX(1.12) scaleY(0.92)"
-                : "scale(1)"
-            }`,
-            transformOrigin: "center center",
-            transition: reducedMotion
-              ? "none"
-              : "transform 340ms cubic-bezier(0.32, 1.25, 0.6, 1)",
-            background: isGalaxy
-              ? "linear-gradient(145deg, #3A1828, #200E16)"
-              : "var(--mv-active-bg)",
-            boxShadow: isGalaxy
-              ? "inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 14px rgba(110, 30, 59, 0.45)"
-              : "inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 14px var(--mv-glow-1)",
-            border: isGalaxy
-              ? "1px solid rgba(255, 255, 255, 0.2)"
-              : "1px solid var(--mv-accent)",
-          }}
-        />
-      )}
+    <div className="contents md:fixed md:top-1/2 md:left-5 md:-translate-y-1/2 md:z-50 md:flex md:flex-col md:items-center md:gap-3 md:pointer-events-none">
+      <nav
+        aria-label={morphedMobile ? "35mm companion input" : "Main navigation"}
+        className={`mv-glass pointer-events-auto fixed bottom-4 left-1/2 -translate-x-1/2 translate-y-0 z-40 flex flex-row items-center overflow-visible rounded-full backdrop-blur-xl border border-white/10 shadow-2xl md:relative md:bottom-auto md:top-auto md:left-auto md:translate-y-0 md:translate-x-0 md:flex-col md:gap-3 md:p-2 md:px-2 md:py-2 md:z-10 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          morphedMobile
+            ? "w-[calc(100vw-24px)] max-w-md gap-2 px-3 py-2"
+            : "gap-1.5 px-3 py-1.5"
+        } ${
+          isGalaxy
+            ? "!bg-black/60 !border-white/10 !text-white [&_.mv-inactive]:!text-white/60 [&_.mv-inactive:hover]:!text-white [&_.mv-inactive:hover]:!bg-white/10"
+            : ""
+        }`}
+      >
+        {/* Crisp Single Sliding Indicator (strictly across non-Profile route icons) */}
+        {showIndicator && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 top-0 rounded-full"
+            style={{
+              width: indicator.w,
+              height: indicator.h,
+              transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0) ${
+                isStretching
+                  ? isDesktop
+                    ? "scaleY(1.12) scaleX(0.92)"
+                    : "scaleX(1.12) scaleY(0.92)"
+                  : "scale(1)"
+              }`,
+              transformOrigin: "center center",
+              transition: reducedMotion
+                ? "none"
+                : "transform 340ms cubic-bezier(0.32, 1.25, 0.6, 1)",
+              background: isGalaxy
+                ? "linear-gradient(145deg, #3A1828, #200E16)"
+                : "var(--mv-active-bg)",
+              boxShadow: isGalaxy
+                ? "inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 14px rgba(110, 30, 59, 0.45)"
+                : "inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 14px var(--mv-glow-1)",
+              border: isGalaxy
+                ? "1px solid rgba(255, 255, 255, 0.2)"
+                : "1px solid var(--mv-accent)",
+            }}
+          />
+        )}
 
-      {isDesktop ? (
-        DESKTOP_NAV_ITEMS.map((name) => renderNavButton(name))
-      ) : (
-        <>
-          {!morphedMobile && MOBILE_LEFT_ITEMS.map((name) => renderNavButton(name))}
-          {centerSlot}
-          {!morphedMobile && MOBILE_RIGHT_ITEMS.map((name) => renderNavButton(name))}
-        </>
-      )}
-    </nav>
+        {isDesktop ? (
+          DESKTOP_NAV_ITEMS.map((name) => renderNavButton(name))
+        ) : (
+          <>
+            {!morphedMobile && MOBILE_LEFT_ITEMS.map((name) => renderNavButton(name))}
+            {centerSlot}
+            {!morphedMobile && MOBILE_RIGHT_ITEMS.map((name) => renderNavButton(name))}
+          </>
+        )}
+      </nav>
+      {isDesktop && desktopBottomSlot}
+    </div>
   );
 }

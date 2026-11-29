@@ -289,9 +289,49 @@ button:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .mv-nav-button,
   .mv-tooltip,
-  .mv-search {
+  .mv-search,
+  .mv-sprite-summon-hop,
+  .mv-sprite-ripple {
     transition: none;
+    animation: none !important;
   }
+}
+
+@keyframes mv-sprite-summon-hop {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(0, 3px, 0) scale(0.82);
+  }
+  52% {
+    transform: translate3d(0, -14px, 0) scale(1.16);
+  }
+  78% {
+    transform: translate3d(0, 2px, 0) scale(0.96);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mv-sprite-ripple {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.mv-sprite-summon-hop {
+  animation: mv-sprite-summon-hop 460ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+}
+
+.mv-sprite-ripple {
+  animation: mv-sprite-ripple 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @theme inline {

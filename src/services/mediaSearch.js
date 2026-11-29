@@ -6,10 +6,91 @@
  */
 
 import { POSTER_MAP, TRAKT_CATALOG } from "../lib/trakt";
-import { fetchTmdbMediaImages } from "../lib/tmdb";
+import { fetchTmdbMediaImages, getTmdbImageUrl } from "../lib/tmdb";
 import { allMedia } from "../data/mockData";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
-import { buildTraktRequest } from "./apiConfig";
+import { API_BASE_URL, buildTmdbUrl, buildTraktRequest, getAuthHeaders } from "./apiConfig";
+
+const SOURCE_TIMEOUT_MS = 2500;
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 120;
+const searchQueryCache = new Map();
+
+const TMDB_GENRE_MAP = {
+  28: "Action",
+  12: "Adventure",
+  16: "Animation",
+  35: "Comedy",
+  80: "Crime",
+  99: "Documentary",
+  18: "Drama",
+  10751: "Family",
+  14: "Fantasy",
+  36: "History",
+  27: "Horror",
+  10402: "Music",
+  9648: "Mystery",
+  10749: "Romance",
+  878: "Sci-Fi",
+  10770: "TV Movie",
+  53: "Thriller",
+  10752: "War",
+  37: "Western",
+  10759: "Action & Adventure",
+  10762: "Kids",
+  10763: "News",
+  10764: "Reality",
+  10765: "Sci-Fi & Fantasy",
+  10766: "Soap",
+  10767: "Talk",
+  10768: "War & Politics",
+};
+
+function getCachedSearch(cacheKey) {
+  const entry = searchQueryCache.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    searchQueryCache.delete(cacheKey);
+    return null;
+  }
+  return entry.items;
+}
+
+function setCachedSearch(cacheKey, items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  if (searchQueryCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = searchQueryCache.keys().next().value;
+    if (oldestKey !== undefined) searchQueryCache.delete(oldestKey);
+  }
+  searchQueryCache.set(cacheKey, { items, timestamp: Date.now() });
+}
+
+/**
+ * Fetch wrapper enforcing a strict per-source timeout while respecting an optional caller AbortSignal.
+ */
+async function fetchWithTimeout(url, options = {}, externalSignal = null, timeoutMs = SOURCE_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
 
 /**
  * Normalize strings for resilient local matching (handles e.g. "Dune 2" -> "Dune: Part Two")
@@ -216,13 +297,13 @@ function extractYearFromDate(dateStr) {
  * @param {number} [limit=6]
  * @returns {Promise<MediaMatch[]>}
  */
-export async function searchMangaJikan(query, limit = 6) {
+export async function searchMangaJikan(query, limit = 6, signal = null) {
   const cleanQuery = (query || "").trim();
-  if (!cleanQuery) return [];
+  if (!cleanQuery || signal?.aborted) return [];
 
   try {
     const url = `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(cleanQuery)}&limit=${limit}&sfw=true`;
-    const response = await fetch(url);
+    const response = await fetchWithTimeout(url, {}, signal);
     if (!response.ok) return [];
     const payload = await response.json();
     const list = Array.isArray(payload?.data) ? payload.data : [];
@@ -298,10 +379,11 @@ export async function searchMangaJikan(query, limit = 6) {
   }
 }
 
-async function searchBooksOpenLibrary(query, limit = 6) {
+async function searchBooksOpenLibrary(query, limit = 6, signal = null) {
+  if (signal?.aborted) return [];
   try {
     const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=${limit}`;
-    const response = await fetch(url);
+    const response = await fetchWithTimeout(url, {}, signal);
     if (!response.ok) return [];
     const payload = await response.json();
     const docs = Array.isArray(payload?.docs) ? payload.docs : [];
@@ -370,13 +452,13 @@ async function searchBooksOpenLibrary(query, limit = 6) {
  * @param {number} [limit=6]
  * @returns {Promise<MediaMatch[]>}
  */
-export async function searchBooks(query, limit = 6) {
+export async function searchBooks(query, limit = 6, signal = null) {
   const cleanQuery = (query || "").trim();
-  if (!cleanQuery) return [];
+  if (!cleanQuery || signal?.aborted) return [];
 
   try {
     const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(cleanQuery)}&maxResults=${limit}`;
-    const response = await fetch(url);
+    const response = await fetchWithTimeout(url, {}, signal);
     if (response.ok) {
       const payload = await response.json();
       const items = Array.isArray(payload?.items) ? payload.items : [];
@@ -442,7 +524,7 @@ export async function searchBooks(query, limit = 6) {
     // Fall back silently to Open Library
   }
 
-  return searchBooksOpenLibrary(cleanQuery, limit);
+  return searchBooksOpenLibrary(cleanQuery, limit, signal);
 }
 
 function normalizeSearchType(type) {
@@ -454,9 +536,106 @@ function normalizeSearchType(type) {
   return null;
 }
 
-async function searchTraktMoviesAndShows(cleanQuery, type) {
-  const searchType = type === "movie" || type === "show" ? type : "movie,show";
+async function hydrateItemsSettled(items) {
+  const settled = await Promise.allSettled(
+    items.map(async (item) => {
+      if (item.poster && !isInvalidPoster(item.poster)) return item;
+      const resolved = await resolveMediaPoster(item);
+      if (resolved?.poster) {
+        return {
+          ...item,
+          poster: resolved.poster,
+          poster_url: resolved.poster,
+          backdrop: resolved.backdrop || item.backdrop,
+          tmdbId: resolved.tmdbId || item.tmdbId,
+        };
+      }
+      if (item.tmdbId) {
+        const images = await fetchTmdbMediaImages(
+          item.tmdbId,
+          item.mediaType === "show" ? "tv" : "movie"
+        );
+        if (images?.poster) {
+          return { ...item, poster: images.poster, poster_url: images.poster };
+        }
+      }
+      return item;
+    })
+  );
+  return settled.map((res, idx) => (res.status === "fulfilled" ? res.value : items[idx]));
+}
 
+async function searchTmdbMoviesAndShows(cleanQuery, type, signal = null) {
+  if (signal?.aborted) return [];
+  const path =
+    type === "movie" ? "/search/movie" : type === "show" ? "/search/tv" : "/search/multi";
+  const url = buildTmdbUrl(path, { query: cleanQuery, include_adult: "false" });
+  if (!url) return [];
+
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      API_BASE_URL ? { headers: getAuthHeaders() } : {},
+      signal
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const results = Array.isArray(data?.results) ? data.results : [];
+    return results
+      .filter((r) => {
+        if (type === "movie") return true;
+        if (type === "show") return true;
+        return r.media_type === "movie" || r.media_type === "tv";
+      })
+      .slice(0, 8)
+      .map((r) => {
+        const mediaType = type === "show" || r.media_type === "tv" ? "show" : "movie";
+        const poster = r.poster_path ? getTmdbImageUrl(r.poster_path, "w500") : null;
+        const backdrop = r.backdrop_path ? getTmdbImageUrl(r.backdrop_path, "w1280") : null;
+        const year = extractYearFromDate(r.release_date || r.first_air_date);
+        const rating =
+          typeof r.vote_average === "number" && r.vote_average > 0
+            ? Number((r.vote_average / 2).toFixed(1))
+            : null;
+        const title = r.title || r.name || "Untitled";
+        return {
+          id: `tmdb-${mediaType === "show" ? "s" : "m"}-${r.id}`,
+          mediaKey: `tmdb:${mediaType}:${r.id}`,
+          media_key: `tmdb:${mediaType}:${r.id}`,
+          media_type: mediaType === "show" ? "Shows" : "Movies",
+          traktId: null,
+          tmdbId: r.id,
+          slug: null,
+          title,
+          year,
+          mediaType,
+          category: mediaType === "show" ? "Shows" : "Movies",
+          poster,
+          poster_url: poster,
+          backdrop,
+          genres: Array.isArray(r.genre_ids)
+            ? r.genre_ids.map((gid) => TMDB_GENRE_MAP[gid]).filter(Boolean).slice(0, 3)
+            : [],
+          overview: r.overview || "",
+          rating,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Direct TMDB /search/multi first (fast ~200ms with posters), falling back to Trakt and local catalog.
+ */
+async function searchMoviesAndShows(cleanQuery, type, signal = null) {
+  if (signal?.aborted) return [];
+
+  const tmdbResults = await searchTmdbMoviesAndShows(cleanQuery, type, signal);
+  if (tmdbResults.length > 0) return tmdbResults;
+  if (signal?.aborted) return [];
+
+  const searchType = type === "movie" || type === "show" ? type : "movie,show";
   const reqConfig = buildTraktRequest(`/search/${searchType}`, {
     query: cleanQuery,
     extended: "full",
@@ -465,58 +644,31 @@ async function searchTraktMoviesAndShows(cleanQuery, type) {
 
   if (reqConfig) {
     try {
-      const response = await fetch(reqConfig.url, {
-        method: "GET",
-        headers: reqConfig.headers,
-      });
+      const response = await fetchWithTimeout(
+        reqConfig.url,
+        {
+          method: "GET",
+          headers: reqConfig.headers,
+        },
+        signal
+      );
 
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data) && data.length > 0) {
           const normalized = data.map(normalizeTraktResult);
-          const hydrated = await Promise.all(
-            normalized.map(async (item) => {
-              if (item.poster && !isInvalidPoster(item.poster)) return item;
-              const resolved = await resolveMediaPoster(item);
-              if (resolved?.poster) {
-                return {
-                  ...item,
-                  poster: resolved.poster,
-                  poster_url: resolved.poster,
-                  backdrop: resolved.backdrop || item.backdrop,
-                  tmdbId: resolved.tmdbId || item.tmdbId,
-                };
-              }
-              if (item.tmdbId) {
-                const images = await fetchTmdbMediaImages(
-                  item.tmdbId,
-                  item.mediaType === "show" ? "tv" : "movie"
-                );
-                if (images?.poster) {
-                  return { ...item, poster: images.poster, poster_url: images.poster };
-                }
-              }
-              return item;
-            })
-          );
-          return hydrated;
+          return hydrateItemsSettled(normalized);
         }
       }
     } catch {
-      // Fall back silently to local dataset when offline or rate-limited
+      // Fall through to local catalog when offline or rate-limited
     }
   }
 
+  if (signal?.aborted) return [];
+
   const localResults = searchLocalFallback(cleanQuery, type);
-  return Promise.all(
-    localResults.map(async (item) => {
-      if (item.poster && !isInvalidPoster(item.poster)) return item;
-      const resolved = await resolveMediaPoster(item);
-      return resolved?.poster
-        ? { ...item, poster: resolved.poster, poster_url: resolved.poster }
-        : item;
-    })
-  );
+  return hydrateItemsSettled(localResults);
 }
 
 function mergeRankedGlobalResults(query, lists) {
@@ -581,48 +733,112 @@ function mergeRankedGlobalResults(query, lists) {
  */
 
 /**
- * Search Movies/Shows (Trakt), Books (Google Books / Open Library), and Manga (Jikan v4).
+ * Search Movies/Shows (TMDB direct + Trakt fallback), Books (Google Books / Open Library), and Manga (Jikan v4).
+ * Uses a 5-minute query cache and streams partial results progressively via `options.onUpdate`.
  *
  * @param {string} query
  * @param {'movie'|'show'|'book'|'manga'} [type]
+ * @param {{ signal?: AbortSignal, onUpdate?: (results: MediaMatch[]) => void }} [options]
  * @returns {Promise<MediaMatch[]>}
  */
-export async function searchMedia(query, type) {
+export async function searchMedia(query, type, options = {}) {
   const cleanQuery = (query || "").trim();
-  if (!cleanQuery) return [];
+  const signal = options?.signal || null;
+  const onUpdate = typeof options?.onUpdate === "function" ? options.onUpdate : null;
+  if (!cleanQuery || signal?.aborted) return [];
 
   const normalizedType = normalizeSearchType(type);
+  const cacheKey = `${normalizedType || "all"}:${cleanQuery.toLowerCase().replace(/\s+/g, " ")}`;
+  const cached = getCachedSearch(cacheKey);
+  if (cached) {
+    onUpdate?.(cached);
+    return cached;
+  }
 
   if (normalizedType === "movie" || normalizedType === "show") {
-    return searchTraktMoviesAndShows(cleanQuery, normalizedType);
+    const items = await searchMoviesAndShows(cleanQuery, normalizedType, signal);
+    if (!signal?.aborted && items.length > 0) {
+      setCachedSearch(cacheKey, items);
+      onUpdate?.(items);
+    }
+    return items;
   }
 
   if (normalizedType === "book") {
-    const books = await searchBooks(cleanQuery, 6);
-    if (books.length > 0) return books;
-    return searchLocalFallback(cleanQuery, "book");
+    const books = await searchBooks(cleanQuery, 6, signal);
+    const resolved = books.length > 0 ? books : searchLocalFallback(cleanQuery, "book");
+    if (!signal?.aborted && resolved.length > 0) {
+      setCachedSearch(cacheKey, resolved);
+      onUpdate?.(resolved);
+    }
+    return resolved;
   }
 
   if (normalizedType === "manga") {
-    const manga = await searchMangaJikan(cleanQuery, 6);
-    if (manga.length > 0) return manga;
-    return searchLocalFallback(cleanQuery, "manga");
+    const manga = await searchMangaJikan(cleanQuery, 6, signal);
+    const resolved = manga.length > 0 ? manga : searchLocalFallback(cleanQuery, "manga");
+    if (!signal?.aborted && resolved.length > 0) {
+      setCachedSearch(cacheKey, resolved);
+      onUpdate?.(resolved);
+    }
+    return resolved;
   }
 
-  // Global search across Movies/Shows, Books, and Manga simultaneously
-  const [traktRes, booksRes, mangaRes] = await Promise.allSettled([
-    searchTraktMoviesAndShows(cleanQuery),
-    searchBooks(cleanQuery, 4),
-    searchMangaJikan(cleanQuery, 4),
-  ]);
+  // Global search: stream TMDB (~200ms) first, then Books & Manga progressively as each resolves
+  const buckets = [[], [], []];
+  const emitMerged = () => {
+    if (signal?.aborted) return [];
+    const partial = mergeRankedGlobalResults(cleanQuery, buckets).slice(0, 14);
+    if (partial.length > 0) {
+      onUpdate?.(partial);
+    }
+    return partial;
+  };
 
-  const traktItems = traktRes.status === "fulfilled" ? traktRes.value : [];
-  const bookItems = booksRes.status === "fulfilled" ? booksRes.value : [];
-  const mangaItems = mangaRes.status === "fulfilled" ? mangaRes.value : [];
+  const pMovies = searchMoviesAndShows(cleanQuery, null, signal)
+    .then((items) => {
+      if (Array.isArray(items) && items.length > 0) {
+        buckets[0] = items;
+        emitMerged();
+      }
+      return items;
+    })
+    .catch(() => []);
 
-  const merged = mergeRankedGlobalResults(cleanQuery, [traktItems, bookItems, mangaItems]);
-  if (merged.length > 0) return merged.slice(0, 14);
+  const pBooks = searchBooks(cleanQuery, 4, signal)
+    .then((items) => {
+      if (Array.isArray(items) && items.length > 0) {
+        buckets[1] = items;
+        emitMerged();
+      }
+      return items;
+    })
+    .catch(() => []);
 
-  return searchLocalFallback(cleanQuery);
+  const pManga = searchMangaJikan(cleanQuery, 4, signal)
+    .then((items) => {
+      if (Array.isArray(items) && items.length > 0) {
+        buckets[2] = items;
+        emitMerged();
+      }
+      return items;
+    })
+    .catch(() => []);
+
+  await Promise.allSettled([pMovies, pBooks, pManga]);
+  if (signal?.aborted) return [];
+
+  const merged = mergeRankedGlobalResults(cleanQuery, buckets).slice(0, 14);
+  if (merged.length > 0) {
+    setCachedSearch(cacheKey, merged);
+    return merged;
+  }
+
+  const fallback = searchLocalFallback(cleanQuery);
+  if (fallback.length > 0) {
+    setCachedSearch(cacheKey, fallback);
+    onUpdate?.(fallback);
+  }
+  return fallback;
 }
 

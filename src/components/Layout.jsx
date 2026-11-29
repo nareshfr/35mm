@@ -25,6 +25,8 @@ export default function Layout({
   const [toast, setToast] = useState(null);
   const [activeMediaDetail, setActiveMediaDetail] = useState(null);
   const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
+  const [isDesktopSpriteOpen, setIsDesktopSpriteOpen] = useState(false);
+  const [desktopSummonSignal, setDesktopSummonSignal] = useState(0);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 768 : true
   );
@@ -34,7 +36,11 @@ export default function Layout({
     const handleResize = () => {
       const desktop = window.innerWidth >= 768;
       setIsDesktop(desktop);
-      if (desktop) setIsMobileChatOpen(false);
+      if (desktop) {
+        setIsMobileChatOpen(false);
+      } else {
+        setIsDesktopSpriteOpen(false);
+      }
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
@@ -64,6 +70,16 @@ export default function Layout({
     const timer = setTimeout(() => setToast(null), 3800);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  const handleDesktopSpriteToggle = useCallback(() => {
+    setIsDesktopSpriteOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setDesktopSummonSignal((s) => s + 1);
+      }
+      return next;
+    });
+  }, []);
 
   const handleToast = useCallback((nextToast) => {
     setToast({ ...nextToast, id: Date.now() });
@@ -130,6 +146,18 @@ export default function Layout({
         }
       />
 
+      {isDesktop && (
+        <CinemaSprite
+          variant="floating"
+          isCommandOpen={isDesktopSpriteOpen}
+          onCommandOpenChange={setIsDesktopSpriteOpen}
+          summonSignal={desktopSummonSignal}
+          onNavigate={onPageChange}
+          onOpenFusion={onOpenFusion}
+          onOpenWrap={onOpenWrap}
+        />
+      )}
+
       <main className="relative ml-0 min-w-0 md:ml-24">
         {/* Floating Header across full width */}
         <header
@@ -158,7 +186,7 @@ export default function Layout({
 
             {/* Frosted-Glass Search Pill centered on desktop, context-aware on mobile */}
             <div
-              className={`pointer-events-auto flex-1 min-w-0 justify-end md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md md:w-full md:mx-auto md:justify-center ${
+              className={`pointer-events-auto flex-1 min-w-0 justify-end md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md lg:max-w-[492px] md:w-full md:mx-auto md:justify-center md:items-center md:gap-2 ${
                 hideMobileSearch ? "hidden md:flex" : "flex"
               }`}
             >
@@ -168,7 +196,47 @@ export default function Layout({
                 onToast={handleToast}
                 onSelectUser={onViewUser}
                 mobileCompact={compactMobileSearch}
+                className="md:flex-1 md:min-w-0"
               />
+
+              <button
+                type="button"
+                data-sprite-trigger="true"
+                onClick={handleDesktopSpriteToggle}
+                aria-label="Ask 35mm (⌘J)"
+                aria-expanded={isDesktopSpriteOpen}
+                className={`group relative hidden md:flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
+                  isDesktopSpriteOpen
+                    ? "border-[#e11d48]/55 bg-[#e11d48]/14 shadow-[0_4px_14px_rgba(225,29,72,0.25)]"
+                    : "border-black/[0.06] dark:border-white/[0.09] bg-black/[0.05] dark:bg-white/[0.07] hover:border-[#e11d48]/40 hover:bg-[#e11d48]/10 hover:shadow-[0_4px_14px_rgba(225,29,72,0.2)]"
+                }`}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="-48 -48 96 96"
+                  aria-hidden="true"
+                  className="pointer-events-none transition-transform duration-200 group-hover:scale-105"
+                >
+                  <g fill="#e11d48">
+                    <circle cx="1" cy="2" r="30" />
+                    <circle cx="-5" cy="-23" r="22" />
+                    <circle cx="22" cy="-13" r="19" />
+                    <circle cx="23" cy="16" r="20" />
+                    <circle cx="-18" cy="20" r="22" />
+                    <circle cx="-24" cy="-8" r="18" />
+                  </g>
+                  <rect x="-13" y="-11.5" width="10.5" height="19" rx="5.25" fill="#FFFDFC" />
+                  <rect x="2.5" y="-11.5" width="10.5" height="19" rx="5.25" fill="#FFFDFC" />
+                </svg>
+
+                <span
+                  aria-hidden="true"
+                  className="mv-tooltip pointer-events-none absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] font-medium opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                >
+                  Ask 35mm (⌘J)
+                </span>
+              </button>
             </div>
 
             {/* Global Appearance Menu (desktop only) */}
@@ -200,15 +268,6 @@ export default function Layout({
           initialMedia={activeMediaDetail}
           onClose={() => setActiveMediaDetail(null)}
           onToast={handleToast}
-        />
-      )}
-
-      {isDesktop && (
-        <CinemaSprite
-          variant="floating"
-          onNavigate={onPageChange}
-          onOpenFusion={onOpenFusion}
-          onOpenWrap={onOpenWrap}
         />
       )}
     </div>

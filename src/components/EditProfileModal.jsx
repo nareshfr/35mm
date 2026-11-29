@@ -9,12 +9,14 @@ import {
   Sun,
   Moon,
   LogOut,
+  FolderInput,
 } from "lucide-react";
 import { updateProfile, uploadProfileMedia } from "../services/socialService";
 import { deleteAccount } from "../services/authService";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import { getWrapPrivacy, setWrapPrivacy } from "../services/wrapService";
 import { DEFAULT_AVATAR_PRESETS } from "../utils/defaultAvatars";
+import ImportLibraryModal from "./ImportLibraryModal";
 
 // Drop custom banner entries from `public/banners/` here (e.g. { id: "b1", label: "Grain", url: "/banners/grain.jpg" })
 const CUSTOM_BANNERS = [];
@@ -76,11 +78,24 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
     user?.wrapPublic !== undefined ? Boolean(user.wrapPublic) : getWrapPrivacy()
   );
   const [isSaving, setIsSaving] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
 
   // 2-step Delete Account Modal state: 0 = closed, 1 = warning, 2 = type confirmation
   const [deleteStep, setDeleteStep] = useState(0);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !showImportModal) {
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose, showImportModal]);
 
   if (!isOpen || !user) return null;
 
@@ -208,6 +223,11 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
 
   return (
     <>
+      {/* Import Library Modal (layered above EditProfile modal) */}
+      <ImportLibraryModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+      />
       <div
         onClick={onClose}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
@@ -526,6 +546,14 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                   ) : (
                     <span />
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setShowImportModal(true)}
+                    className="inline-flex items-center gap-1 font-medium text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-colors cursor-pointer"
+                  >
+                    <FolderInput className="h-3 w-3" />
+                    <span>Import library</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

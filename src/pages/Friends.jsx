@@ -20,6 +20,7 @@ import { isRealSupabaseUser } from "../services/authService";
 import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import TasteFusionModal from "../components/TasteFusionModal";
+import FadeScrollRail from "../components/FadeScrollRail";
 
 const FALLBACK_AVATAR =
   "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
@@ -743,7 +744,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           </div>
 
           <div className="relative -mx-4 sm:-mx-6 lg:-mx-8">
-            <div
+            <FadeScrollRail
               className="flex gap-3 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory px-4 sm:px-6 lg:px-8 pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
             >
               {circleItems.map((item) => (
@@ -796,7 +797,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   </div>
                 </article>
               ))}
-            </div>
+            </FadeScrollRail>
           </div>
         </section>
       )}

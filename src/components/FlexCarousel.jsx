@@ -623,6 +623,12 @@ const FlexCarousel = ({
         return slot;
       }
 
+      // Skip crossOrigin fetch for hosts known to omit ACAO headers (avoids noisy CORS console errors)
+      if (/^https?:\/\/[^/]*anilist\.co\b/i.test(item.src)) {
+        applyFallback(slot, texture, item);
+        return slot;
+      }
+
       const image = new Image();
       image.crossOrigin = 'anonymous';
       image.decoding = 'async';

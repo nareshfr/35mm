@@ -244,8 +244,29 @@ export async function resolveMediaPoster(item) {
     }
   }
 
-  // 3. Manga -> AniList GraphQL / Jikan API
+  // 3. Manga -> Jikan API first (returns CORS-friendly MAL URLs), fallback to AniList GraphQL
   if (cat === "Manga") {
+    try {
+      const jikanUrl = `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(
+        item.title
+      )}&limit=1`;
+      const res = await fetch(jikanUrl);
+      if (res.ok) {
+        const data = await res.json();
+        const poster =
+          data.data?.[0]?.images?.jpg?.large_image_url ||
+          data.data?.[0]?.images?.jpg?.image_url;
+        if (poster) {
+          const result = { poster, backdrop: poster };
+          memoryCache.set(cacheKey, result);
+          setStorageCache(cacheKey, result);
+          return result;
+        }
+      }
+    } catch {
+      // Fall through to AniList
+    }
+
     try {
       const query = `
         query ($search: String) {
@@ -279,28 +300,7 @@ export async function resolveMediaPoster(item) {
         }
       }
     } catch {
-      // Fall through to Jikan
-    }
-
-    try {
-      const jikanUrl = `https://api.jikan.moe/v4/manga?q=${encodeURIComponent(
-        item.title
-      )}&limit=1`;
-      const res = await fetch(jikanUrl);
-      if (res.ok) {
-        const data = await res.json();
-        const poster =
-          data.data?.[0]?.images?.jpg?.large_image_url ||
-          data.data?.[0]?.images?.jpg?.image_url;
-        if (poster) {
-          const result = { poster, backdrop: poster };
-          memoryCache.set(cacheKey, result);
-          setStorageCache(cacheKey, result);
-          return result;
-        }
-      }
-    } catch {
-      // Failed Jikan
+      // Failed AniList
     }
   }
 

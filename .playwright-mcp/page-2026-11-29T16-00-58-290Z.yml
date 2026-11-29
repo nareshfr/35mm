@@ -1,0 +1,368 @@
+- generic [ref=f8e3]:
+  - navigation "Main navigation" [ref=f8e4]:
+    - button "Home" [ref=f8e5] [cursor=pointer]:
+      - generic [aria-hidden]: Home
+    - button "My Library" [ref=f8e6] [cursor=pointer]:
+      - generic [aria-hidden]: My Library
+    - button "Friends" [ref=f8e7] [cursor=pointer]:
+      - generic [aria-hidden]: Friends
+    - button "Galaxy" [ref=f8e8] [cursor=pointer]:
+      - generic [aria-hidden]: Galaxy
+    - button "Taste Fusion" [ref=f8e9] [cursor=pointer]:
+      - generic [aria-hidden]: Taste Fusion
+    - button "Profile" [ref=f8e10] [cursor=pointer]:
+      - img "Nrs" [ref=f8e11]
+      - generic [aria-hidden]: Profile
+  - button "35mm Assistant Sprite (Cmd+J)" [ref=f8e12] [cursor=pointer]
+  - main [ref=f8e13]:
+    - generic:
+      - generic:
+        - generic "35MM" [ref=f8e15]:
+          - generic [ref=f8e16]:
+            - generic [ref=f8e17]:
+              - generic [ref=f8e18]: "3"
+              - generic [ref=f8e19]: "5"
+            - generic [ref=f8e20]:
+              - generic [ref=f8e21]: M
+              - generic [ref=f8e22]: M
+        - generic [ref=f8e23]:
+          - search [ref=f8e25]:
+            - searchbox "Search, @user, /" [ref=f8e29]
+          - button "Ask 35mm (⌘J)" [ref=f8e30] [cursor=pointer]:
+            - generic [aria-hidden]: Ask 35mm (⌘J)
+        - button "Appearance settings" [ref=f8e33] [cursor=pointer]
+    - generic [ref=f8e44]:
+      - generic [ref=f8e45]:
+        - generic [ref=f8e46]:
+          - generic [ref=f8e47]:
+            - img "Nrs" [ref=f8e49]
+            - generic [ref=f8e50]:
+              - generic [ref=f8e51]:
+                - heading "Nrs" [level=1] [ref=f8e52]
+                - generic "Balances conceptual Drama with grounded sci-fi character arcs." [ref=f8e53]: The Cybernetic Pioneer
+              - generic [ref=f8e54]: nrs
+              - generic [ref=f8e57]:
+                - button [ref=f8e58] [cursor=pointer]:
+                  - strong [ref=f8e59]: "128"
+                  - text: Followers
+                - generic [ref=f8e60]: ·
+                - button [ref=f8e61] [cursor=pointer]:
+                  - strong [ref=f8e62]: "94"
+                  - text: Following
+              - paragraph [ref=f8e63]: Exploring cinematic sci-fi, philosophical anime, and dark dystopian literature.
+          - generic [ref=f8e64]:
+            - button "Profile & Appearance Settings" [active] [ref=f8e65] [cursor=pointer]
+            - button "2026 Wrap · View reel" [ref=f8e69] [cursor=pointer]:
+              - generic [ref=f8e72]: 2026 Wrap
+              - generic [ref=f8e73]: ·
+              - generic [ref=f8e74]: View reel
+        - generic [ref=f8e77]:
+          - generic [ref=f8e78]:
+            - generic [ref=f8e79]: "78"
+            - generic [ref=f8e80]: Movies
+          - generic [ref=f8e81]:
+            - generic [ref=f8e82]: "26"
+            - generic [ref=f8e83]: Series
+          - generic [ref=f8e84]:
+            - generic [ref=f8e85]: "22"
+            - generic [ref=f8e86]: Books
+          - generic [ref=f8e87]:
+            - generic [ref=f8e88]: "16"
+            - generic [ref=f8e89]: Manga
+      - generic [ref=f8e91]:
+        - generic [ref=f8e92]:
+          - generic [ref=f8e93]:
+            - generic [ref=f8e94]:
+              - text: Genre co-occurrence matrix
+              - heading "Taste DNA distribution" [level=2] [ref=f8e95]
+            - button "Taste Galaxy Explore in 3D Galaxy" [ref=f8e96] [cursor=pointer]:
+              - img "Taste Galaxy" [ref=f8e97]
+              - generic [ref=f8e101]: Explore in 3D Galaxy
+          - generic [ref=f8e106]:
+            - generic [ref=f8e107]:
+              - img "Proportional genre distribution strip" [ref=f8e108]:
+                - button "Drama · 12 titles (22%)" [ref=f8e109] [cursor=pointer]
+                - button "Sci Fi · 9 titles (16%)" [ref=f8e110] [cursor=pointer]
+                - button "Mystery · 6 titles (11%)" [ref=f8e111] [cursor=pointer]
+                - button "Action · 4 titles (7%)" [ref=f8e112] [cursor=pointer]
+                - button "Cyberpunk · 3 titles (5%)" [ref=f8e113] [cursor=pointer]
+                - button "Crime · 3 titles (5%)" [ref=f8e114] [cursor=pointer]
+                - button "Other · 17 titles (33%)" [disabled] [ref=f8e115] [cursor=pointer]
+              - generic [ref=f8e116]:
+                - generic [ref=f8e117]: Top 6 signature genres
+                - generic [ref=f8e118]: Click any row to filter 3D Galaxy
+            - generic [ref=f8e119]:
+              - button "01 Drama 12 22%" [ref=f8e120] [cursor=pointer]:
+                - generic [ref=f8e121]:
+                  - generic [ref=f8e122]: "01"
+                  - generic [ref=f8e124]: Drama
+                - generic [ref=f8e125]:
+                  - generic [ref=f8e128]: "12"
+                  - generic [ref=f8e129]: 22%
+              - button "02 Sci Fi 9 16%" [ref=f8e130] [cursor=pointer]:
+                - generic [ref=f8e131]:
+                  - generic [ref=f8e132]: "02"
+                  - generic [ref=f8e134]: Sci Fi
+                - generic [ref=f8e135]:
+                  - generic [ref=f8e138]: "9"
+                  - generic [ref=f8e139]: 16%
+              - button "03 Mystery 6 11%" [ref=f8e140] [cursor=pointer]:
+                - generic [ref=f8e141]:
+                  - generic [ref=f8e142]: "03"
+                  - generic [ref=f8e144]: Mystery
+                - generic [ref=f8e145]:
+                  - generic [ref=f8e148]: "6"
+                  - generic [ref=f8e149]: 11%
+              - button "04 Action 4 7%" [ref=f8e150] [cursor=pointer]:
+                - generic [ref=f8e151]:
+                  - generic [ref=f8e152]: "04"
+                  - generic [ref=f8e154]: Action
+                - generic [ref=f8e155]:
+                  - generic [ref=f8e158]: "4"
+                  - generic [ref=f8e159]: 7%
+              - button "05 Cyberpunk 3 5%" [ref=f8e160] [cursor=pointer]:
+                - generic [ref=f8e161]:
+                  - generic [ref=f8e162]: "05"
+                  - generic [ref=f8e164]: Cyberpunk
+                - generic [ref=f8e165]:
+                  - generic [ref=f8e168]: "3"
+                  - generic [ref=f8e169]: 5%
+              - button "06 Crime 3 5%" [ref=f8e170] [cursor=pointer]:
+                - generic [ref=f8e171]:
+                  - generic [ref=f8e172]: "06"
+                  - generic [ref=f8e174]: Crime
+                - generic [ref=f8e175]:
+                  - generic [ref=f8e178]: "3"
+                  - generic [ref=f8e179]: 5%
+        - generic [ref=f8e180]:
+          - generic [ref=f8e182]:
+            - heading "All-time favourites" [level=2] [ref=f8e183]
+            - generic [ref=f8e184]: "20"
+          - generic [ref=f8e185]:
+            - generic [ref=f8e186]:
+              - article [ref=f8e187] [cursor=pointer]:
+                - generic [ref=f8e188]:
+                  - img "Interstellar" [ref=f8e189]
+                  - generic [ref=f8e190]: "4.9"
+                  - button "Unpin title" [ref=f8e194]
+                - generic [ref=f8e197]:
+                  - generic [ref=f8e198]:
+                    - heading "Interstellar" [level=4] [ref=f8e199]
+                    - generic [ref=f8e200]: Top 3
+                  - paragraph [ref=f8e203]: 2014 · Movies
+              - article [ref=f8e204] [cursor=pointer]:
+                - generic [ref=f8e205]:
+                  - img "Arrival" [ref=f8e206]
+                  - generic [ref=f8e207]: "4.8"
+                  - button "Unpin title" [ref=f8e211]
+                - generic [ref=f8e214]:
+                  - generic [ref=f8e215]:
+                    - heading "Arrival" [level=4] [ref=f8e216]
+                    - generic [ref=f8e217]: Top 3
+                  - paragraph [ref=f8e220]: 2016 · Movies
+              - article [ref=f8e221] [cursor=pointer]:
+                - generic [ref=f8e222]:
+                  - img "Blade Runner 2049" [ref=f8e223]
+                  - generic [ref=f8e224]: "4.7"
+                  - button "Unpin title" [ref=f8e228]
+                - generic [ref=f8e231]:
+                  - generic [ref=f8e232]:
+                    - heading "Blade Runner 2049" [level=4] [ref=f8e233]
+                    - generic [ref=f8e234]: Top 3
+                  - paragraph [ref=f8e237]: 2017 · Movies
+              - article [ref=f8e238] [cursor=pointer]:
+                - generic [ref=f8e239]:
+                  - 'img "Dune: Part Two" [ref=f8e240]'
+                  - generic [ref=f8e241]: "4.9"
+                  - button "Pin title to Top 3" [ref=f8e245]
+                - generic [ref=f8e248]:
+                  - 'heading "Dune: Part Two" [level=4] [ref=f8e250]'
+                  - paragraph [ref=f8e251]: 2024 · Movies
+              - article [ref=f8e252] [cursor=pointer]:
+                - generic [ref=f8e253]:
+                  - img "The Dark Knight" [ref=f8e254]
+                  - generic [ref=f8e255]: "4.9"
+                  - button "Pin title to Top 3" [ref=f8e259]
+                - generic [ref=f8e262]:
+                  - heading "The Dark Knight" [level=4] [ref=f8e264]
+                  - paragraph [ref=f8e265]: 2008 · Movies
+              - article [ref=f8e266] [cursor=pointer]:
+                - generic [ref=f8e267]:
+                  - 'img "Spider-Man: Across the Spider-Verse" [ref=f8e268]'
+                  - generic [ref=f8e269]: "4.9"
+                  - button "Pin title to Top 3" [ref=f8e273]
+                - generic [ref=f8e276]:
+                  - 'heading "Spider-Man: Across the Spider-Verse" [level=4] [ref=f8e278]'
+                  - paragraph [ref=f8e279]: 2023 · Movies
+              - article [ref=f8e280] [cursor=pointer]:
+                - generic [ref=f8e281]:
+                  - img "Parasite" [ref=f8e282]
+                  - generic [ref=f8e283]: "4.9"
+                  - button "Pin title to Top 3" [ref=f8e287]
+                - generic [ref=f8e290]:
+                  - heading "Parasite" [level=4] [ref=f8e292]
+                  - paragraph [ref=f8e293]: 2019 · Movies
+              - article [ref=f8e294] [cursor=pointer]:
+                - generic [ref=f8e295]:
+                  - img "Arcane" [ref=f8e296]
+                  - generic [ref=f8e297]: "4.9"
+                  - button "Pin title to Top 3" [ref=f8e301]
+                - generic [ref=f8e304]:
+                  - heading "Arcane" [level=4] [ref=f8e306]
+                  - paragraph [ref=f8e307]: 2021 · Shows
+              - article [ref=f8e308] [cursor=pointer]:
+                - generic [ref=f8e309]:
+                  - img "Dark" [ref=f8e310]
+                  - generic [ref=f8e311]: "4.9"
+                  - button "Pin title to Top 3" [ref=f8e315]
+                - generic [ref=f8e318]:
+                  - heading "Dark" [level=4] [ref=f8e320]
+                  - paragraph [ref=f8e321]: 2017 · Shows
+              - article [ref=f8e322] [cursor=pointer]:
+                - generic [ref=f8e323]:
+                  - 'img "Cyberpunk: Edgerunners" [ref=f8e324]'
+                  - generic [ref=f8e325]: "4.8"
+                  - button "Pin title to Top 3" [ref=f8e329]
+                - generic [ref=f8e332]:
+                  - 'heading "Cyberpunk: Edgerunners" [level=4] [ref=f8e334]'
+                  - paragraph [ref=f8e335]: 2022 · Shows
+              - article [ref=f8e336] [cursor=pointer]:
+                - generic [ref=f8e337]:
+                  - img "Shōgun" [ref=f8e338]
+                  - generic [ref=f8e339]: "4.8"
+                  - button "Pin title to Top 3" [ref=f8e343]
+                - generic [ref=f8e346]:
+                  - heading "Shōgun" [level=4] [ref=f8e348]
+                  - paragraph [ref=f8e349]: 2024 · Shows
+              - article [ref=f8e350] [cursor=pointer]:
+                - generic [ref=f8e351]:
+                  - img "Breaking Bad" [ref=f8e352]
+                  - generic [ref=f8e353]: "5"
+                  - button "Pin title to Top 3" [ref=f8e357]
+                - generic [ref=f8e360]:
+                  - heading "Breaking Bad" [level=4] [ref=f8e362]
+                  - paragraph [ref=f8e363]: 2008 · Shows
+              - article [ref=f8e364] [cursor=pointer]:
+                - generic [ref=f8e365]:
+                  - img "The Last of Us" [ref=f8e366]
+                  - generic [ref=f8e367]: "4.8"
+                  - button "Pin title to Top 3" [ref=f8e371]
+                - generic [ref=f8e374]:
+                  - heading "The Last of Us" [level=4] [ref=f8e376]
+                  - paragraph [ref=f8e377]: 2023 · Shows
+              - article [ref=f8e378] [cursor=pointer]:
+                - generic [ref=f8e379]:
+                  - img "Chernobyl" [ref=f8e380]
+                  - generic [ref=f8e381]: "4.9"
+                  - button "Pin title to Top 3" [ref=f8e385]
+                - generic [ref=f8e388]:
+                  - heading "Chernobyl" [level=4] [ref=f8e390]
+                  - paragraph [ref=f8e391]: 2019 · Shows
+              - article [ref=f8e392] [cursor=pointer]:
+                - generic [ref=f8e393]:
+                  - img "The Bear" [ref=f8e394]
+                  - generic [ref=f8e395]: "4.8"
+                  - button "Pin title to Top 3" [ref=f8e399]
+                - generic [ref=f8e402]:
+                  - heading "The Bear" [level=4] [ref=f8e404]
+                  - paragraph [ref=f8e405]: 2022 · Shows
+              - article [ref=f8e406] [cursor=pointer]:
+                - generic [ref=f8e407]:
+                  - img "Game of Thrones" [ref=f8e408]
+                  - generic [ref=f8e409]: "4.8"
+                  - button "Pin title to Top 3" [ref=f8e413]
+                - generic [ref=f8e416]:
+                  - heading "Game of Thrones" [level=4] [ref=f8e418]
+                  - paragraph [ref=f8e419]: 2011 · Shows
+              - article [ref=f8e420] [cursor=pointer]:
+                - generic [ref=f8e421]:
+                  - img "Project Hail Mary" [ref=f8e422]
+                  - generic [ref=f8e423]: "4.8"
+                  - button "Pin title to Top 3" [ref=f8e427]
+                - generic [ref=f8e430]:
+                  - heading "Project Hail Mary" [level=4] [ref=f8e432]
+                  - paragraph [ref=f8e433]: 2021 · Books
+              - article [ref=f8e434] [cursor=pointer]:
+                - generic [ref=f8e435]:
+                  - img "The Three-Body Problem" [ref=f8e436]
+                  - generic [ref=f8e437]: "4.7"
+                  - button "Pin title to Top 3" [ref=f8e441]
+                - generic [ref=f8e444]:
+                  - heading "The Three-Body Problem" [level=4] [ref=f8e446]
+                  - paragraph [ref=f8e447]: 2008 · Books
+              - article [ref=f8e448] [cursor=pointer]:
+                - generic [ref=f8e449]:
+                  - img "Berserk" [ref=f8e450]
+                  - generic [ref=f8e451]: "5"
+                  - button "Pin title to Top 3" [ref=f8e455]
+                - generic [ref=f8e458]:
+                  - heading "Berserk" [level=4] [ref=f8e460]
+                  - paragraph [ref=f8e461]: 1989 · Manga
+              - article [ref=f8e462] [cursor=pointer]:
+                - generic [ref=f8e463]:
+                  - img "Vinland Saga" [ref=f8e464]
+                  - generic [ref=f8e465]: "4.8"
+                  - button "Pin title to Top 3" [ref=f8e469]
+                - generic [ref=f8e472]:
+                  - heading "Vinland Saga" [level=4] [ref=f8e474]
+                  - paragraph [ref=f8e475]: 2005 · Manga
+            - button "Show all (20)" [ref=f8e477] [cursor=pointer]
+      - generic [ref=f8e483]:
+        - generic [ref=f8e484]:
+          - generic [ref=f8e485]:
+            - img "Cover banner" [ref=f8e486]
+            - button "Close settings" [ref=f8e487] [cursor=pointer]
+            - generic [ref=f8e491] [cursor=pointer]: Upload banner
+          - generic [ref=f8e496]:
+            - generic "Upload avatar" [ref=f8e497] [cursor=pointer]:
+              - img "Nrs" [ref=f8e498]
+            - generic [ref=f8e503]:
+              - button "Midnight Cat" [ref=f8e504] [cursor=pointer]:
+                - img "Midnight Cat" [ref=f8e505]
+              - button "Street Minimal" [ref=f8e506] [cursor=pointer]:
+                - img "Street Minimal" [ref=f8e507]
+              - button "Coffee & Cake" [ref=f8e508] [cursor=pointer]:
+                - img "Coffee & Cake" [ref=f8e509]
+              - button "Scarf & Dove" [ref=f8e510] [cursor=pointer]:
+                - img "Scarf & Dove" [ref=f8e511]
+              - button "Dark Knight Coffee" [ref=f8e512] [cursor=pointer]:
+                - img "Dark Knight Coffee" [ref=f8e513]
+          - generic [ref=f8e514]:
+            - generic [ref=f8e515]:
+              - generic [ref=f8e516]:
+                - generic [ref=f8e517]: Display Name
+                - textbox [ref=f8e518]: Nrs
+              - generic [ref=f8e519]:
+                - generic [ref=f8e520]: Handle
+                - generic [ref=f8e521]:
+                  - generic [ref=f8e522]: "@"
+                  - textbox [ref=f8e523]: nrs
+            - generic [ref=f8e524]:
+              - generic [ref=f8e525]: Taste Archetype (optional)
+              - textbox "Leave blank to auto-detect from your library" [ref=f8e526]: The Cybernetic Pioneer
+            - generic [ref=f8e527]:
+              - generic [ref=f8e528]: Bio
+              - textbox "Tell people what you watch, read, and revisit..." [ref=f8e529]: Exploring cinematic sci-fi, philosophical anime, and dark dystopian literature.
+            - generic [ref=f8e530]:
+              - generic [ref=f8e531]: Appearance
+              - generic [ref=f8e532]:
+                - button "Dark" [ref=f8e533] [cursor=pointer]
+                - button "Light" [ref=f8e537] [cursor=pointer]
+            - generic [ref=f8e545]:
+              - generic [ref=f8e546]:
+                - generic [ref=f8e547]:
+                  - generic [ref=f8e548]: Private Account
+                  - paragraph [ref=f8e553]: Hide library, Taste Fusion & Wrap from non-followers.
+                - switch [ref=f8e554] [cursor=pointer]
+              - generic [ref=f8e555]:
+                - generic [ref=f8e556]:
+                  - generic [ref=f8e557]: Public 2026 Wrap
+                  - paragraph [ref=f8e561]: Allow followers to view your yearly wrap reel and stats.
+                - switch [checked] [ref=f8e562] [cursor=pointer]
+            - generic [ref=f8e563]:
+              - button "Sign out" [ref=f8e564] [cursor=pointer]
+              - button "Import library" [ref=f8e569] [cursor=pointer]
+              - button "Delete account" [ref=f8e574] [cursor=pointer]
+        - generic [ref=f8e575]:
+          - button "Cancel" [ref=f8e576] [cursor=pointer]
+          - button "Save" [ref=f8e577] [cursor=pointer]
