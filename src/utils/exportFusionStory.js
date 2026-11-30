@@ -11,6 +11,7 @@ import { shareStoryCanvas } from "./shareStoryCanvas";
 
 const OBVIOUSLY_FONT =
   '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif';
+const UNBOUNDED_FONT = "'Unbounded', sans-serif";
 const MONO_FONT = "'Space Mono', monospace";
 const SANS_FONT =
   "'Helvetica Neue', -apple-system, BlinkMacSystemFont, Inter, sans-serif";
@@ -269,10 +270,10 @@ export async function exportFusionStory({
     ctx.fillText(cleanTitle, LEFT_X, 1480);
   }
 
-  // Massive Match % in Obviously Wide
+  // Massive Match % in Unbounded
   const pctStr = `${Math.round(Number(matchPct) || 0)}%`;
   ctx.fillStyle = "#F5F3EF";
-  ctx.font = `900 176px ${OBVIOUSLY_FONT}`;
+  ctx.font = `700 176px ${UNBOUNDED_FONT}`;
   ctx.fillText(pctStr, LEFT_X, 1690);
   const pctW = ctx.measureText(pctStr).width;
 

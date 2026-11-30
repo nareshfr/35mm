@@ -569,7 +569,12 @@ export default function Searchbar({
     (isCommandMode && dropdownMode !== "idle");
 
   return (
-    <div ref={containerRef} className={`relative w-full md:max-w-md ${className}`}>
+    <div
+      ref={containerRef}
+      className={`relative ${
+        mobileCompact && !isMobileExpanded ? "w-auto md:w-full" : "w-full"
+      } md:max-w-md ${className}`}
+    >
       {mobileCompact && !isMobileExpanded && (
         <div className="flex justify-end md:hidden">
           <button

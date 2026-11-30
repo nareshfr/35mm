@@ -5,6 +5,7 @@ import { exportFusionStory } from "../utils/exportFusionStory";
 
 const OBVIOUSLY_STACK =
   '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif';
+const UNBOUNDED_STACK = "'Unbounded', sans-serif";
 
 const FALLBACK_STILL =
   "https://image.tmdb.org/t/p/w1280/5cvnxEHT3e39DvT6ARw4GNCFrB0.jpg";
@@ -139,8 +140,8 @@ function BlendStoryPreview({
 
           <div className="flex flex-wrap items-baseline gap-2 leading-none">
             <span
-              className="text-[40px] font-black tracking-tight tabular-nums leading-none text-[#F5F3EF]"
-              style={{ fontFamily: OBVIOUSLY_STACK }}
+              className="text-[40px] font-bold tracking-[-0.03em] tabular-nums leading-none text-[#F5F3EF]"
+              style={{ fontFamily: UNBOUNDED_STACK }}
             >
               {matchPct}%
             </span>

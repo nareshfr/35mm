@@ -1,7 +1,11 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X, Upload, FileText, ChevronRight, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
-import { parseImportCSV, deduplicateImport } from "../utils/importParser";
+import {
+  parseImportCSV,
+  deduplicateImport,
+  matchNetflixSeasonEpisodes,
+} from "../utils/importParser";
 import {
   getLibrary,
   addWatchedItems,
@@ -9,6 +13,7 @@ import {
   saveLibraryItem,
 } from "../services/libraryStore";
 import { searchMedia } from "../services/mediaSearch";
+import { getMediaDetails, getSeasonEpisodes } from "../services/mediaDetails";
 import { resolveMediaPoster } from "../services/posterHydration";
 
 // ─── Platform config ─────────────────────────────────────────────────────────
@@ -85,7 +90,118 @@ function readFileText(file) {
   });
 }
 
+async function resolveNetflixShowEntry(item, signal) {
+  if (item._episodesResolved) return item;
+
+  const episodes = Array.isArray(item.episodes) ? item.episodes : [];
+  const bySeason = new Map();
+  episodes.forEach((ep) => {
+    const sNum = Math.max(1, parseInt(ep.seasonNumber, 10) || 1);
+    if (!bySeason.has(sNum)) bySeason.set(sNum, []);
+    bySeason.get(sNum).push(ep);
+  });
+
+  let best = null;
+  let details = null;
+
+  try {
+    const matches = await searchMedia(item.title, "show", { signal });
+    if (Array.isArray(matches) && matches.length > 0) {
+      const targetNorm = item.title.toLowerCase().trim();
+      best =
+        matches.find((m) => m.title?.toLowerCase().trim() === targetNorm) || matches[0];
+      if (best && !signal?.aborted) {
+        details = await getMediaDetails(best, "Shows").catch(() => null);
+      }
+    }
+  } catch {
+    // Non-fatal: fall back to sequential episode markers
+  }
+
+  const seasonNumbers = Array.from(bySeason.keys()).sort((a, b) => a - b);
+  const seasonResults = await Promise.all(
+    seasonNumbers.map(async (sNum) => {
+      if (signal?.aborted || !(details?.tmdbId || best?.tmdbId || best?.id)) {
+        return { sNum, tmdbEpisodes: [] };
+      }
+      const tmdbIdOrCandidate = details?.tmdbId || best?.tmdbId || best;
+      const tmdbEpisodes = await getSeasonEpisodes(tmdbIdOrCandidate, sNum).catch(() => []);
+      return { sNum, tmdbEpisodes: Array.isArray(tmdbEpisodes) ? tmdbEpisodes : [] };
+    })
+  );
+
+  const watchedEpisodes = {
+    _seasons: { ...(details?.seasonEpisodeCounts || {}) },
+  };
+
+  let totalWatchedEps = 0;
+  seasonResults.forEach(({ sNum, tmdbEpisodes }) => {
+    const sKey = String(sNum);
+    const epRows = bySeason.get(sNum) || [];
+    const matchedNums = matchNetflixSeasonEpisodes(epRows, tmdbEpisodes);
+    watchedEpisodes[sKey] = matchedNums;
+    totalWatchedEps += matchedNums.length;
+    if (!watchedEpisodes._seasons[sKey] && tmdbEpisodes.length > 0) {
+      watchedEpisodes._seasons[sKey] = tmdbEpisodes.length;
+    }
+  });
+
+  const sumSeasonCounts = Object.values(watchedEpisodes._seasons).reduce(
+    (sum, cnt) => sum + (Number(cnt) || 0),
+    0
+  );
+  const totalSeriesEpisodes =
+    Number(details?.totalEpisodes) || sumSeasonCounts || 0;
+
+  const isFullyWatched =
+    totalSeriesEpisodes > 0 && totalWatchedEps >= totalSeriesEpisodes;
+  const nextStatus = isFullyWatched ? "Completed" : "In Progress";
+  const nextCompletedAt = isFullyWatched
+    ? item.latestWatchedDate || item.completedAt || null
+    : null;
+
+  const seasonEpisodeCounts =
+    Object.keys(watchedEpisodes._seasons).length > 0
+      ? watchedEpisodes._seasons
+      : undefined;
+
+  return {
+    ...(best || {}),
+    ...item,
+    tmdbId: details?.tmdbId || best?.tmdbId || item.tmdbId || null,
+    year: item.year || details?.year || best?.year || null,
+    poster: details?.poster || best?.poster || best?.poster_url || item.poster || "",
+    backdrop:
+      details?.backdrop || best?.backdrop || best?.poster || item.backdrop || "",
+    genres: details?.genres?.length
+      ? details.genres
+      : Array.isArray(best?.genres)
+      ? best.genres
+      : [],
+    description:
+      details?.synopsis || best?.overview || best?.synopsis || item.description || "",
+    totalSeasons:
+      details?.totalSeasons ||
+      best?.totalSeasons ||
+      (seasonEpisodeCounts ? Object.keys(seasonEpisodeCounts).length : null) ||
+      Math.max(1, ...seasonNumbers),
+    totalEpisodes: totalSeriesEpisodes || null,
+    seasonEpisodeCounts,
+    watchedEpisodes,
+    matchedEpisodeCount: totalWatchedEps,
+    totalSeriesEpisodes,
+    status: nextStatus,
+    completedAt: nextCompletedAt,
+    completedPrecision: isFullyWatched && nextCompletedAt ? "day" : null,
+    _episodesResolved: true,
+  };
+}
+
 async function enrichImportItem(item, signal) {
+  if (item.source === "netflix" && item.category === "Shows") {
+    return resolveNetflixShowEntry(item, signal);
+  }
+
   const base = {
     title: item.title,
     category: item.category,
@@ -157,15 +273,26 @@ async function batchImport(items, onProgress, signal) {
       res.status === "fulfilled" ? res.value : chunk[idx]
     );
 
-    const completed = enriched.filter((it) => it.status === "Completed");
+    const completedNonShows = enriched.filter(
+      (it) => it.status === "Completed" && it.category !== "Shows"
+    );
     const planned = enriched.filter((it) => it.status === "Planned");
-    const inProgress = enriched.filter((it) => it.status === "In Progress");
+    const showsOrInProgress = enriched.filter(
+      (it) =>
+        it.status === "In Progress" ||
+        (it.status === "Completed" && it.category === "Shows")
+    );
 
     await Promise.allSettled([
-      completed.length ? addWatchedItems(completed) : Promise.resolve(),
+      completedNonShows.length ? addWatchedItems(completedNonShows) : Promise.resolve(),
       planned.length ? addWatchlistItems(planned) : Promise.resolve(),
-      ...inProgress.map((it) => saveLibraryItem(it)),
     ]);
+
+    // Save Shows sequentially so localStorage/cache updates never race each other
+    for (const showItem of showsOrInProgress) {
+      if (signal?.aborted) break;
+      await saveLibraryItem(showItem);
+    }
 
     done += chunk.length;
     onProgress(done, items.length);
@@ -186,12 +313,16 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
   const [parseError, setParseError] = useState("");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [importedCount, setImportedCount] = useState(0);
+  const [isMatchingPreview, setIsMatchingPreview] = useState(false);
   const fileInputRef = useRef(null);
   const abortRef = useRef(null);
+  const previewAbortRef = useRef(null);
 
   const reset = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
     setStep("platform");
     setSelectedPlatform(null);
     setIsDragging(false);
@@ -199,6 +330,14 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
     setParseError("");
     setProgress({ done: 0, total: 0 });
     setImportedCount(0);
+    setIsMatchingPreview(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      previewAbortRef.current?.abort();
+    };
   }, []);
 
   const handleClose = () => {
@@ -206,8 +345,49 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
     onClose?.();
   };
 
+  const resolveNetflixPreviewShows = useCallback(async (uniqueItems) => {
+    const showIndices = uniqueItems
+      .map((it, idx) => (it.source === "netflix" && it.category === "Shows" ? idx : -1))
+      .filter((idx) => idx >= 0);
+
+    if (showIndices.length === 0) return;
+
+    previewAbortRef.current?.abort();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
+    setIsMatchingPreview(true);
+
+    try {
+      const CONCURRENCY = 3;
+      for (let i = 0; i < showIndices.length; i += CONCURRENCY) {
+        if (controller.signal.aborted) break;
+        const batchIndices = showIndices.slice(i, i + CONCURRENCY);
+        const settled = await Promise.allSettled(
+          batchIndices.map((idx) => resolveNetflixShowEntry(uniqueItems[idx], controller.signal))
+        );
+        if (controller.signal.aborted) break;
+
+        setParseResult((prev) => {
+          if (!prev) return prev;
+          const nextUnique = [...prev.unique];
+          batchIndices.forEach((idx, j) => {
+            if (settled[j]?.status === "fulfilled" && settled[j].value) {
+              nextUnique[idx] = settled[j].value;
+            }
+          });
+          return { ...prev, unique: nextUnique };
+        });
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsMatchingPreview(false);
+      }
+    }
+  }, []);
+
   const processFile = useCallback(async (file) => {
     setParseError("");
+    previewAbortRef.current?.abort();
     try {
       const text = await readFileText(file);
       const { source, items } = parseImportCSV(text, { filename: file.name });
@@ -219,10 +399,13 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
       const { unique, duplicates } = deduplicateImport(items, existingLibrary || []);
       setParseResult({ source, unique, duplicates, all: items });
       setStep("preview");
+      if (source === "netflix" && unique.length > 0) {
+        resolveNetflixPreviewShows(unique);
+      }
     } catch {
       setParseError("Could not read this file. Make sure it's a valid CSV.");
     }
-  }, []);
+  }, [resolveNetflixPreviewShows]);
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -239,6 +422,8 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
 
   const handleImport = async () => {
     if (!parseResult?.unique?.length) return;
+    previewAbortRef.current?.abort();
+    setIsMatchingPreview(false);
     const controller = new AbortController();
     abortRef.current = controller;
     setStep("importing");
@@ -400,34 +585,48 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
 
               <p className="text-[11px] text-[var(--mv-muted)]">
                 {parseResult.unique.length > 0
-                  ? `Preview — first ${Math.min(8, parseResult.unique.length)} of ${parseResult.unique.length} new titles:`
+                  ? `Preview — first ${Math.min(8, parseResult.unique.length)} of ${parseResult.unique.length} new titles${isMatchingPreview ? " (matching TMDB episodes…)" : ":"}`
                   : "All titles from this CSV are already in your library."}
               </p>
 
               <div className="space-y-1">
-                {parseResult.unique.slice(0, 8).map((item, i) => (
-                  <div
-                    key={`${item.title}-${i}`}
-                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[var(--mv-bg)] border border-[var(--mv-border)]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-[var(--mv-text)] truncate">{item.title}</p>
-                      {(item.year || item.rating) && (
-                        <p className="text-[11px] text-[var(--mv-muted)] tabular-nums">
-                          {[item.year, item.rating ? `${item.rating}★` : null].filter(Boolean).join(" · ")}
-                        </p>
-                      )}
+                {parseResult.unique.slice(0, 8).map((item, i) => {
+                  const isNetflixShow = item.source === "netflix" && item.category === "Shows";
+                  const epMatched = item.matchedEpisodeCount ?? item.episodeCount ?? item.episodes?.length ?? 0;
+                  const epTotal = item.totalSeriesEpisodes || 0;
+                  const netflixBreakdown = isNetflixShow
+                    ? item._episodesResolved
+                      ? item.status === "Completed" && epTotal > 0
+                        ? `${epMatched}/${epTotal} eps → Completed`
+                        : `${epMatched} ${epMatched === 1 ? "ep" : "eps"} matched → In Progress`
+                      : `${epMatched} ${epMatched === 1 ? "ep" : "eps"} in CSV · Matching…`
+                    : null;
+
+                  return (
+                    <div
+                      key={`${item.title}-${i}`}
+                      className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[var(--mv-bg)] border border-[var(--mv-border)]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[var(--mv-text)] truncate">{item.title}</p>
+                        {(netflixBreakdown || item.year || item.rating) && (
+                          <p className="text-[11px] text-[var(--mv-muted)] tabular-nums truncate">
+                            {netflixBreakdown ||
+                              [item.year, item.rating ? `${item.rating}★` : null].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${CATEGORY_BADGE[item.category] || ""}`}>
+                          {item.category}
+                        </span>
+                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${STATUS_BADGE[item.status] || ""}`}>
+                          {item.status}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${CATEGORY_BADGE[item.category] || ""}`}>
-                        {item.category}
-                      </span>
-                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${STATUS_BADGE[item.status] || ""}`}>
-                        {item.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
                 {parseResult.unique.length > 8 && (
                   <p className="text-[11px] text-[var(--mv-muted)] text-center pt-1">
                     + {parseResult.unique.length - 8} more…

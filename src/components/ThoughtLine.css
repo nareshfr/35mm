@@ -1,0 +1,32 @@
+.mv-thought-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--mv-muted) 0%,
+    var(--mv-muted) 35%,
+    var(--mv-text) 50%,
+    var(--mv-muted) 65%,
+    var(--mv-muted) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: mv-thought-shimmer-sweep 1.65s linear infinite;
+}
+
+@keyframes mv-thought-shimmer-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mv-thought-shimmer {
+    animation: none;
+    background: none;
+    color: var(--mv-text);
+  }
+}

@@ -11,7 +11,6 @@ import {
   UserPlus,
   UserMinus,
   Check,
-  Settings,
   Lock,
   Pin,
   ChevronDown,
@@ -36,13 +35,12 @@ import { classifyArchetype } from "../services/tasteFusionEngine";
 import TasteDnaSpectrum from "../components/TasteDnaSpectrum";
 import TasteFusionModal from "../components/TasteFusionModal";
 import SocialFollowModal from "../components/SocialFollowModal";
-import EditProfileModal from "../components/EditProfileModal";
 import { openMediaDetail } from "../services/mediaDetails";
 import GalaxyIcon from "../components/GalaxyIcon";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import { formatCompletedDate } from "../utils/completionDate";
 
-export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOpenFusion, onOpenWrap, onLogout }) {
+export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOpenFusion, onOpenWrap }) {
   const [activeTab, setActiveTab] = useState("favorites"); // 'favorites' | 'dna' (for mobile tab switcher)
   const [libraryItems, setLibraryItems] = useState(() =>
     isRealSupabaseUser() ? [] : allMedia
@@ -55,7 +53,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const [mutualFollowers, setMutualFollowers] = useState([]);
   const [showSocialModal, setShowSocialModal] = useState(false);
   const [socialModalTab, setSocialModalTab] = useState("followers");
-  const [showEditModal, setShowEditModal] = useState(false);
   const [isHoveringFollow, setIsHoveringFollow] = useState(false);
   const [scrollY, setScrollY] = useState(0);
   const [showAllFavs, setShowAllFavs] = useState(false);
@@ -393,10 +390,16 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     await followUser(profileUser.id);
   };
 
-  const handleSelectUserFromModal = (user) => {
+  const handleSelectUserFromModal = (userOrId) => {
     setShowSocialModal(false);
-    if (user?.id) {
-      onViewUser?.(user.id);
+    const targetId = typeof userOrId === "string" ? userOrId : userOrId?.id;
+    if (!targetId) return;
+    const session = getSession();
+    const ownId = session?.user?.id || currentUser.id;
+    if (targetId === ownId || targetId === currentUser.id) {
+      onNavigate?.("Profile");
+    } else {
+      onViewUser?.(targetId);
     }
   };
 
@@ -596,30 +599,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             {profileUser.isPrivate && <Lock className="h-3 w-3 text-[var(--mv-muted)]" />}
           </span>
         </div>
-
-        {/* Top-Right: Circular Action Icons (Own Profile Mobile) */}
-        {isOwnProfile && (
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              type="button"
-              onClick={() => onNavigate?.("Galaxy")}
-              aria-label="Explore in 3D Galaxy"
-              title="Explore in 3D Galaxy"
-              className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-xs cursor-pointer outline-none focus:outline-none"
-            >
-              <GalaxyIcon className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowEditModal(true)}
-              aria-label="Profile & Appearance Settings"
-              title="Profile & Appearance Settings"
-              className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-xs cursor-pointer outline-none focus:outline-none"
-            >
-              <Settings className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Profile Header Details (Floating directly over atmospheric dissolved canvas) */}
@@ -651,7 +630,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     setSocialModalTab("followers");
                     setShowSocialModal(true);
                   }}
-                  className="flex flex-col items-center cursor-pointer transition-opacity duration-150 hover:opacity-80 outline-none"
+                  className="flex flex-col items-center cursor-pointer transition-opacity duration-150 hover:opacity-70 outline-none"
                 >
                   <span className="text-base font-bold text-[var(--mv-text)] tabular-nums">
                     {profileUser.followersCount ?? 128}
@@ -664,7 +643,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     setSocialModalTab("following");
                     setShowSocialModal(true);
                   }}
-                  className="flex flex-col items-center cursor-pointer transition-opacity duration-150 hover:opacity-80 outline-none"
+                  className="flex flex-col items-center cursor-pointer transition-opacity duration-150 hover:opacity-70 outline-none"
                 >
                   <span className="text-base font-bold text-[var(--mv-text)] tabular-nums">
                     {profileUser.followingCount ?? 95}
@@ -925,7 +904,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       setSocialModalTab("followers");
                       setShowSocialModal(true);
                     }}
-                    className="font-medium text-[var(--mv-text)] transition-colors duration-150 hover:text-[var(--mv-accent-deep)] hover:underline cursor-pointer"
+                    className="font-medium text-[var(--mv-text)] transition-opacity duration-150 hover:opacity-70 cursor-pointer"
                   >
                     <strong className="font-bold text-[var(--mv-text)] tabular-nums">
                       {profileUser.followersCount ?? 128}
@@ -939,7 +918,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       setSocialModalTab("following");
                       setShowSocialModal(true);
                     }}
-                    className="font-medium text-[var(--mv-text)] transition-colors duration-150 hover:text-[var(--mv-accent-deep)] hover:underline cursor-pointer"
+                    className="font-medium text-[var(--mv-text)] transition-opacity duration-150 hover:opacity-70 cursor-pointer"
                   >
                     <strong className="font-bold text-[var(--mv-text)] tabular-nums">
                       {profileUser.followingCount ?? 94}
@@ -981,35 +960,23 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               </div>
             </div>
 
-            {/* Right: Anchored Actions / 2026 Wrap + Edit/Appearance on Desktop */}
+            {/* Right: Anchored Actions / 2026 Wrap on Desktop */}
             <div className="shrink-0 flex items-center gap-2.5 self-center">
               {isOwnProfile ? (
-                /* Own Profile Desktop: Edit Profile + Signature 35mm Pink/Crimson 2026 Wrap button */
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setShowEditModal(true)}
-                    aria-label="Profile & Appearance Settings"
-                    title="Profile & Appearance Settings"
-                    className="h-8 w-8 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)]/80 text-[var(--mv-text)] hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] backdrop-blur-md flex items-center justify-center transition-colors duration-150 active:scale-95 shadow-2xs cursor-pointer outline-none"
-                  >
-                    <Settings className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => (onOpenWrap ? onOpenWrap(undefined) : onNavigate?.("Wrap"))}
-                    className="group flex items-center gap-2 rounded-full bg-[#e11d48] text-white hover:bg-[#be123c] shadow-xs active:scale-95 transition-all px-4 py-2 text-xs font-semibold cursor-pointer outline-none whitespace-nowrap"
-                  >
-                    <Film className="h-3.5 w-3.5 shrink-0" />
-                    <span>2026 Wrap</span>
-                    <span className="text-white/40">·</span>
-                    <span className="flex items-center gap-1 text-[11px] text-white/90 font-medium">
-                      View reel
-                      <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
-                    </span>
-                  </button>
-                </>
+                /* Own Profile Desktop: Signature 35mm Pink/Crimson 2026 Wrap button */
+                <button
+                  type="button"
+                  onClick={() => (onOpenWrap ? onOpenWrap(undefined) : onNavigate?.("Wrap"))}
+                  className="group flex items-center gap-2 rounded-full bg-[#e11d48] text-white hover:bg-[#be123c] shadow-xs active:scale-95 transition-all px-4 py-2 text-xs font-semibold cursor-pointer outline-none whitespace-nowrap"
+                >
+                  <Film className="h-3.5 w-3.5 shrink-0" />
+                  <span>2026 Wrap</span>
+                  <span className="text-white/40">·</span>
+                  <span className="flex items-center gap-1 text-[11px] text-white/90 font-medium">
+                    View reel
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
+                  </span>
+                </button>
               ) : (
                 /* Friend Profile Desktop: Paired cleanly together on right */
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1235,7 +1202,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
                     {/* Understated Centered Expand / Collapse Button (only when > 5 favourites) */}
                     {orderedFavorites.length > 5 && (
-                      <div className={`flex justify-center ${showAllFavs ? "mt-4" : "-mt-6 relative z-10"}`}>
+                      <div className="mt-4 flex justify-center">
                         <button
                           type="button"
                           onClick={() => setShowAllFavs(!showAllFavs)}
@@ -1398,21 +1365,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
           targetUser={profileUser}
           onClose={() => setShowSocialModal(false)}
           onSelectUser={handleSelectUserFromModal}
-        />
-      )}
-
-      {showEditModal && (
-        <EditProfileModal
-          isOpen={showEditModal}
-          user={profileUser}
-          onClose={() => setShowEditModal(false)}
-          onLogout={onLogout}
-          onSave={(updated) => {
-            setSocialProfile((prev) => ({
-              ...prev,
-              ...updated,
-            }));
-          }}
         />
       )}
     </div>

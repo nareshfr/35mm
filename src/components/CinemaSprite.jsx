@@ -4,6 +4,7 @@ import { Aperture, ArrowUp, Check, Mic, MicOff, Plus, X } from "lucide-react";
 import { executeAssistantCommand } from "../services/assistantService";
 import { openMediaDetail } from "../services/mediaDetails";
 import { saveLibraryItem } from "../services/libraryStore";
+import ThoughtLine from "./ThoughtLine";
 
 const FLOATING_SPRITE_SIZE = 58;
 const FLOATING_SPRITE_SCALE = 0.44;
@@ -106,6 +107,7 @@ export default function CinemaSprite({
   const [chatReply, setChatReply] = useState("");
   const [addedWatchlistKeys, setAddedWatchlistKeys] = useState({});
   const [voiceHint, setVoiceHint] = useState("");
+  const [thoughtSeed, setThoughtSeed] = useState(0);
 
   const speechCtor =
     typeof window !== "undefined"
@@ -723,6 +725,7 @@ export default function CinemaSprite({
 
       clearScheduledTimers();
       stopVoiceInput();
+      setThoughtSeed((s) => s + 1);
       setRecommendations([]);
       setRecommendationReply("");
       setChatReply("");
@@ -1005,13 +1008,13 @@ export default function CinemaSprite({
   ) : null;
 
   const chatReplyBlock = chatReply ? (
-    <div className="flex items-start justify-between gap-2.5">
-      <p className="text-sm leading-relaxed text-[var(--mv-text)]">{chatReply}</p>
+    <div className="relative pr-7">
+      <p className="text-[13.5px] leading-relaxed text-[var(--mv-text)]">{chatReply}</p>
       <button
         type="button"
         onClick={() => setChatReply("")}
         aria-label="Clear reply"
-        className="text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer shrink-0 pt-1"
+        className="absolute top-0 right-0 p-0.5 text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer transition-colors"
       >
         <X className="h-3.5 w-3.5" />
       </button>
@@ -1047,8 +1050,8 @@ export default function CinemaSprite({
   const renderPosterGrid = (compactMobile = false) =>
     recommendations.length > 0 ? (
       <div className={compactMobile ? "space-y-2.5" : "mb-3.5 space-y-3"}>
-        <div className="flex items-start justify-between gap-2.5">
-          <p className="text-sm font-medium leading-relaxed text-[var(--mv-text)]">
+        <div className="relative pr-7">
+          <p className="text-[13.5px] font-medium leading-relaxed text-[var(--mv-text)]">
             {recommendationReply}
           </p>
           <button
@@ -1058,7 +1061,7 @@ export default function CinemaSprite({
               setRecommendationReply("");
             }}
             aria-label="Clear recommendations"
-            className="text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer shrink-0 pt-1"
+            className="absolute top-0 right-0 p-0.5 text-[var(--mv-muted)] hover:text-[var(--mv-text)] cursor-pointer transition-colors"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -1178,20 +1181,35 @@ export default function CinemaSprite({
       >
         {mobilePortalElements}
 
-        {/* Floating Results Card / Conversational Reply / Voice Hint directly above morphed input bar */}
-        {isCommandOpen && (voiceHint || recommendations.length > 0 || chatReply) && (
+        {/* Floating Results Card / Conversational Reply / ThoughtLine / Voice Hint directly above morphed input bar */}
+        {isCommandOpen &&
+          (voiceHint ||
+            spriteState === "thinking" ||
+            recommendations.length > 0 ||
+            chatReply) && (
           <div className="pointer-events-none absolute bottom-full left-0 right-0 mb-2.5 flex flex-col gap-2">
             {voiceHint && (
               <div
                 role="status"
-                className="pointer-events-auto self-center rounded-full border border-black/10 dark:border-white/12 bg-white/85 dark:bg-[#141115]/90 px-3 py-1 text-[11px] font-medium text-[var(--mv-muted)] shadow-lg backdrop-blur-xl"
+                className="pointer-events-auto self-center rounded-full border border-black/10 dark:border-white/14 bg-white/90 dark:bg-[#110e13]/88 px-3 py-1 text-[11px] font-medium text-[var(--mv-muted)] shadow-lg backdrop-blur-2xl"
               >
                 {voiceHint}
               </div>
             )}
 
+            {spriteState === "thinking" &&
+              recommendations.length === 0 &&
+              !chatReply && (
+              <div className="pointer-events-auto rounded-2xl border border-black/10 dark:border-white/14 bg-white/90 dark:bg-[#110e13]/88 px-3.5 py-2.5 shadow-[0_20px_44px_-14px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
+                <ThoughtLine active seed={thoughtSeed} />
+              </div>
+            )}
+
             {(recommendations.length > 0 || chatReply) && (
-              <div className="pointer-events-auto rounded-2xl border border-black/10 dark:border-white/12 bg-white/80 dark:bg-[#141115]/86 p-3.5 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.22)] dark:shadow-[0_16px_40px_-14px_rgba(0,0,0,0.7)] backdrop-blur-2xl max-h-[60vh] overflow-y-auto">
+              <div className="pointer-events-auto rounded-2xl border border-black/10 dark:border-white/14 bg-white/90 dark:bg-[#110e13]/88 p-3.5 mb-0.5 shadow-[0_20px_44px_-14px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.85)] backdrop-blur-2xl max-h-[60vh] overflow-y-auto space-y-2.5">
+                {spriteState === "thinking" && (
+                  <ThoughtLine active seed={thoughtSeed} />
+                )}
                 {recommendations.length > 0 ? renderPosterGrid(true) : chatReplyBlock}
               </div>
             )}
@@ -1326,6 +1344,12 @@ export default function CinemaSprite({
           {renderPosterGrid(false)}
 
           {chatReply && <div className="mb-3">{chatReplyBlock}</div>}
+
+          {spriteState === "thinking" && (
+            <div className="mb-2.5">
+              <ThoughtLine active seed={thoughtSeed} />
+            </div>
+          )}
 
           {showChipsStrip && <div className="mb-2.5">{slimChipsStrip}</div>}
 

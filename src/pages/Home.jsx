@@ -107,7 +107,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
 
   const friendsActivityFeed = useMemo(() => {
     if (!isSignedIn) {
-      return friendsList.map((friend) => ({
+      const guestPool =
+        socialDirectory.following && socialDirectory.following.length > 0
+          ? socialDirectory.following
+          : friendsList;
+      return guestPool.slice(0, 5).map((friend) => ({
         id: friend.id,
         friendId: friend.id,
         name: friend.name,
@@ -158,12 +162,50 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
       return tB - tA;
     });
 
-    return events.slice(0, 5);
+    const MAX_ITEMS = 5;
+    const MAX_PER_USER = 2;
+    const counts = new Map();
+    const pickedIds = new Set();
+    const selected = [];
+
+    // Pass 1: 1 most recent log per unique user
+    for (const ev of events) {
+      if (selected.length >= MAX_ITEMS) break;
+      const uid = ev.friendId || ev.name;
+      if (counts.has(uid)) continue;
+      counts.set(uid, 1);
+      pickedIds.add(ev.id);
+      selected.push(ev);
+    }
+
+    // Pass 2: fill remaining slots up to MAX_ITEMS, capping each user at MAX_PER_USER
+    for (const ev of events) {
+      if (selected.length >= MAX_ITEMS) break;
+      if (pickedIds.has(ev.id)) continue;
+      const uid = ev.friendId || ev.name;
+      const count = counts.get(uid) || 0;
+      if (count >= MAX_PER_USER) continue;
+      counts.set(uid, count + 1);
+      pickedIds.add(ev.id);
+      selected.push(ev);
+    }
+
+    selected.sort((a, b) => {
+      const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+      const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+      return tB - tA;
+    });
+
+    return selected;
   }, [isSignedIn, socialDirectory.following, activityNowMs]);
 
   const topFusionFriend = useMemo(() => {
     if (!isSignedIn) {
-      const f = friendsList[0];
+      const guestFollowing =
+        socialDirectory.following && socialDirectory.following.length > 0
+          ? [...socialDirectory.following].sort((a, b) => (b.tasteMatch || 0) - (a.tasteMatch || 0))
+          : friendsList;
+      const f = guestFollowing[0] || friendsList[0];
       return f
         ? {
             id: f.id,

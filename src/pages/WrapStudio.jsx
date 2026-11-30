@@ -350,6 +350,17 @@ export default function WrapStudio({
   const [copiedLink, setCopiedLink] = useState(false);
   const [showSplitMenu, setShowSplitMenu] = useState(false);
   const splitMenuRef = useRef(null);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onChange = (e) => setIsDesktop(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   // Close split menu on click outside
   useEffect(() => {
@@ -521,156 +532,171 @@ export default function WrapStudio({
   const monthNum = wrapData?.month ? String(wrapData.month).padStart(2, "0") : "11";
   const userHandle = wrapData?.user?.handle || "@curator";
 
+  const backButton = (
+    <button
+      type="button"
+      onClick={onBack || (() => onNavigate?.("Profile"))}
+      aria-label="Go back"
+      title="Back"
+      className="h-[34px] w-[34px] shrink-0 rounded-full border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] hover:text-[var(--mv-text)] flex items-center justify-center transition-all active:scale-95 outline-none focus:outline-none cursor-pointer"
+    >
+      <ArrowLeft className="h-4 w-4" />
+    </button>
+  );
+
+  const shareSplitButton = isOwnWrap ? (
+    <div
+      ref={splitMenuRef}
+      className={`relative inline-flex shrink-0 items-stretch rounded-full border border-rose-400/35 bg-gradient-to-b from-[#e11d48] to-[#be123c] text-white shadow-[0_0_24px_-4px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all ${
+        canShareStory ? "hover:brightness-105 active:scale-[0.99]" : "opacity-45 pointer-events-none"
+      }`}
+    >
+      <button
+        type="button"
+        disabled={!canShareStory}
+        onClick={() => {
+          if (canShareStory) setShowStoryModal(true);
+        }}
+        className="inline-flex items-center gap-1.5 pl-3.5 pr-2 py-1.5 text-xs font-bold text-white outline-none focus:outline-none cursor-pointer disabled:cursor-not-allowed"
+      >
+        <Share2 className="h-3.5 w-3.5" />
+        <span>Share Story</span>
+      </button>
+
+      <div className="w-[1px] my-1 bg-white/20" />
+
+      <button
+        type="button"
+        disabled={!canShareStory}
+        onClick={() => {
+          if (canShareStory) setShowSplitMenu((v) => !v);
+        }}
+        aria-label="More share options"
+        aria-expanded={showSplitMenu}
+        className="inline-flex items-center justify-center pl-1.5 pr-2.5 py-1.5 text-xs font-bold text-white/90 hover:text-white outline-none focus:outline-none cursor-pointer disabled:cursor-not-allowed"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-150 ${showSplitMenu ? "rotate-180" : ""}`} />
+      </button>
+
+      {showSplitMenu && canShareStory && (
+        <div
+          className="absolute right-0 top-full mt-2 z-50 min-w-[200px] rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--mv-card)]/95 dark:bg-[#141216]/95 backdrop-blur-xl p-1.5 shadow-2xl text-xs font-medium text-[var(--mv-text)] animate-in fade-in zoom-in-95 duration-100"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setShowSplitMenu(false);
+              handleExportPNG();
+            }}
+            disabled={isExporting}
+            className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer outline-none focus:outline-none disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+            <span className="truncate">Save PNG (1080×1920)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowSplitMenu(false);
+              handleCopyLink();
+            }}
+            className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer outline-none focus:outline-none"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[var(--mv-accent-deep)] shrink-0" />
+                <span className="text-[var(--mv-accent-deep)] font-semibold">Link Copied!</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="h-3.5 w-3.5 text-[var(--mv-muted)] shrink-0" />
+                <span>Copy Share Link</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  const periodControls = (
+    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+      <SegmentedTabs
+        options={[
+          { id: "monthly", label: "Monthly" },
+          { id: "yearly", label: "Yearly" },
+        ]}
+        value={periodType}
+        onChange={setPeriodType}
+        size="sm"
+        ariaLabel="Period Switcher"
+      />
+
+      {periodType === "monthly" ? (
+        <select
+          value={selectedMonth}
+          onChange={(e) => setSelectedMonth(Number(e.target.value))}
+          aria-label="Select Month"
+          className="rounded-full border border-black/10 dark:border-white/10 bg-transparent px-2.5 sm:px-3 py-1 text-xs font-semibold text-[var(--mv-text)] outline-none focus:outline-none cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
+        >
+          <option value={11} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Nov 2026</option>
+          <option value={10} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Oct 2026</option>
+          <option value={9} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Sep 2026</option>
+          <option value={8} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Aug 2026</option>
+        </select>
+      ) : (
+        <select
+          value={selectedYear}
+          onChange={(e) => setSelectedYear(Number(e.target.value))}
+          aria-label="Select Year"
+          className="rounded-full border border-black/10 dark:border-white/10 bg-transparent px-2.5 sm:px-3 py-1 text-xs font-semibold text-[var(--mv-text)] outline-none focus:outline-none cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
+        >
+          <option value={2026} className="bg-[var(--mv-card)] text-[var(--mv-text)]">2026</option>
+          <option value={2025} className="bg-[var(--mv-card)] text-[var(--mv-text)]">2025</option>
+        </select>
+      )}
+    </div>
+  );
+
+  const privacyToggle = (labelText) =>
+    isOwnWrap ? (
+      <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-text)] select-none shrink-0">
+        <input
+          type="checkbox"
+          checked={isPublic}
+          onChange={handleTogglePrivacy}
+          className="sr-only peer"
+        />
+        <div className="w-8 h-4 bg-black/20 dark:bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[var(--mv-accent)] relative" />
+        <span>{labelText}</span>
+      </label>
+    ) : null;
+
   return (
     <div className="space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none px-4 pb-32 md:pb-12 w-full max-w-full overflow-hidden">
-      {/* 1. Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-        {/* Left: Back */}
-        <button
-          type="button"
-          onClick={onBack || (() => onNavigate?.("Profile"))}
-          aria-label="Go back"
-          title="Back"
-          className="h-[34px] w-[34px] rounded-full border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 text-[var(--mv-muted)] hover:text-[var(--mv-text)] flex items-center justify-center transition-all active:scale-95 outline-none focus:outline-none cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-
-        {/* Right: Period Switcher + Dropdown + Privacy */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-          {/* Tactile 35mm Crimson Split-Button */}
-          {isOwnWrap && (
-            <div
-              ref={splitMenuRef}
-              className={`relative inline-flex items-stretch rounded-full border border-rose-400/35 bg-gradient-to-b from-[#e11d48] to-[#be123c] text-white shadow-[0_0_24px_-4px_rgba(225,29,72,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition-all ${
-                canShareStory ? "hover:brightness-105 active:scale-[0.99]" : "opacity-45 pointer-events-none"
-              }`}
-            >
-              {/* Left Primary Half: Opens Modal */}
-              <button
-                type="button"
-                disabled={!canShareStory}
-                onClick={() => {
-                  if (canShareStory) setShowStoryModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 pl-3.5 pr-2 py-1.5 text-xs font-bold text-white outline-none focus:outline-none cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Share2 className="h-3.5 w-3.5" />
-                <span>Share Story</span>
-              </button>
-
-              {/* Internal 1px Divider */}
-              <div className="w-[1px] my-1 bg-white/20" />
-
-              {/* Right Chevron Half: Quick Dropdown */}
-              <button
-                type="button"
-                disabled={!canShareStory}
-                onClick={() => {
-                  if (canShareStory) setShowSplitMenu((v) => !v);
-                }}
-                aria-label="More share options"
-                aria-expanded={showSplitMenu}
-                className="inline-flex items-center justify-center pl-1.5 pr-2.5 py-1.5 text-xs font-bold text-white/90 hover:text-white outline-none focus:outline-none cursor-pointer disabled:cursor-not-allowed"
-              >
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-150 ${showSplitMenu ? "rotate-180" : ""}`} />
-              </button>
-
-              {/* Split Dropdown Menu */}
-              {showSplitMenu && canShareStory && (
-                <div
-                  className="absolute right-0 top-full mt-2 z-50 min-w-[200px] rounded-2xl border border-black/10 dark:border-white/10 bg-[var(--mv-card)]/95 dark:bg-[#141216]/95 backdrop-blur-xl p-1.5 shadow-2xl text-xs font-medium text-[var(--mv-text)] animate-in fade-in zoom-in-95 duration-100"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowSplitMenu(false);
-                      handleExportPNG();
-                    }}
-                    disabled={isExporting}
-                    className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer outline-none focus:outline-none disabled:opacity-50"
-                  >
-                    <Download className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                    <span className="truncate">Save PNG (1080×1920)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowSplitMenu(false);
-                      handleCopyLink();
-                    }}
-                    className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer outline-none focus:outline-none"
-                  >
-                    {copiedLink ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-[var(--mv-accent-deep)] shrink-0" />
-                        <span className="text-[var(--mv-accent-deep)] font-semibold">Link Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Link2 className="h-3.5 w-3.5 text-[var(--mv-muted)] shrink-0" />
-                        <span>Copy Share Link</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Segmented Period Switcher */}
-          <SegmentedTabs
-            options={[
-              { id: "monthly", label: "Monthly" },
-              { id: "yearly", label: "Yearly" },
-            ]}
-            value={periodType}
-            onChange={setPeriodType}
-            size="sm"
-            ariaLabel="Period Switcher"
-          />
-
-          {/* Period Dropdown */}
-          {periodType === "monthly" ? (
-            <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(Number(e.target.value))}
-              aria-label="Select Month"
-              className="rounded-full border border-black/10 dark:border-white/10 bg-transparent px-3 py-1 text-xs font-semibold text-[var(--mv-text)] outline-none focus:outline-none cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
-            >
-              <option value={11} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Nov 2026</option>
-              <option value={10} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Oct 2026</option>
-              <option value={9} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Sep 2026</option>
-              <option value={8} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Aug 2026</option>
-            </select>
-          ) : (
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-              aria-label="Select Year"
-              className="rounded-full border border-black/10 dark:border-white/10 bg-transparent px-3 py-1 text-xs font-semibold text-[var(--mv-text)] outline-none focus:outline-none cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
-            >
-              <option value={2026} className="bg-[var(--mv-card)] text-[var(--mv-text)]">2026</option>
-              <option value={2025} className="bg-[var(--mv-card)] text-[var(--mv-text)]">2025</option>
-            </select>
-          )}
-
-          {/* Privacy Switch (Only on own wrap) */}
-          {isOwnWrap && (
-            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-text)] select-none ml-1">
-              <input
-                type="checkbox"
-                checked={isPublic}
-                onChange={handleTogglePrivacy}
-                className="sr-only peer"
-              />
-              <div className="w-8 h-4 bg-black/20 dark:bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[var(--mv-accent)] relative" />
-              <span className="hidden sm:inline">Show on Profile</span>
-            </label>
-          )}
+      {/* 1. Top Bar (2 tight balanced rows on mobile, single row on desktop) */}
+      {isDesktop ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+          {backButton}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {shareSplitButton}
+            {periodControls}
+            <div className="ml-1">{privacyToggle("Show on Profile")}</div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="space-y-2.5 pb-1">
+          <div className="flex items-center justify-between gap-2">
+            {backButton}
+            {shareSplitButton}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            {periodControls}
+            {privacyToggle("Public")}
+          </div>
+        </div>
+      )}
 
       {/* Loading Skeleton */}
       {loading && !wrapData && (

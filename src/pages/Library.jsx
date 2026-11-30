@@ -526,9 +526,9 @@ function FramelessPosterCard({
                   e.stopPropagation();
                   onMarkComplete?.();
                 }}
-                className="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 transition-colors shrink-0"
+                className="text-[10px] font-semibold text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-colors shrink-0 cursor-pointer"
               >
-                Complete
+                Mark watched
               </button>
             </>
           ) : type === "trakt" ? (
@@ -604,8 +604,15 @@ export default function Library({ searchQuery = "" }) {
     const handleResize = () => {
       setIsMobile(window.innerWidth < 768);
     };
+    const handleOpenImport = () => {
+      setShowImportModal(true);
+    };
     window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    window.addEventListener("35mm:open-import-library", handleOpenImport);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("35mm:open-import-library", handleOpenImport);
+    };
   }, []);
 
   useEffect(() => {
@@ -779,12 +786,25 @@ export default function Library({ searchQuery = "" }) {
       <div className="flex items-center justify-between pb-1.5 pt-0.5">
         <FormatUnderlineTabs active={category} onChange={setCategory} />
 
-        <span className="text-xs text-[var(--mv-muted)] tabular-nums shrink-0 ml-4 select-none">
-          <span className="tabular-nums font-semibold tracking-[-0.04em] text-[var(--mv-text)]">
-            {itemsForFormat.length}
-          </span>{" "}
-          {itemsForFormat.length === 1 ? "title" : "titles"}
-        </span>
+        <div className="hidden md:flex items-center gap-2.5 shrink-0 ml-4">
+          <button
+            type="button"
+            onClick={() => setShowImportModal(true)}
+            aria-label="Import library"
+            title="Import from Letterboxd, Netflix, Goodreads or CSV"
+            className="inline-flex h-8 w-auto px-2.5 items-center justify-center gap-1.5 rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)]/70 text-[11px] font-semibold text-[var(--mv-muted)] hover:border-[#e11d48]/50 hover:text-[var(--mv-text)] transition-colors cursor-pointer"
+          >
+            <FolderInput className="h-3.5 w-3.5 text-[#e11d48]" />
+            <span>Import</span>
+          </button>
+
+          <span className="text-xs text-[var(--mv-muted)] tabular-nums select-none">
+            <span className="tabular-nums font-semibold tracking-[-0.04em] text-[var(--mv-text)]">
+              {itemsForFormat.length}
+            </span>{" "}
+            {itemsForFormat.length === 1 ? "title" : "titles"}
+          </span>
+        </div>
       </div>
 
       {/* ============================================================== */}
@@ -829,6 +849,13 @@ export default function Library({ searchQuery = "" }) {
                         ({inProgressItems.length})
                       </span>
                     </div>
+
+                    <span className="md:hidden text-xs text-[var(--mv-muted)] tabular-nums shrink-0 select-none">
+                      <span className="font-semibold tracking-[-0.04em] text-[var(--mv-text)]">
+                        {itemsForFormat.length}
+                      </span>{" "}
+                      {itemsForFormat.length === 1 ? "title" : "titles"}
+                    </span>
                   </div>
 
                   {/* Horizontal Scrollable Poster Rail */}
@@ -860,6 +887,14 @@ export default function Library({ searchQuery = "" }) {
                         ({plannedItems.length})
                       </span>
                     </div>
+                    {inProgressItems.length === 0 && (
+                      <span className="md:hidden text-xs text-[var(--mv-muted)] tabular-nums shrink-0 select-none">
+                        <span className="font-semibold tracking-[-0.04em] text-[var(--mv-text)]">
+                          {itemsForFormat.length}
+                        </span>{" "}
+                        {itemsForFormat.length === 1 ? "title" : "titles"}
+                      </span>
+                    )}
                   </div>
 
                   {/* Horizontal Scrollable Poster Rail */}

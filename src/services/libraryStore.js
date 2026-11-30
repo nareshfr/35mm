@@ -1119,6 +1119,18 @@ export async function rateItem(id, ratingInput) {
   return updatedItem;
 }
 
+function normalizeChordGenre(rawGenre) {
+  if (typeof rawGenre !== "string") return "";
+  const trimmed = rawGenre.replace(/_/g, " ").trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase().replace(/-/g, " ").replace(/\s+/g, " ");
+  if (lower === "science fiction" || lower === "sci fi" || lower === "scifi") {
+    return "Sci-Fi";
+  }
+  const cleaned = trimmed.replace(/-/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 /**
  * Compute an N x N genre co-occurrence matrix dynamically from watched library items.
  */
@@ -1149,12 +1161,7 @@ export function buildGenreChordMatrix(watchedItems = [], maxGenres = 7) {
     }
 
     const cleaned = Array.from(
-      new Set(
-        raw
-          .map((g) => (typeof g === "string" ? g.replace(/[-_]/g, " ").trim() : ""))
-          .filter(Boolean)
-          .map((g) => g.charAt(0).toUpperCase() + g.slice(1))
-      )
+      new Set(raw.map(normalizeChordGenre).filter(Boolean))
     );
 
     return {

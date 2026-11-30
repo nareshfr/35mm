@@ -65,6 +65,66 @@ function resolveEffectiveFollows(followsRows, currentUserId) {
   return effective;
 }
 
+const TASTE_MATCH_STORAGE_KEY = "35mm_taste_match_cache";
+const tasteMatchCache = new Map();
+
+function getTasteMatchViewerKey() {
+  const sbUser = getActiveSupabaseUser();
+  return sbUser?.id || "guest";
+}
+
+function readTasteMatchStorage() {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = sessionStorage.getItem(TASTE_MATCH_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getCachedFriendTasteMatch(friendId) {
+  if (!friendId) return null;
+  const key = `${getTasteMatchViewerKey()}:${String(friendId)}`;
+  if (tasteMatchCache.has(key)) return tasteMatchCache.get(key);
+  const stored = readTasteMatchStorage();
+  if (typeof stored[key] === "number" && Number.isFinite(stored[key])) {
+    tasteMatchCache.set(key, stored[key]);
+    return stored[key];
+  }
+  return null;
+}
+
+export function cacheFriendTasteMatch(friendId, matchPct) {
+  if (!friendId || typeof matchPct !== "number" || !Number.isFinite(matchPct)) return;
+  const rounded = Math.min(99, Math.max(0, Math.round(matchPct)));
+  const key = `${getTasteMatchViewerKey()}:${String(friendId)}`;
+  const prev = getCachedFriendTasteMatch(friendId);
+  if (prev === rounded) return;
+  tasteMatchCache.set(key, rounded);
+  if (typeof window !== "undefined") {
+    try {
+      const stored = readTasteMatchStorage();
+      stored[key] = rounded;
+      sessionStorage.setItem(TASTE_MATCH_STORAGE_KEY, JSON.stringify(stored));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  emitSocialUpdated();
+}
+
+function normalizeQuickGenre(raw) {
+  const lower = String(raw || "").trim().toLowerCase();
+  if (!lower) return "";
+  if (lower === "science fiction" || lower === "sci-fi" || lower === "sci fi" || lower === "scifi") {
+    return "Sci-Fi";
+  }
+  if (lower === "historical" || lower === "historical drama") return "Historical Drama";
+  if (lower === "anime" || lower === "animation") return "Animation";
+  return lower.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function computeTasteMatchQuick(myLib, theirLib) {
   const mine = Array.isArray(myLib) ? myLib : [];
   const theirs = Array.isArray(theirLib) ? theirLib : [];
@@ -73,10 +133,12 @@ function computeTasteMatchQuick(myLib, theirLib) {
   const buildVec = (items) => {
     const vec = {};
     for (const item of items) {
-      const w = Math.max(0.5, Number(item.rating || 3.5) / 5);
-      const genres = Array.isArray(item.genres) && item.genres.length > 0 ? item.genres : [];
+      const rating = typeof item.rating === "number" && item.rating > 0 ? item.rating : 4.2;
+      const bonus = item.status === "Completed" ? 1.2 : 1.0;
+      const w = rating * bonus;
+      const genres = Array.isArray(item.genres) && item.genres.length > 0 ? item.genres : ["Cinema"];
       for (const g of genres) {
-        const key = String(g).toLowerCase().trim();
+        const key = normalizeQuickGenre(g);
         if (key) vec[key] = (vec[key] || 0) + w;
       }
     }
@@ -85,22 +147,75 @@ function computeTasteMatchQuick(myLib, theirLib) {
 
   const uVec = buildVec(mine);
   const fVec = buildVec(theirs);
-  const keys = new Set([...Object.keys(uVec), ...Object.keys(fVec)]);
-  if (keys.size === 0) return 76;
+  const allKeys = Array.from(new Set([...Object.keys(uVec), ...Object.keys(fVec)]));
+  if (allKeys.length === 0) return 75;
+
+  const top6Names = allKeys
+    .map((g) => ({
+      g,
+      score: (uVec[g] || 0) * (fVec[g] || 0) * 2 + (uVec[g] || 0) + (fVec[g] || 0),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6)
+    .map((x) => x.g);
 
   let dot = 0;
   let magU = 0;
   let magF = 0;
-  keys.forEach((k) => {
+  top6Names.forEach((k) => {
     const u = uVec[k] || 0;
     const f = fVec[k] || 0;
     dot += u * f;
     magU += u * u;
     magF += f * f;
   });
-  if (magU === 0 || magF === 0) return 72;
-  const cosine = dot / (Math.sqrt(magU) * Math.sqrt(magF));
-  return Math.min(98, Math.max(52, Math.round(52 + cosine * 46)));
+  const cosine = magU === 0 || magF === 0 ? 0.5 : dot / (Math.sqrt(magU) * Math.sqrt(magF));
+  return Math.min(99, Math.max(48, Math.round(cosine * 100)));
+}
+
+function isNonSyntheticMediaKey(key) {
+  if (!key) return false;
+  const s = String(key).trim().toLowerCase();
+  return Boolean(s) && !s.includes(":lib-") && !s.startsWith("lib-");
+}
+
+function computeSharedTitles(myLib, theirLib) {
+  const mine = Array.isArray(myLib) ? myLib : [];
+  const theirs = Array.isArray(theirLib) ? theirLib : [];
+  if (mine.length === 0 || theirs.length === 0) return [];
+
+  const myKeys = new Set();
+  const myTitles = new Set();
+  mine.forEach((m) => {
+    const mk = m?.mediaKey || m?.media_key;
+    if (isNonSyntheticMediaKey(mk)) myKeys.add(String(mk).trim().toLowerCase());
+    const t = String(m?.title || "").trim().toLowerCase();
+    if (t) myTitles.add(t);
+  });
+
+  const seen = new Set();
+  const matched = [];
+  theirs.forEach((item) => {
+    if (!item?.title) return;
+    const titleKey = String(item.title).trim().toLowerCase();
+    if (!titleKey || seen.has(titleKey)) return;
+    const mk = item.mediaKey || item.media_key;
+    const hasKeyMatch = isNonSyntheticMediaKey(mk) && myKeys.has(String(mk).trim().toLowerCase());
+    if (hasKeyMatch || myTitles.has(titleKey)) {
+      seen.add(titleKey);
+      matched.push(item);
+    }
+  });
+
+  return matched.sort((a, b) => {
+    const pA = a.poster ? 1 : 0;
+    const pB = b.poster ? 1 : 0;
+    if (pB !== pA) return pB - pA;
+    const fA = a.favorite ? 1 : 0;
+    const fB = b.favorite ? 1 : 0;
+    if (fB !== fA) return fB - fA;
+    return (Number(b.rating) || 0) - (Number(a.rating) || 0);
+  });
 }
 
 function buildLibraryStats(items) {
@@ -147,6 +262,9 @@ function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
 
   const library = Array.isArray(extra.library) ? extra.library : [];
   const favorites = library.filter((m) => m.favorite);
+  const sharedFavorites = Array.isArray(extra.sharedFavorites) ? extra.sharedFavorites : [];
+  const sharedCount =
+    extra.sharedCount !== undefined ? extra.sharedCount : sharedFavorites.length;
 
   return {
     id,
@@ -175,6 +293,8 @@ function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
     mutualFriends: Array.isArray(extra.mutualFriends) ? extra.mutualFriends : [],
     library,
     favorites,
+    sharedFavorites,
+    sharedCount,
     stats: isOwn && !extra.library ? { movies: 0, shows: 0, books: 0, manga: 0 } : buildLibraryStats(library),
     topGenres: extractTopGenresFromLibrary(library, row?.archetype),
     tasteMatch: extra.tasteMatch ?? 78,
@@ -464,7 +584,13 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
 
     const isPrivateLocked = Boolean(row.is_private && !isFol);
     const userLib = isPrivateLocked ? [] : (libByUser.get(row.id) || []);
-    const tasteMatch = isPrivateLocked ? null : computeTasteMatchQuick(myLib, userLib);
+    const cachedMatch = isPrivateLocked ? null : getCachedFriendTasteMatch(row.id);
+    const tasteMatch = isPrivateLocked
+      ? null
+      : cachedMatch !== null
+      ? cachedMatch
+      : computeTasteMatchQuick(myLib, userLib);
+    const sharedFavorites = isPrivateLocked ? [] : computeSharedTitles(myLib, userLib);
 
     return mapSupabaseProfileRow(
       row,
@@ -479,6 +605,8 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
         followedByIds,
         mutualFriends,
         library: userLib,
+        sharedFavorites,
+        sharedCount: sharedFavorites.length,
         tasteMatch,
       }
     );
@@ -509,8 +637,10 @@ function buildMockDirectoryList() {
         handle: f.handle,
       }));
 
+    const cachedMatch = getCachedFriendTasteMatch(u.id);
     return {
       ...u,
+      tasteMatch: cachedMatch !== null ? cachedMatch : u.tasteMatch,
       isFollowing: isFol,
       followsYou,
       isMutual,
@@ -542,6 +672,20 @@ export async function getSocialDirectory() {
   }
 
   const directory = buildMockDirectoryList();
+  try {
+    const myLib = await getLibrary();
+    if (Array.isArray(myLib) && myLib.length > 0) {
+      directory.forEach((u) => {
+        if (Array.isArray(u.library) && u.library.length > 0) {
+          const shared = computeSharedTitles(myLib, u.library);
+          u.sharedFavorites = shared;
+          u.sharedCount = shared.length;
+        }
+      });
+    }
+  } catch {
+    // ignore library load failures in guest directory
+  }
   return {
     following: directory.filter((u) => u.isFollowing),
     suggested: directory.filter((u) => !u.isFollowing),
@@ -699,7 +843,13 @@ export async function getProfile(idOrHandle) {
             ? libRes.data.map(mapDbRowToUiItem)
             : [];
 
-        const tasteMatch = canViewLib ? computeTasteMatchQuick(myLib, mappedLib) : null;
+        const cachedMatch = canViewLib ? getCachedFriendTasteMatch(row.id) : null;
+        const tasteMatch = !canViewLib
+          ? null
+          : cachedMatch !== null
+          ? cachedMatch
+          : computeTasteMatchQuick(myLib, mappedLib);
+        const sharedFavorites = canViewLib ? computeSharedTitles(myLib, mappedLib) : [];
 
         return mapSupabaseProfileRow(
           row,
@@ -712,6 +862,8 @@ export async function getProfile(idOrHandle) {
             followStatus: isFol ? "accepted" : isReq ? "pending" : null,
             followsYou: folYou,
             library: mappedLib,
+            sharedFavorites,
+            sharedCount: sharedFavorites.length,
             tasteMatch,
           }
         );
@@ -751,9 +903,11 @@ export async function getProfile(idOrHandle) {
       ? Boolean(overrides.isPrivate)
       : Boolean(user.isPrivate);
 
+  const cachedMatch = getCachedFriendTasteMatch(user.id);
   const merged = {
     ...user,
     ...overrides,
+    tasteMatch: cachedMatch !== null ? cachedMatch : overrides.tasteMatch ?? user.tasteMatch,
     isPrivate,
     followersCount,
     followingCount,

@@ -8,6 +8,7 @@
 
 import { allMedia } from "../data/mockData";
 import { getLibrary } from "./libraryStore";
+import { cacheFriendTasteMatch } from "./socialService";
 import { TRAKT_CATALOG } from "../lib/trakt";
 import { buildGalaxyGraph } from "../utils/galaxyGraph";
 
@@ -261,6 +262,9 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   });
 
   if (remoteFusion && typeof remoteFusion.overallMatchPct === "number") {
+    if (friend?.id) {
+      cacheFriendTasteMatch(friend.id, remoteFusion.overallMatchPct);
+    }
     return {
       ...remoteFusion,
       friend,
@@ -509,6 +513,10 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     formulaDescription:
       "Calculated from your shared rating history, genre affinity vectors, and media formats.",
   };
+
+  if (friend?.id) {
+    cacheFriendTasteMatch(friend.id, overallMatchPct);
+  }
 
   return {
     friend,

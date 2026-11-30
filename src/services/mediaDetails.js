@@ -448,6 +448,7 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
         ? `${data.number_of_seasons} ${data.number_of_seasons === 1 ? "Season" : "Seasons"}`
         : null,
       totalSeasons: data.number_of_seasons || null,
+      totalEpisodes: data.number_of_episodes || null,
       seasonEpisodeCounts:
         Object.keys(seasonEpisodeCounts).length > 0 ? seasonEpisodeCounts : null,
       cast: cast.length > 0 ? cast : null,
@@ -704,6 +705,7 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
     totalUnits: resolvedTotalUnits,
     unitType: localEnriched?.unitType || (category === "Books" ? "p" : category === "Manga" ? "Ch" : "Ep"),
     totalSeasons: isReading ? null : liveTmdb?.totalSeasons || localEnriched?.totalSeasons || candidate.totalSeasons || null,
+    totalEpisodes: isReading ? null : liveTmdb?.totalEpisodes || localEnriched?.totalEpisodes || candidate.totalEpisodes || null,
     seasonEpisodeCounts: isReading ? null : liveTmdb?.seasonEpisodeCounts || localEnriched?.seasonEpisodeCounts || null,
     watchedEpisodes: isReading ? null : userItem?.watchedEpisodes || null,
     // Tracking state

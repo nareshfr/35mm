@@ -496,29 +496,55 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
 
           {/* Bottom Row: Shared posters + Taste Fusion button */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex items-center gap-2 min-w-0">
-              {!isLockedPrivate && person.sharedFavorites && person.sharedFavorites.length > 0 ? (
-                <div className="flex -space-x-1.5 overflow-hidden">
-                  {person.sharedFavorites.slice(0, 4).map((fav) => (
-                    <img
-                      key={fav.title}
-                      src={sanitizeImageUrl(fav.poster) || FALLBACK_POSTER}
-                      alt={fav.title}
-                      title={fav.title}
-                      className="inline-block h-8 w-6 rounded-md border border-[var(--mv-card)] object-cover shadow-xs transition-transform duration-200 hover:scale-110"
-                      onError={(e) => {
-                        e.currentTarget.src = FALLBACK_POSTER;
-                      }}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="h-8 w-6 rounded-md border border-dashed border-[var(--mv-border)]" />
-              )}
-              <span className="text-[11px] font-medium text-[var(--mv-muted)] tabular-nums truncate">
-                {isLockedPrivate ? "Locked" : `${person.sharedFavorites?.length ?? 0} shared`}
-              </span>
-            </div>
+            {(() => {
+              const sharedList =
+                !isLockedPrivate && Array.isArray(person.sharedFavorites)
+                  ? person.sharedFavorites
+                  : [];
+              const sharedCount =
+                !isLockedPrivate
+                  ? Number(person.sharedCount ?? sharedList.length ?? 0)
+                  : 0;
+
+              if (isLockedPrivate) {
+                return (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="h-8 w-6 rounded-md border border-dashed border-[var(--mv-border)]" />
+                    <span className="text-[11px] font-medium text-[var(--mv-muted)] tabular-nums truncate">
+                      Locked
+                    </span>
+                  </div>
+                );
+              }
+
+              if (sharedCount > 0) {
+                return (
+                  <div className="flex items-center gap-2 min-w-0">
+                    {sharedList.length > 0 && (
+                      <div className="flex -space-x-1.5 overflow-hidden">
+                        {sharedList.slice(0, 4).map((fav) => (
+                          <img
+                            key={fav.title}
+                            src={sanitizeImageUrl(fav.poster) || FALLBACK_POSTER}
+                            alt={fav.title}
+                            title={fav.title}
+                            className="inline-block h-8 w-6 rounded-md border border-[var(--mv-card)] object-cover shadow-xs transition-transform duration-200 hover:scale-110"
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_POSTER;
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <span className="text-[11px] font-medium text-[var(--mv-muted)] tabular-nums truncate">
+                      {sharedCount} shared
+                    </span>
+                  </div>
+                );
+              }
+
+              return <div />;
+            })()}
 
             {!isLockedPrivate && (
               <button

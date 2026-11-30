@@ -162,36 +162,124 @@ function parseLetterboxd(rows, headers, options = {}) {
     });
 }
 
-function parseNetflix(rows) {
-  const showsSeen = new Map();
-  const movies = [];
+function parseNetflixSeasonToken(segment) {
+  const s = String(segment || "").trim();
+  if (!s) return null;
+  const numMatch = s.match(/^(?:season|series|part|volume|vol\.?|book)\s+(\d+)$/i);
+  if (numMatch) {
+    const n = parseInt(numMatch[1], 10);
+    return Number.isFinite(n) && n > 0 ? n : 1;
+  }
+  if (/^limited\s+series$/i.test(s)) return 1;
+  return null;
+}
 
+function addNetflixEpisode(showsMap, showTitle, seasonNumber, episodeTitle, date) {
+  const cleanShow = String(showTitle || "").trim();
+  if (!cleanShow) return;
+  const key = cleanShow.toLowerCase();
+  const sNum = Math.max(1, parseInt(seasonNumber, 10) || 1);
+  const cleanEp = String(episodeTitle || "").trim();
+
+  let entry = showsMap.get(key);
+  if (!entry) {
+    entry = {
+      title: cleanShow,
+      category: "Shows",
+      status: "In Progress",
+      year: null,
+      rating: null,
+      completedAt: null,
+      latestWatchedDate: null,
+      episodes: [],
+      _epIndexByKey: new Map(),
+      source: "netflix",
+    };
+    showsMap.set(key, entry);
+  }
+
+  if (date && (!entry.latestWatchedDate || date > entry.latestWatchedDate)) {
+    entry.latestWatchedDate = date;
+  }
+
+  const epKey = cleanEp
+    ? `${sNum}::${cleanEp.toLowerCase()}`
+    : `${sNum}::__row_${entry.episodes.length}`;
+  const existingIdx = entry._epIndexByKey.get(epKey);
+  if (existingIdx !== undefined) {
+    const prevEp = entry.episodes[existingIdx];
+    if (date && (!prevEp.date || date > prevEp.date)) {
+      prevEp.date = date;
+    }
+    return;
+  }
+
+  entry._epIndexByKey.set(epKey, entry.episodes.length);
+  entry.episodes.push({
+    seasonNumber: sNum,
+    episodeTitle: cleanEp,
+    date: date || null,
+  });
+}
+
+function parseNetflix(rows) {
+  const showsMap = new Map();
+  const pendingRows = [];
+  const prefixCounts = new Map();
+
+  // Pass 1: Pattern A (Show: Season X / Part X / Volume X / Limited Series: EpisodeTitle)
   rows.forEach((r) => {
     const raw = (r.title || "").trim();
     if (!raw) return;
-    const completedAt = normalizeImportDate(r.date || "");
+    const watchedDate = normalizeImportDate(r.date || "");
+    const parts = raw
+      .split(":")
+      .map((p) => p.trim())
+      .filter(Boolean);
 
-    // Detect "Show Title: Season X: Episode" or "Show Title: Limited Series: Episode"
-    const parts = raw.split(":").map((p) => p.trim());
-    const looksLikeShowSeason =
-      parts.length >= 3 ||
-      (parts.length === 2 &&
-        /^(season|series|part|volume|book|chapter|limited series)\b/i.test(parts[1]));
-
-    if (looksLikeShowSeason && parts[0]) {
-      const showTitle = parts[0];
-      const existing = showsSeen.get(showTitle.toLowerCase());
-      if (!existing || (completedAt && (!existing.completedAt || completedAt > existing.completedAt))) {
-        showsSeen.set(showTitle.toLowerCase(), {
-          title: showTitle,
-          category: "Shows",
-          status: "Completed",
-          year: null,
-          rating: null,
-          completedAt,
-          source: "netflix",
-        });
+    if (parts.length >= 3) {
+      const s1 = parseNetflixSeasonToken(parts[1]);
+      if (s1 !== null) {
+        addNetflixEpisode(showsMap, parts[0], s1, parts.slice(2).join(": "), watchedDate);
+        return;
       }
+      if (parts.length >= 4) {
+        const s2 = parseNetflixSeasonToken(parts[2]);
+        if (s2 !== null) {
+          addNetflixEpisode(
+            showsMap,
+            `${parts[0]}: ${parts[1]}`,
+            s2,
+            parts.slice(3).join(": "),
+            watchedDate
+          );
+          return;
+        }
+      }
+    }
+
+    if (parts.length === 2 && /^(?:season|series|limited\s+series)\b/i.test(parts[1])) {
+      const s1 = parseNetflixSeasonToken(parts[1]) || 1;
+      addNetflixEpisode(showsMap, parts[0], s1, "", watchedDate);
+      return;
+    }
+
+    if (parts.length >= 2 && parts[0]) {
+      const prefixKey = parts[0].toLowerCase();
+      prefixCounts.set(prefixKey, (prefixCounts.get(prefixKey) || 0) + 1);
+    }
+    pendingRows.push({ raw, parts, watchedDate });
+  });
+
+  // Pass 2: Pattern B (2+ rows sharing "Prefix: SubTitle" -> group as Shows S1; single row -> Movies)
+  const movies = [];
+  pendingRows.forEach(({ raw, parts, watchedDate }) => {
+    const prefixKey = parts.length >= 2 && parts[0] ? parts[0].toLowerCase() : null;
+    const sharedPrefix =
+      prefixKey && ((prefixCounts.get(prefixKey) || 0) >= 2 || showsMap.has(prefixKey));
+
+    if (sharedPrefix) {
+      addNetflixEpisode(showsMap, parts[0], 1, parts.slice(1).join(": "), watchedDate);
     } else {
       movies.push({
         title: raw,
@@ -199,13 +287,111 @@ function parseNetflix(rows) {
         status: "Completed",
         year: null,
         rating: null,
-        completedAt,
+        completedAt: watchedDate,
+        latestWatchedDate: watchedDate,
         source: "netflix",
       });
     }
   });
 
-  return [...movies, ...showsSeen.values()];
+  const shows = Array.from(showsMap.values()).map((entry) => {
+    const { _epIndexByKey, ...rest } = entry;
+    void _epIndexByKey;
+    return {
+      ...rest,
+      episodeCount: rest.episodes.length,
+    };
+  });
+
+  return [...movies, ...shows];
+}
+
+function normalizeEpisodeTitle(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function stripEpisodePrefix(str) {
+  return normalizeEpisodeTitle(str)
+    .replace(/^(?:episode|ep|chapter|part)\s*\d+\s*/, "")
+    .trim();
+}
+
+/**
+ * Match Netflix episode entries for a single season against TMDB season episodes.
+ * Falls back to marking sequential episodes [1..count] for any unmatched rows.
+ */
+export function matchNetflixSeasonEpisodes(netflixEpisodes = [], tmdbEpisodes = []) {
+  const matched = new Set();
+  let unmatchedCount = 0;
+
+  const tmdbList = Array.isArray(tmdbEpisodes) ? tmdbEpisodes : [];
+
+  netflixEpisodes.forEach((row) => {
+    const rawN = normalizeEpisodeTitle(row?.episodeTitle);
+    const strippedN = stripEpisodePrefix(row?.episodeTitle);
+    let hit = null;
+
+    if (rawN && tmdbList.length > 0) {
+      hit =
+        tmdbList.find((ep) => normalizeEpisodeTitle(ep.title) === rawN) ||
+        (strippedN
+          ? tmdbList.find((ep) => stripEpisodePrefix(ep.title) === strippedN)
+          : null) ||
+        tmdbList.find((ep) => {
+          const tRaw = normalizeEpisodeTitle(ep.title);
+          const tStripped = stripEpisodePrefix(ep.title);
+          return (
+            (rawN.length >= 4 && (tRaw.includes(rawN) || rawN.includes(tRaw))) ||
+            (strippedN.length >= 4 &&
+              tStripped.length >= 4 &&
+              (tStripped.includes(strippedN) || strippedN.includes(tStripped)))
+          );
+        });
+
+      if (!hit) {
+        const epNumMatch = String(row?.episodeTitle || "")
+          .trim()
+          .match(/^(?:episode|ep\.?)\s*(\d+)$/i);
+        if (epNumMatch) {
+          const num = parseInt(epNumMatch[1], 10);
+          hit = tmdbList.find((ep) => Number(ep.episodeNumber) === num) || null;
+        }
+      }
+    }
+
+    if (hit && Number(hit.episodeNumber) > 0) {
+      matched.add(Number(hit.episodeNumber));
+    } else {
+      unmatchedCount += 1;
+    }
+  });
+
+  if (unmatchedCount > 0) {
+    const totalCap =
+      tmdbList.length > 0
+        ? tmdbList.length
+        : Math.max(matched.size + unmatchedCount, netflixEpisodes.length);
+
+    if (matched.size === 0) {
+      const count = Math.min(netflixEpisodes.length, totalCap);
+      for (let e = 1; e <= count; e++) {
+        matched.add(e);
+      }
+    } else {
+      let remaining = unmatchedCount;
+      for (let e = 1; e <= totalCap && remaining > 0; e++) {
+        if (!matched.has(e)) {
+          matched.add(e);
+          remaining -= 1;
+        }
+      }
+    }
+  }
+
+  return Array.from(matched).sort((a, b) => a - b);
 }
 
 function parseGoodreads(rows) {

@@ -180,6 +180,14 @@ export default function App() {
   };
 
   const handleViewFriend = (id) => {
+    const session = getSession();
+    const ownId = session?.user?.id || null;
+    if (!id || (ownId && id === ownId)) {
+      setViewedFriendId(null);
+      setActivePage("Profile");
+      syncBrowserUrl("Profile", {});
+      return;
+    }
     setViewedFriendId(id);
     setActivePage("Profile");
     syncBrowserUrl("Profile", { friendId: id });

@@ -1,13 +1,17 @@
 import { useState, useEffect, useCallback } from "react";
+import { FolderInput, Settings } from "lucide-react";
 import SmoothScroll from "./SmoothScroll";
 import Sidebar from "./sidebar";
 import Searchbar from "./Searchbar";
 import BrandLogo from "./BrandLogo";
-import AppearanceMenu from "./AppearanceMenu";
+import GalaxyIcon from "./GalaxyIcon";
+import EditProfileModal from "./EditProfileModal";
 import Toast from "./Toast";
 import MediaDetailDrawer from "./MediaDetailDrawer";
 import CinemaSprite from "./CinemaSprite";
 import { OPEN_MEDIA_EVENT } from "../services/mediaDetails";
+import { getProfile, subscribeSocial } from "../services/socialService";
+import { subscribeAuth } from "../services/authService";
 
 export default function Layout({
   activePage,
@@ -21,15 +25,68 @@ export default function Layout({
   onViewUser,
   children,
 }) {
-  const [, setFontKey] = useState("helvetica");
   const [toast, setToast] = useState(null);
   const [activeMediaDetail, setActiveMediaDetail] = useState(null);
   const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
   const [isDesktopSpriteOpen, setIsDesktopSpriteOpen] = useState(false);
   const [desktopSummonSignal, setDesktopSummonSignal] = useState(0);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsUser, setSettingsUser] = useState(null);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 768 : true
   );
+
+  // Boot persisted theme & typography on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const root = document.documentElement;
+    const savedTheme =
+      localStorage.getItem("mv-theme") ||
+      (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    if (activePage !== "Galaxy") {
+      root.setAttribute("data-theme", savedTheme);
+      if (savedTheme === "dark") root.classList.add("dark");
+      else root.classList.remove("dark");
+    }
+
+    const savedFont = localStorage.getItem("mv-font") || "helvetica";
+    root.setAttribute("data-font", savedFont);
+    if (savedFont === "babygirl" && "fonts" in document) {
+      Promise.all([
+        document.fonts.load('1em "212 Baby Girl"'),
+        document.fonts.load('1em "SF Pro Display"'),
+      ]).catch(() => {});
+    }
+  }, [activePage]);
+
+  // Keep own profile warm for unified Settings modal
+  useEffect(() => {
+    let active = true;
+    const loadProfile = () => {
+      getProfile()
+        .then((prof) => {
+          if (active && prof) setSettingsUser(prof);
+        })
+        .catch(() => {});
+    };
+    loadProfile();
+    const unsubSocial = subscribeSocial(loadProfile);
+    const unsubAuth = subscribeAuth(loadProfile);
+    return () => {
+      active = false;
+      unsubSocial();
+      unsubAuth();
+    };
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    setShowSettingsModal(true);
+    getProfile()
+      .then((prof) => {
+        if (prof) setSettingsUser(prof);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -86,8 +143,11 @@ export default function Layout({
   }, []);
 
   const isGalaxy = activePage === "Galaxy";
-  const hideMobileSearch = activePage === "Galaxy" || activePage === "Taste Fusion";
+  const hideMobileSearch =
+    activePage === "Galaxy" || activePage === "Taste Fusion" || activePage === "Wrap";
   const compactMobileSearch = activePage === "My Library" || activePage === "Profile";
+  const isMobileLibrary = activePage === "My Library";
+  const isMobileOwnProfile = activePage === "Profile" && navActivePage === "Profile";
 
   // Force Dark-Mode chrome across the entire app while on the Galaxy page
   useEffect(() => {
@@ -184,9 +244,9 @@ export default function Layout({
               />
             </div>
 
-            {/* Frosted-Glass Search Pill centered on desktop, context-aware on mobile */}
+            {/* Frosted-Glass Search Pill centered on desktop, 3-icon mobile rhythm (Search leftmost) */}
             <div
-              className={`pointer-events-auto flex-1 min-w-0 justify-end md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md lg:max-w-[492px] md:w-full md:mx-auto md:justify-center md:items-center md:gap-2 ${
+              className={`pointer-events-auto flex-1 min-w-0 justify-end items-center gap-2 md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md lg:max-w-[492px] md:w-full md:mx-auto md:justify-center ${
                 hideMobileSearch ? "hidden md:flex" : "flex"
               }`}
             >
@@ -198,6 +258,42 @@ export default function Layout({
                 mobileCompact={compactMobileSearch}
                 className="md:flex-1 md:min-w-0"
               />
+
+              {(isMobileLibrary || isMobileOwnProfile) && (
+                <button
+                  type="button"
+                  onClick={() => onPageChange?.("Galaxy")}
+                  aria-label="Taste Galaxy"
+                  title="Explore in 3D Galaxy"
+                  className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+                >
+                  <GalaxyIcon className="h-4 w-4" />
+                </button>
+              )}
+
+              {isMobileLibrary && (
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent("35mm:open-import-library"))}
+                  aria-label="Import library"
+                  title="Import from Letterboxd, Netflix, Goodreads or CSV"
+                  className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+                >
+                  <FolderInput className="h-4 w-4 text-[#e11d48]" />
+                </button>
+              )}
+
+              {isMobileOwnProfile && (
+                <button
+                  type="button"
+                  onClick={handleOpenSettings}
+                  aria-label="Settings"
+                  title="Settings"
+                  className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -239,12 +335,17 @@ export default function Layout({
               </button>
             </div>
 
-            {/* Global Appearance Menu (desktop only) */}
+            {/* Global Single Settings Button (desktop only, across all pages) */}
             <div className="pointer-events-auto hidden md:flex items-center justify-end shrink-0 md:ml-auto">
-              <AppearanceMenu
-                onFontChange={setFontKey}
-                onLogout={onLogout}
-              />
+              <button
+                type="button"
+                onClick={handleOpenSettings}
+                aria-label="Settings"
+                title="Settings"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.06] dark:border-white/[0.09] bg-black/[0.05] dark:bg-white/[0.07] text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-black/20 dark:hover:border-white/25 transition-all duration-150 active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </header>
@@ -268,6 +369,20 @@ export default function Layout({
           initialMedia={activeMediaDetail}
           onClose={() => setActiveMediaDetail(null)}
           onToast={handleToast}
+        />
+      )}
+
+      {showSettingsModal && settingsUser && (
+        <EditProfileModal
+          key={`${settingsUser.id || "own"}:${settingsUser.handle || ""}`}
+          isOpen={showSettingsModal}
+          user={settingsUser}
+          onClose={() => setShowSettingsModal(false)}
+          onLogout={onLogout}
+          onSave={(updated) => {
+            if (updated) setSettingsUser((prev) => ({ ...(prev || {}), ...updated }));
+            setShowSettingsModal(false);
+          }}
         />
       )}
     </div>

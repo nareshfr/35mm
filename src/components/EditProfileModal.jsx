@@ -33,6 +33,14 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
     return "dark";
   });
 
+  const [font, setFont] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("mv-font");
+      if (saved === "helvetica" || saved === "babygirl") return saved;
+    }
+    return "helvetica";
+  });
+
   useEffect(() => {
     const handleExternalTheme = (e) => {
       const next = e?.detail;
@@ -40,9 +48,36 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
         setTheme(next);
       }
     };
+    const handleExternalFont = (e) => {
+      const next = e?.detail;
+      if (next === "helvetica" || next === "babygirl") {
+        setFont(next);
+      }
+    };
     window.addEventListener("mv-theme-changed", handleExternalTheme);
-    return () => window.removeEventListener("mv-theme-changed", handleExternalTheme);
+    window.addEventListener("mv-font-changed", handleExternalFont);
+    return () => {
+      window.removeEventListener("mv-theme-changed", handleExternalTheme);
+      window.removeEventListener("mv-font-changed", handleExternalFont);
+    };
   }, []);
+
+  const handleFontChange = (nextFont) => {
+    setFont(nextFont);
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-font", nextFont);
+      if (nextFont === "babygirl" && "fonts" in document) {
+        Promise.all([
+          document.fonts.load('1em "212 Baby Girl"'),
+          document.fonts.load('1em "SF Pro Display"'),
+        ]).catch(() => {});
+      }
+    }
+    if (typeof window !== "undefined") {
+      localStorage.setItem("mv-font", nextFont);
+      window.dispatchEvent(new CustomEvent("mv-font-changed", { detail: nextFont }));
+    }
+  };
 
   const handleThemeChange = (nextTheme) => {
     setTheme(nextTheme);
@@ -229,15 +264,20 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
         onClose={() => setShowImportModal(false)}
       />
       <div
+        data-lenis-prevent
         onClick={onClose}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
       >
         <div
+          data-lenis-prevent
           onClick={(e) => e.stopPropagation()}
           className="relative flex flex-col max-w-lg w-full max-h-[88dvh] overflow-hidden rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] shadow-2xl"
         >
           <form onSubmit={handleSubmit} className="flex flex-1 min-h-0 flex-col">
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+            <div
+              data-lenis-prevent
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+            >
               {/* Top Full-Bleed Cover Banner */}
               <div className="relative h-32 sm:h-36 w-full overflow-hidden bg-gradient-to-br from-[#1c1318] via-[#120d10] to-[#0a0809]">
             {safeBannerUrl && !bannerImgFailed && (
@@ -442,7 +482,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                 <button
                   type="button"
                   onClick={() => handleThemeChange("dark")}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none ${
                     theme === "dark"
                       ? "bg-[#e11d48] text-white shadow-2xs"
                       : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
@@ -454,7 +494,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                 <button
                   type="button"
                   onClick={() => handleThemeChange("light")}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none ${
                     theme === "light"
                       ? "bg-[#e11d48] text-white shadow-2xs"
                       : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
@@ -463,6 +503,32 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                   <Sun className="h-3 w-3" />
                   <span>Light</span>
                 </button>
+              </div>
+            </div>
+
+            {/* Inline Font Row */}
+            <div className="flex items-center justify-between py-2 border-b border-[var(--mv-border)]/60">
+              <span className="text-xs font-semibold text-[var(--mv-text)]">
+                Font
+              </span>
+              <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--mv-border)] bg-[var(--mv-bg)] p-0.5">
+                {[
+                  { id: "helvetica", label: "Helvetica Neue" },
+                  { id: "babygirl", label: "212 + SF Pro" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleFontChange(opt.id)}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none ${
+                      font === opt.id
+                        ? "bg-[#e11d48] text-white shadow-2xs"
+                        : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -528,63 +594,64 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                 {saveError}
               </p>
             )}
-
-                {/* Account Management Row */}
-                <div className="flex items-center justify-between pt-2 border-t border-[var(--mv-border)]/60 text-[11px]">
-                  {onLogout ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onLogout();
-                      }}
-                      className="inline-flex items-center gap-1 font-medium text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-colors cursor-pointer"
-                    >
-                      <LogOut className="h-3 w-3" />
-                      <span>Sign out</span>
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setShowImportModal(true)}
-                    className="inline-flex items-center gap-1 font-medium text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-colors cursor-pointer"
-                  >
-                    <FolderInput className="h-3 w-3" />
-                    <span>Import library</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteConfirmText("");
-                      setDeleteStep(1);
-                    }}
-                    className="font-medium text-[var(--mv-muted)] hover:text-rose-500 transition-colors cursor-pointer"
-                  >
-                    Delete account
-                  </button>
-                </div>
               </div>
             </div>
 
             {/* Pinned Non-Scrolling Bottom Action Bar */}
-            <div className="shrink-0 flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-black/[0.08] dark:border-white/10 bg-[var(--mv-card)]">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-8 px-3.5 text-xs font-medium rounded-xl border border-[var(--mv-border)] text-[var(--mv-text)] hover:bg-[var(--mv-bg)] transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex items-center gap-1.5 h-8 px-4 text-xs font-semibold rounded-xl bg-[#e11d48] hover:bg-[#be123c] text-white shadow-sm active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
-              >
-                <Check className="h-3.5 w-3.5" />
-                <span>{isSaving ? "Saving..." : "Save"}</span>
-              </button>
+            <div className="shrink-0 space-y-2.5 px-5 py-3 border-t border-black/[0.08] dark:border-white/10 bg-[var(--mv-card)]">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px]">
+                {onLogout ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onLogout();
+                    }}
+                    className="inline-flex items-center gap-1 font-medium text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-colors cursor-pointer"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    <span>Sign out</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(true)}
+                  className="inline-flex items-center gap-1 font-medium text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-colors cursor-pointer"
+                >
+                  <FolderInput className="h-3 w-3" />
+                  <span>Import library</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteConfirmText("");
+                    setDeleteStep(1);
+                  }}
+                  className="font-medium text-[var(--mv-muted)] hover:text-rose-500 transition-colors cursor-pointer"
+                >
+                  Delete account
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--mv-border)]/50">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-8 px-3.5 text-xs font-medium rounded-xl border border-[var(--mv-border)] text-[var(--mv-text)] hover:bg-[var(--mv-bg)] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="inline-flex items-center gap-1.5 h-8 px-4 text-xs font-semibold rounded-xl bg-[#e11d48] hover:bg-[#be123c] text-white shadow-sm active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{isSaving ? "Saving..." : "Save"}</span>
+                </button>
+              </div>
             </div>
           </form>
         </div>

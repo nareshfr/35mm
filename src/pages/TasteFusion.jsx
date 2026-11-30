@@ -389,6 +389,40 @@ export default function TasteFusion({
     !currentFriend || isLockedPrivate
       ? null
       : effectiveFusionResult?.overallMatchPct ?? null;
+
+  const [animatedMatchPct, setAnimatedMatchPct] = useState(0);
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  useEffect(() => {
+    if (overallMatchPct === null || prefersReducedMotion) return undefined;
+    const target = Math.max(0, Math.round(Number(overallMatchPct) || 0));
+    const DURATION_MS = 750;
+    let rafId = 0;
+    let startTime = null;
+
+    const tick = (now) => {
+      if (startTime === null) startTime = now;
+      const t = Math.min(1, (now - startTime) / DURATION_MS);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setAnimatedMatchPct(Math.round(target * eased));
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [currentFriend?.id, overallMatchPct, prefersReducedMotion]);
+
+  const displayedMatchPct =
+    overallMatchPct === null
+      ? null
+      : prefersReducedMotion
+      ? Math.round(Number(overallMatchPct) || 0)
+      : animatedMatchPct;
   const formatMatches = effectiveFusionResult?.formatMatches || EMPTY_OBJ;
   const explainability = effectiveFusionResult?.explainability || EMPTY_OBJ;
   const shelves = effectiveFusionResult?.shelves || EMPTY_OBJ;
@@ -898,16 +932,13 @@ export default function TasteFusion({
             </h1>
           </div>
 
-          {/* Row 2: Wide Display Match % + TASTE MATCH */}
+          {/* Row 2: Unbounded Display Match % + TASTE MATCH */}
           <div className="flex flex-wrap items-baseline gap-3 pt-1">
             <span
-              className="text-5xl sm:text-6xl font-black tracking-tight tabular-nums leading-none text-[var(--mv-text)]"
-              style={{
-                fontFamily:
-                  '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif',
-              }}
+              className="text-5xl sm:text-6xl font-bold tracking-[-0.03em] tabular-nums leading-none text-[var(--mv-text)]"
+              style={{ fontFamily: "'Unbounded', sans-serif" }}
             >
-              {overallMatchPct !== null ? `${overallMatchPct}%` : "—"}
+              {displayedMatchPct !== null ? `${displayedMatchPct}%` : "—"}
             </span>
             <span className="font-space-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#e11d48]">
               TASTE MATCH
