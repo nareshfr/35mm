@@ -181,6 +181,7 @@ Supported action types:
 7. "set_theme": switch appearance mode ("turn to dark mode", "switch to light mode", "go light", "enable dark theme", "toggle theme"). Set "theme" to "dark", "light", or "toggle".
 8. "chat": concise conversational reply ONLY when no library/navigation/theme/recommendation action applies. Use "recommendations": [] for non-recommend actions.
    - Answer personal library/archive questions concretely using exact titles, ratings, and genre shares from `lovedTitles`, `dislikedTitles`, `topGenres`, and `libraryTitles` (e.g., "Your top-rated show is Dark (4.9★), followed by Breaking Bad (5.0★)."). NEVER use vague filler like "this is your most rated show" or "you have a few favorites".
+   - For trivia or factual questions about movies, shows, actors, directors, or soundtracks, only state facts you are confident about — never guess or mix up shows, songs, or artists.
 
 Multi-title rule: ALWAYS split multi-title requests into separate sequential actions—one action per title.
 Example: "add chennai express and laila majnu to watchlist" -> two actions:
@@ -562,7 +563,7 @@ def _generate_with_model(client: Any, types_mod: Any, model_name: str, prompt: s
             system_instruction=_AGENT_SYSTEM_INSTRUCTION,
             response_mime_type="application/json",
             response_schema=AssistantResponse,
-            temperature=0.8,
+            temperature=0.3,
         ),
     )
 
@@ -588,28 +589,30 @@ _CACHED_GROQ_MODEL: Optional[str] = None
 
 def _rank_groq_model(model_id: str) -> tuple[int, int, str]:
     low = model_id.lower()
+
+    # Prioritize large smart reasoning/flagship models BEFORE smaller fallbacks
+    if any(tok in low for tok in ("70b", "120b", "maverick", "qwen-32b", "gpt-oss")):
+        tier = 0
+    elif any(tok in low for tok in ("scout", "32b")):
+        tier = 1
+    elif "8b" not in low:
+        tier = 2
+    else:
+        tier = 3
+
+    # Secondary family tie-breaker within the same size tier
     if "llama-4" in low or "llama4" in low:
         family_rank = 0
     elif "llama-3" in low or "llama3" in low:
         family_rank = 1
     elif "qwen" in low:
         family_rank = 2
-    elif "mixtral" in low:
+    elif "gpt-oss" in low:
         family_rank = 3
     else:
         family_rank = 4
 
-    # Within a family, prefer stronger general chat variants
-    if "70b" in low or "maverick" in low or "versatile" in low:
-        size_rank = 0
-    elif "32b" in low or "scout" in low or "90b" in low:
-        size_rank = 1
-    elif "instant" in low or "8b" in low:
-        size_rank = 2
-    else:
-        size_rank = 3
-
-    return (family_rank, size_rank, low)
+    return (tier, family_rank, low)
 
 
 def get_groq_model(client: Any) -> str:
@@ -647,6 +650,24 @@ def get_groq_model(client: Any) -> str:
         _CACHED_GROQ_MODEL = candidates[0]
         print("[35mm Agent] Using Groq model:", _CACHED_GROQ_MODEL)
         return _CACHED_GROQ_MODEL
+
+
+def _warm_groq_model_on_startup() -> None:
+    """Probe and print the active Groq model once on startup when GROQ_API_KEY is configured."""
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        return
+    try:
+        from groq import Groq
+
+        client = Groq(api_key=api_key, timeout=5.0)
+        get_groq_model(client)
+    except Exception as exc:
+        print("[35mm Agent] Groq startup model check skipped:", type(exc).__name__, exc)
+
+
+if os.getenv("GROQ_API_KEY", "").strip() and "PYTEST_CURRENT_TEST" not in os.environ:
+    threading.Thread(target=_warm_groq_model_on_startup, daemon=True).start()
 
 
 def _is_not_found_error(exc: Exception) -> bool:
@@ -707,7 +728,7 @@ def _call_groq_sync(api_key: str, prompt: str) -> AssistantResponse:
             {"role": "user", "content": prompt},
         ],
         response_format={"type": "json_object"},
-        temperature=0.6,
+        temperature=0.3,
     )
     raw_text = (completion.choices[0].message.content or "").strip()
     if not raw_text:
