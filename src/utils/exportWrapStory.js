@@ -27,7 +27,7 @@ function loadCorsImage(src) {
 
     const timer = setTimeout(() => {
       resolve(null);
-    }, 4000);
+    }, 10000);
 
     img.onload = () => {
       clearTimeout(timer);
@@ -125,14 +125,57 @@ function drawTypographicFallback(ctx, x, y, w, h, title, genre, accentColor, bgF
   ctx.restore();
 }
 
+const MONTH_SHORT_UPPER = [
+  "JAN",
+  "FEB",
+  "MAR",
+  "APR",
+  "MAY",
+  "JUN",
+  "JUL",
+  "AUG",
+  "SEP",
+  "OCT",
+  "NOV",
+  "DEC",
+];
+
+function getCollageColumns(count) {
+  if (count <= 9) return 3;
+  if (count <= 16) return 4;
+  if (count <= 30) return 5;
+  return 6;
+}
+
+function drawCoverImage(ctx, img, x, y, w, h) {
+  const imgRatio = (img.naturalWidth || img.width || 2) / (img.naturalHeight || img.height || 3);
+  const boxRatio = w / (h || 1);
+  let drawW = w;
+  let drawH = h;
+  let drawX = x;
+  let drawY = y;
+
+  if (imgRatio > boxRatio) {
+    drawH = h;
+    drawW = h * imgRatio;
+    drawX = x - (drawW - w) / 2;
+  } else {
+    drawW = w;
+    drawH = w / (imgRatio || 1);
+    drawY = y - (drawH - h) / 2;
+  }
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+}
+
 /**
- * Main Story Exporter: renders 1080×1920 Canvas with Indie-Zine Aesthetics
+ * Main Story Exporter: renders 1080×1920 Canvas with Editorial Cinema Aesthetics
  */
 export async function exportWrapStory({
   wrapData,
   selectedTitles = [],
-  template = "archive", // 'archive' | 'dusk' | 'zine'
+  template = "archive", // 'archive' | 'dusk' | 'collage'
   gridSize = 9, // 4 | 6 | 9
+  storyTitleCount = null,
   showRating = false,
   mode = "download", // 'download' | 'share'
   returnBlob = false,
@@ -140,9 +183,23 @@ export async function exportWrapStory({
 }) {
   if (typeof document === "undefined") return false;
 
-  // 1. Ensure editorial fonts are ready
+  const OBVIOUSLY_FONT =
+    '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif';
+  const SANS_FONT =
+    "'Helvetica Neue', -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+  const MONO_FONT = "'Space Mono', monospace";
+  const PINYON_FONT = "'Pinyon Script', cursive";
+
+  // 1. Ensure editorial fonts (including Pinyon Script & Obviously Wide) are ready
   try {
     await document.fonts?.ready;
+    if (document.fonts?.load) {
+      await Promise.allSettled([
+        document.fonts.load(`italic 900 96px ${OBVIOUSLY_FONT}`),
+        document.fonts.load(`96px ${PINYON_FONT}`),
+        document.fonts.load(`700 22px ${MONO_FONT}`),
+      ]);
+    }
   } catch {
     // proceed
   }
@@ -154,8 +211,16 @@ export async function exportWrapStory({
   if (!ctx) return false;
 
   // Resolve target posters
-  const rawList = selectedTitles.length > 0 ? selectedTitles : wrapData.topTitles || [];
-  const targetPosters = rawList.slice(0, gridSize);
+  const rawList =
+    template === "collage"
+      ? selectedTitles.length > 0
+        ? selectedTitles
+        : wrapData.allTitles || wrapData.topTitles || []
+      : selectedTitles.length > 0
+      ? selectedTitles
+      : wrapData.topTitles || [];
+  const targetPosters =
+    template === "collage" ? rawList.slice(0, 60) : rawList.slice(0, gridSize);
 
   // Preload images safely
   const loadedImages = await Promise.all(
@@ -166,12 +231,6 @@ export async function exportWrapStory({
   const shortYear = String(periodYear).slice(-2);
   const monthNum = wrapData.month ? String(wrapData.month).padStart(2, "0") : "11";
   const userHandle = wrapData.user?.handle || "@curator";
-
-  const OBVIOUSLY_FONT =
-    '"obviously-wide", "Obviously Wide", "Obviously Wide Super Italic", "obviously", sans-serif';
-  const SANS_FONT =
-    "'Helvetica Neue', -apple-system, BlinkMacSystemFont, Inter, sans-serif";
-  const MONO_FONT = "'Space Mono', monospace";
 
   // Grid coordinates calculator
   let cols = 3;
@@ -473,125 +532,123 @@ export async function exportWrapStory({
   }
 
   // -------------------------------------------------------------
-  // TEMPLATE 3: EDITORIAL ZINE (Gutter Side Rail + Crimson Wash on 8% Grid)
+  // TEMPLATE 3: FULL-ARCHIVE COLLAGE (Dynamic Poster Wall + 2026 Wrap Lockup)
   // -------------------------------------------------------------
   else {
     ctx.fillStyle = "#08080A";
     ctx.fillRect(0, 0, 1080, 1920);
 
-    // Subtle crimson darkroom glow top-left
-    const wash = ctx.createRadialGradient(240, 280, 30, 240, 280, 680);
-    wash.addColorStop(0, "rgba(225, 29, 72, 0.16)");
-    wash.addColorStop(1, "rgba(8, 8, 10, 0)");
-    ctx.fillStyle = wash;
-    ctx.fillRect(0, 0, 1080, 1920);
+    const WALL_MARGIN_X = 54;
+    const WALL_TOP = 68;
+    const WALL_BOTTOM = 1420;
+    const WALL_MAX_W = 1080 - WALL_MARGIN_X * 2;
+    const WALL_MAX_H = WALL_BOTTOM - WALL_TOP;
+    const GAP = 6;
 
-    // Outer Left Gutter Metadata strictly at x=36 (48px clear of 8% rail x=86!)
-    ctx.save();
-    ctx.translate(42, 1380);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = "rgba(244, 242, 238, 0.36)";
-    ctx.font = `700 16px ${MONO_FONT}`;
-    ctx.textAlign = "left";
-    ctx.fillText(`35MM ARCHIVE   ·   ${periodYear}   ·   ${userHandle.toUpperCase()}`, 0, 0);
-    ctx.restore();
+    const count = targetPosters.length;
+    const cCols = getCollageColumns(count);
+    const cRows = Math.max(1, Math.ceil(count / cCols));
+    const fullColW = (WALL_MAX_W - (cCols - 1) * GAP) / cCols;
+    const maxRowH = (WALL_MAX_H - (cRows - 1) * GAP) / cRows;
+    const cPosterW = Math.min(fullColW, maxRowH / 1.5);
+    const cPosterH = cPosterW * 1.5;
 
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
+    const totalWallW = cCols * cPosterW + (cCols - 1) * GAP;
+    const totalWallH = cRows * cPosterH + (cRows - 1) * GAP;
+    const wallStartX = Math.round((1080 - totalWallW) / 2);
+    const wallStartY = Math.round(WALL_TOP + (WALL_MAX_H - totalWallH) / 2);
 
-    ctx.fillStyle = "#E11D48";
-    ctx.font = `700 22px ${MONO_FONT}`;
-    ctx.fillText(`${shortYear} / ${monthNum}`, MARGIN_X, TOP_Y);
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#F4F2EE";
-    ctx.font = `italic 900 24px ${OBVIOUSLY_FONT}`;
-    ctx.fillText("35MM", 1080 - MARGIN_X, TOP_Y - 2);
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#F4F2EE";
-    ctx.font = `700 72px ${SANS_FONT}`;
-    ctx.fillText("frames that", MARGIN_X, TOP_Y + 38);
-
-    ctx.fillText("stayed", MARGIN_X, TOP_Y + 116);
-    const stayedW = ctx.measureText("stayed").width;
-    ctx.fillStyle = "#FB7185";
-    ctx.fillText(".", MARGIN_X + stayedW, TOP_Y + 116);
-
-    for (let i = 0; i < cols * rows; i++) {
-      const c = i % cols;
-      const r = Math.floor(i / cols);
-      const px = MARGIN_X + c * (posterW + GRID_GAP);
-      const py = gridY + r * (posterH + GRID_GAP);
+    for (let i = 0; i < count; i++) {
+      const c = i % cCols;
+      const r = Math.floor(i / cCols);
+      const px = wallStartX + c * (cPosterW + GAP);
+      const py = wallStartY + r * (cPosterH + GAP);
       const item = targetPosters[i];
       const img = loadedImages[i];
+      const radius = count > 25 ? 6 : 10;
 
       if (item && img) {
         try {
           ctx.save();
-          roundedRect(ctx, px, py, posterW, posterH, 10);
+          roundedRect(ctx, px, py, cPosterW, cPosterH, radius);
           ctx.clip();
-          ctx.drawImage(img, px, py, posterW, posterH);
-
-          if (showRating && item.rating) {
-            ctx.fillStyle = "rgba(8, 8, 10, 0.78)";
-            ctx.fillRect(px, py + posterH - 26, posterW, 26);
-            ctx.fillStyle = "#FB7185";
-            ctx.font = `700 14px ${SANS_FONT}`;
-            ctx.textAlign = "right";
-            ctx.fillText(`★ ${Number(item.rating).toFixed(1)}`, px + posterW - 8, py + posterH - 8);
-          }
+          drawCoverImage(ctx, img, px, py, cPosterW, cPosterH);
           ctx.restore();
 
           ctx.save();
-          roundedRect(ctx, px, py, posterW, posterH, 10);
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+          roundedRect(ctx, px, py, cPosterW, cPosterH, radius);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
           ctx.lineWidth = 1;
           ctx.stroke();
           ctx.restore();
         } catch {
-          drawTypographicFallback(ctx, px, py, posterW, posterH, item.title, item.category, "#E11D48");
+          drawTypographicFallback(ctx, px, py, cPosterW, cPosterH, item.title, item.category, "#E11D48", "#121014");
         }
       } else if (item) {
-        drawTypographicFallback(ctx, px, py, posterW, posterH, item.title, item.category, "#E11D48");
-      } else {
-        ctx.save();
-        roundedRect(ctx, px, py, posterW, posterH, 10);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
-        ctx.fill();
-        ctx.restore();
+        drawTypographicFallback(ctx, px, py, cPosterW, cPosterH, item.title, item.category, "#E11D48", "#121014");
       }
     }
 
-    // High Contrast Stat Bar on strict 8% rail
-    const footerY = 1610;
+    // Subtle bottom fade melting wall cleanly into obsidian lockup area
+    const fadeTop = Math.max(WALL_TOP, wallStartY + totalWallH - 190);
+    const bottomMelt = ctx.createLinearGradient(0, fadeTop, 0, WALL_BOTTOM + 24);
+    bottomMelt.addColorStop(0, "rgba(8, 8, 10, 0)");
+    bottomMelt.addColorStop(0.65, "rgba(8, 8, 10, 0.78)");
+    bottomMelt.addColorStop(1, "rgba(8, 8, 10, 1)");
+    ctx.fillStyle = bottomMelt;
+    ctx.fillRect(0, fadeTop, 1080, WALL_BOTTOM + 24 - fadeTop);
+
+    // Lower ~26% Signature 2026 Wrap Lockup + Space Mono Micro-Credits
+    const monthIdx = Math.max(0, Math.min(11, (Number(wrapData.month) || 11) - 1));
+    const isMonthly = wrapData.periodType === "monthly";
+    const lockupPeriod = isMonthly
+      ? `${MONTH_SHORT_UPPER[monthIdx] || "NOV"} ${periodYear}`
+      : String(periodYear);
+
+    const yearPx = isMonthly ? 88 : 128;
+    const wrapPx = isMonthly ? 96 : 130;
+    const overlapPx = Math.round(yearPx * 0.24);
+    const centerY = 1608;
+
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+
+    ctx.font = `italic 900 ${yearPx}px ${OBVIOUSLY_FONT}`;
+    const yearW = ctx.measureText(lockupPeriod).width;
+
+    ctx.font = `italic 400 ${wrapPx}px ${PINYON_FONT}`;
+    const wrapW = ctx.measureText("Wrap").width;
+
+    const totalLockupW = yearW + wrapW - overlapPx;
+    const lockupStartX = Math.round((1080 - totalLockupW) / 2);
+
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(MARGIN_X, footerY - 24);
-    ctx.lineTo(1080 - MARGIN_X, footerY - 24);
-    ctx.stroke();
+    ctx.font = `italic 900 ${yearPx}px ${OBVIOUSLY_FONT}`;
+    ctx.fillStyle = "#F5F3EF";
+    ctx.shadowColor = "rgba(225, 29, 72, 0.24)";
+    ctx.shadowBlur = 28;
+    ctx.fillText(lockupPeriod, lockupStartX, centerY);
     ctx.restore();
 
-    ctx.textAlign = "left";
+    ctx.save();
+    ctx.font = `italic 400 ${wrapPx}px ${PINYON_FONT}`;
+    ctx.fillStyle = "#E11D48";
+    ctx.shadowColor = "rgba(8, 8, 10, 0.7)";
+    ctx.shadowBlur = 14;
+    ctx.fillText("Wrap", lockupStartX + yearW - overlapPx, centerY - Math.round(yearPx * 0.06));
+    ctx.restore();
+
+    ctx.textAlign = "center";
     ctx.textBaseline = "top";
-
-    ctx.fillStyle = "#F4F2EE";
-    ctx.font = `700 24px ${MONO_FONT}`;
-    ctx.fillText(`TITLES ${wrapData.totalLogged} · ${wrapData.estimatedHours}H · ${wrapData.topGenre.toUpperCase()}`, MARGIN_X, footerY);
-
-    ctx.fillStyle = "rgba(244, 242, 238, 0.58)";
-    ctx.font = `400 24px ${SANS_FONT}`;
-    ctx.fillText(`“${wrapData.highlightNote || "Stories curated and etched into memory."}”`, MARGIN_X, footerY + 46);
-
-    ctx.fillStyle = "rgba(244, 242, 238, 0.5)";
-    ctx.font = `700 18px ${MONO_FONT}`;
-    ctx.fillText(userHandle.toUpperCase(), MARGIN_X, 1814);
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#FB7185";
-    ctx.fillText("35MM.APP", 1080 - MARGIN_X, 1814);
+    ctx.fillStyle = "rgba(245, 243, 239, 0.62)";
+    ctx.font = `700 22px ${MONO_FONT}`;
+    const cleanHandleUpper = `@${String(userHandle || "curator").replace(/^@/, "").toUpperCase()}`;
+    const displayCount = storyTitleCount ?? wrapData.totalLogged ?? 0;
+    ctx.fillText(
+      `${displayCount} TITLES · ${wrapData.estimatedHours || 0}H · ${cleanHandleUpper} · 35MM`,
+      540,
+      centerY + 42
+    );
 
     drawFilmGrain(ctx, 1080, 1920, 0.035);
   }

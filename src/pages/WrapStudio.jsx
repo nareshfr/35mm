@@ -28,8 +28,34 @@ import SegmentedTabs from "../components/SegmentedTabs";
 const TEMPLATES = [
   { id: "archive", label: "Archive" },
   { id: "dusk", label: "Dusk" },
-  { id: "zine", label: "Zine" },
+  { id: "collage", label: "Collage" },
 ];
+
+const MONTH_SHORT_UPPER = [
+  "JAN",
+  "FEB",
+  "MAR",
+  "APR",
+  "MAY",
+  "JUN",
+  "JUL",
+  "AUG",
+  "SEP",
+  "OCT",
+  "NOV",
+  "DEC",
+];
+
+function getCollageColumns(count) {
+  if (count <= 9) return 3;
+  if (count <= 16) return 4;
+  if (count <= 30) return 5;
+  return 6;
+}
+
+function getWrapItemKey(item) {
+  return String(item?.id || item?.mediaKey || item?.title || "");
+}
 
 function InstagramIcon({ className = "h-4 w-4" }) {
   return (
@@ -60,25 +86,35 @@ function StoryPreviewCard({
   activeTheme,
   gridSize,
   selectedPosters,
+  collagePosters = [],
+  storyTitleCount = null,
   monthNum,
   periodYear,
   userHandle,
   className = "",
 }) {
   const shortYear = String(periodYear || 2026).slice(-2);
+  const monthIdx = Math.max(0, Math.min(11, (Number(wrapData?.month) || Number(monthNum) || 11) - 1));
+  const collagePeriodText =
+    wrapData?.periodType === "monthly"
+      ? `${MONTH_SHORT_UPPER[monthIdx] || "NOV"} ${periodYear}`
+      : `${periodYear}`;
+  const isCollage = activeTheme === "collage";
+  const collageItems = collagePosters.slice(0, 60);
+  const collageCols = getCollageColumns(collageItems.length);
+  const collageRows = Math.max(1, Math.ceil(collageItems.length / collageCols));
+  const collageAspectRatio = (collageRows * 1.5) / collageCols;
+  const collageWidthPct =
+    collageAspectRatio > 1.38
+      ? Math.max(46, Math.min(100, Math.round((1.38 / collageAspectRatio) * 100)))
+      : 100;
 
   return (
     <div
-      className={`aspect-[9/16] w-full rounded-2xl overflow-hidden shadow-2xl px-[8%] py-[6.5%] flex flex-col justify-between border border-white/10 transition-all duration-200 select-none relative bg-[#08080A] text-[#F4F2EE] ${className}`}
-      style={{
-        fontFamily: SANS_STACK,
-        ...(activeTheme === "zine"
-          ? {
-              background:
-                "radial-gradient(ellipse at 22% 14%, rgba(225, 29, 72, 0.14), #08080A 68%)",
-            }
-          : {}),
-      }}
+      className={`aspect-[9/16] w-full rounded-2xl overflow-hidden shadow-2xl ${
+        isCollage ? "px-[5%] pt-[5.5%] pb-[5%]" : "px-[8%] py-[6.5%]"
+      } flex flex-col justify-between border border-white/10 transition-all duration-200 select-none relative bg-[#08080A] text-[#F4F2EE] ${className}`}
+      style={{ fontFamily: SANS_STACK }}
     >
       {/* Wandering Dusk Ambient Backdrop */}
       {activeTheme === "dusk" && (
@@ -257,67 +293,77 @@ function StoryPreviewCard({
         </>
       )}
 
-      {/* TEMPLATE 3: EDITORIAL ZINE (Gutter Side Metadata + Crimson Accent on 8% Rails) */}
-      {activeTheme === "zine" && (
+      {/* TEMPLATE 3: FULL-ARCHIVE COLLAGE (Tight Dynamic Poster Wall + Signature 2026 Wrap Lockup) */}
+      {activeTheme === "collage" && (
         <>
-          {/* Outer left gutter vertical metadata — strictly outside the 8% content grid */}
-          <div className="pointer-events-none absolute left-1.5 inset-y-[6.5%] flex items-center justify-center">
-            <div className="[writing-mode:vertical-rl] rotate-180 text-[6.5px] font-space-mono tabular-nums tracking-[0.2em] text-[#F4F2EE]/35 uppercase whitespace-nowrap">
-              35MM ARCHIVE · {periodYear} · {userHandle}
+          {/* Subtle fine 35mm grain sheen */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-[0.04] bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:3px_3px]"
+          />
+
+          {/* Upper ~74% — Dynamic Tight Poster Wall */}
+          <div className="relative h-[74%] w-full flex items-center justify-center overflow-hidden">
+            <div
+              className="grid gap-[4px] mx-auto"
+              style={{
+                width: `${collageWidthPct}%`,
+                gridTemplateColumns: `repeat(${collageCols}, minmax(0, 1fr))`,
+              }}
+            >
+              {collageItems.map((t, idx) => (
+                <div
+                  key={`story-collage-${idx}`}
+                  className="aspect-[2/3] w-full rounded-[3px] overflow-hidden bg-[#121014] border border-white/[0.08] relative"
+                >
+                  <img
+                    src={
+                      sanitizeImageUrl(t?.poster) ||
+                      "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
+                    }
+                    alt={t?.title || "Poster"}
+                    className="h-full w-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.src =
+                        "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
+                    }}
+                  />
+                </div>
+              ))}
             </div>
+            {/* Bottom fade melting cleanly into obsidian lockup zone */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#08080A] via-[#08080A]/75 to-transparent"
+            />
           </div>
 
-          {/* Header (snaps strictly to 8% rail) */}
-          <div className="relative z-10">
-            <div className="flex items-center justify-between text-[8px] font-space-mono tabular-nums font-bold text-[#E11D48]">
-              <span>{shortYear} / {monthNum}</span>
-              <span className="italic font-black text-[#F4F2EE]" style={{ fontFamily: OBVIOUSLY_STACK }}>
-                35MM
+          {/* Lower ~26% — Signature 2026 Wrap Typography Lockup */}
+          <div className="relative z-10 h-[26%] flex flex-col items-center justify-center text-center pt-1">
+            <div className="inline-flex items-baseline justify-center leading-none">
+              <span
+                className={`${
+                  wrapData?.periodType === "monthly" ? "text-[22px]" : "text-[34px]"
+                } font-black italic tracking-tight leading-none text-[#F5F3EF]`}
+                style={{
+                  fontFamily: OBVIOUSLY_STACK,
+                  textShadow: "0 0 18px rgba(225, 29, 72, 0.22)",
+                }}
+              >
+                {collagePeriodText}
+              </span>
+              <span
+                className={`${
+                  wrapData?.periodType === "monthly" ? "text-[24px] -ml-2" : "text-[32px] -ml-2.5"
+                } italic text-[#e11d48] leading-none inline-block -mt-1`}
+                style={{ fontFamily: "'Pinyon Script', cursive" }}
+              >
+                Wrap
               </span>
             </div>
-            <h3 className="font-bold text-base tracking-tight text-[#F4F2EE] leading-tight mt-0.5">
-              frames that <span className="text-[#FB7185]">stayed.</span>
-            </h3>
-          </div>
 
-          {/* Grid (snaps strictly to 8% left & right rails) */}
-          <div
-            className={`my-auto grid gap-1.5 relative z-10 ${
-              gridSize === 4 ? "grid-cols-2" : "grid-cols-3"
-            }`}
-          >
-            {selectedPosters.map((t, idx) => (
-              <div
-                key={`story-zine-${idx}`}
-                className="aspect-[2/3] w-full rounded-md overflow-hidden bg-black/40 shadow-xs border border-white/[0.12] relative"
-              >
-                <img
-                  src={
-                    sanitizeImageUrl(t?.poster) ||
-                    "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
-                  }
-                  alt={t?.title || "Poster"}
-                  className="h-full w-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.src =
-                      "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* Footer (snaps strictly to 8% rail) */}
-          <div className="relative z-10 pt-2 border-t border-white/[0.12] space-y-1">
-            <div className="text-[8px] font-space-mono font-bold tabular-nums text-[#F4F2EE] uppercase truncate">
-              TITLES {wrapData?.totalLogged} · {wrapData?.estimatedHours}H · {wrapData?.topGenre}
-            </div>
-            <p className="text-[8px] text-[#F4F2EE]/58 truncate">
-              “{wrapData?.highlightNote}”
-            </p>
-            <div className="flex items-center justify-between text-[7px] font-space-mono tabular-nums text-[#F4F2EE]/45 uppercase pt-0.5">
-              <span>{userHandle}</span>
-              <span className="text-[#FB7185]">35MM.APP</span>
+            <div className="mt-1.5 text-[7px] font-space-mono tabular-nums tracking-[0.09em] text-[#F5F3EF]/60 uppercase truncate max-w-full">
+              {storyTitleCount ?? wrapData?.totalLogged ?? 0} TITLES · {wrapData?.estimatedHours || 0}H · {userHandle} · 35MM
             </div>
           </div>
         </>
@@ -338,10 +384,11 @@ export default function WrapStudio({
   const [wrapData, setWrapData] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Indie-Zine Studio Customizer State
-  const [activeTheme, setActiveTheme] = useState("archive"); // 'archive' | 'dusk' | 'zine'
+  // Story Studio Customizer State
+  const [activeTheme, setActiveTheme] = useState("archive"); // 'archive' | 'dusk' | 'collage'
   const [gridSize, setGridSize] = useState(9); // 4 | 6 | 9
   const [selectedTitleIds, setSelectedTitleIds] = useState([]);
+  const [excludedIds, setExcludedIds] = useState(() => new Set());
   const [isPublic, setIsPublic] = useState(() => getWrapPrivacy());
   const [isExporting, setIsExporting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
@@ -405,10 +452,11 @@ export default function WrapStudio({
             if (data?.isOwn) {
               setIsPublic(Boolean(data.isPublic));
             }
-            const topList = data.topTitles || [];
+            const topList = data.allTitles || data.topTitles || [];
             if (resetSelection) {
               lastPeriodKeyRef.current = periodKey;
-              setSelectedTitleIds(topList.slice(0, 9).map((t) => t.id || t.title));
+              setSelectedTitleIds(topList.slice(0, 9).map(getWrapItemKey));
+              setExcludedIds(new Set());
             }
             setLoading(false);
           }
@@ -437,36 +485,90 @@ export default function WrapStudio({
     updateProfile({ wrapPublic: nextVal }).catch(() => {});
   };
 
-  // Curated titles active in Story
-  const selectedPosters = useMemo(() => {
-    if (!wrapData?.topTitles) return [];
-    const all = wrapData.topTitles;
-    const selectedSet = new Set(selectedTitleIds);
-    const chosen = all.filter((item) => selectedSet.has(item.id || item.title));
+  const allPeriodTitles = useMemo(
+    () => wrapData?.allTitles || wrapData?.topTitles || [],
+    [wrapData]
+  );
 
-    // If fewer than gridSize, fill with remaining items
-    if (chosen.length < gridSize) {
-      const remaining = all.filter((item) => !selectedSet.has(item.id || item.title));
-      return [...chosen, ...remaining].slice(0, gridSize);
-    }
-    return chosen.slice(0, gridSize);
-  }, [wrapData, selectedTitleIds, gridSize]);
+  const collagePosters = useMemo(
+    () =>
+      allPeriodTitles
+        .filter((item) => !excludedIds.has(getWrapItemKey(item)))
+        .slice(0, 60),
+    [allPeriodTitles, excludedIds]
+  );
+
+  // Curated titles active in 4|6|9 grid Story (Archive & Dusk) — never backfills intentionally deselected cards
+  const selectedPosters = useMemo(() => {
+    if (allPeriodTitles.length === 0) return [];
+    const activeSet = new Set(selectedTitleIds.slice(0, gridSize));
+    return allPeriodTitles.filter((item) => activeSet.has(getWrapItemKey(item))).slice(0, gridSize);
+  }, [allPeriodTitles, selectedTitleIds, gridSize]);
+
+  const handleGridSizeChange = (nextSize) => {
+    setSelectedTitleIds((prev) => {
+      const currentDefaultCap = Math.min(gridSize, allPeriodTitles.length);
+      const nextCap = Math.min(nextSize, allPeriodTitles.length);
+      if (prev.length > nextCap) {
+        return prev.slice(0, nextCap);
+      }
+      if (prev.length === currentDefaultCap && nextCap > prev.length) {
+        const existing = new Set(prev);
+        const extras = allPeriodTitles
+          .map(getWrapItemKey)
+          .filter((k) => !existing.has(k))
+          .slice(0, nextCap - prev.length);
+        return [...prev, ...extras];
+      }
+      return prev;
+    });
+    setGridSize(nextSize);
+  };
 
   const handleToggleTitle = (item) => {
-    const key = item.id || item.title;
+    const key = getWrapItemKey(item);
+    if (!key) return;
+
+    if (activeTheme === "collage") {
+      setExcludedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) {
+          next.delete(key);
+        } else {
+          const remainingCount = allPeriodTitles.filter(
+            (it) => !next.has(getWrapItemKey(it))
+          ).length;
+          if (remainingCount <= 1) return prev;
+          next.add(key);
+        }
+        return next;
+      });
+      return;
+    }
+
     setSelectedTitleIds((prev) => {
-      if (prev.includes(key)) {
-        // Only allow unselecting if more than 2 items
-        if (prev.length <= 2) return prev;
-        return prev.filter((id) => id !== key);
+      const active = prev.slice(0, gridSize);
+      if (active.includes(key)) {
+        if (active.length <= 1) return active;
+        return active.filter((id) => id !== key);
       }
-      if (prev.length >= gridSize) {
-        // Replace oldest
-        return [...prev.slice(1), key];
+      if (active.length >= gridSize) {
+        return [...active.slice(1), key];
       }
-      return [...prev, key];
+      return [...active, key];
     });
   };
+
+  const handleResetSelection = () => {
+    if (activeTheme === "collage") {
+      setExcludedIds(new Set());
+    } else {
+      setSelectedTitleIds(allPeriodTitles.slice(0, gridSize).map(getWrapItemKey));
+    }
+  };
+
+  const collageTitleCount =
+    activeTheme === "collage" && excludedIds.size > 0 ? collagePosters.length : null;
 
   const handleExportPNG = async () => {
     if (!wrapData || isExporting || wrapData.totalLogged === 0) return;
@@ -474,9 +576,10 @@ export default function WrapStudio({
     try {
       await exportWrapStory({
         wrapData,
-        selectedTitles: selectedPosters,
+        selectedTitles: activeTheme === "collage" ? collagePosters : selectedPosters,
         template: activeTheme,
         gridSize,
+        storyTitleCount: collageTitleCount,
         showRating: false,
         mode: "download",
       });
@@ -491,9 +594,10 @@ export default function WrapStudio({
     try {
       const res = await exportWrapStory({
         wrapData,
-        selectedTitles: selectedPosters,
+        selectedTitles: activeTheme === "collage" ? collagePosters : selectedPosters,
         template: activeTheme,
         gridSize,
+        storyTitleCount: collageTitleCount,
         showRating: false,
         mode: "share",
         title: "35mm Story",
@@ -673,16 +777,22 @@ export default function WrapStudio({
       </label>
     ) : null;
 
+  const monthIdx = Math.max(0, Math.min(11, (Number(wrapData?.month) || Number(selectedMonth) || 11) - 1));
+  const archivedPeriodTitle =
+    periodType === "monthly"
+      ? `Archived in ${MONTH_SHORT_UPPER[monthIdx] || "NOV"} ${periodYear}`
+      : `Archived in ${periodYear}`;
+
   return (
-    <div className="space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none px-4 pb-32 md:pb-12 w-full max-w-full overflow-hidden">
+    <div className="space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none px-1 sm:px-0 pb-32 md:pb-12 w-full max-w-full overflow-x-clip">
       {/* 1. Top Bar (2 tight balanced rows on mobile, single row on desktop) */}
       {isDesktop ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-2 pr-1">
           {backButton}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 min-w-0 max-w-full">
             {shareSplitButton}
             {periodControls}
-            <div className="ml-1">{privacyToggle("Show on Profile")}</div>
+            <div className="ml-0.5">{privacyToggle("Show on Profile")}</div>
           </div>
         </div>
       ) : (
@@ -808,78 +918,104 @@ export default function WrapStudio({
               </div>
             </div>
 
-            {/* Top Standouts & Story Curate Shelf */}
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--mv-text)]">
-                    Top Standouts
-                  </h3>
-                  <p className="text-xs text-[var(--mv-muted)]">
-                    Tap any title to toggle inclusion in your Story grid ({selectedPosters.length}/{gridSize} active).
-                  </p>
-                </div>
-                <span className="text-xs text-[var(--mv-muted)] tabular-nums">
-                  {wrapData.topTitles?.length || 0} Titles
-                </span>
-              </div>
+            {/* Archived Period Grid & Story Curate Shelf */}
+            {(() => {
+              const isCollageTheme = activeTheme === "collage";
+              const storyActiveCount = isCollageTheme
+                ? collagePosters.length
+                : selectedPosters.length;
+              const storyCapCount = isCollageTheme
+                ? Math.min(allPeriodTitles.length, 60)
+                : Math.min(gridSize, allPeriodTitles.length);
+              const hasDeselected = storyActiveCount < storyCapCount;
+              const selectedSet = new Set(selectedPosters.map(getWrapItemKey));
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 sm:gap-3">
-                {(wrapData.topTitles || []).map((titleItem) => {
-                  const key = titleItem.id || titleItem.title;
-                  const isSelected = selectedPosters.some((p) => (p.id || p.title) === key);
-
-                  return (
-                    <div
-                      key={`top-${key}`}
-                      onClick={() => handleToggleTitle(titleItem)}
-                      className={`group cursor-pointer flex flex-col relative transition-all duration-200 ${
-                        isSelected
-                          ? "opacity-100"
-                          : "opacity-45 hover:opacity-80"
-                      }`}
-                    >
-                      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#181619] shadow-xs">
-                        <img
-                          src={
-                            sanitizeImageUrl(titleItem.poster) ||
-                            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
-                          }
-                          alt={titleItem.title}
-                          loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.src =
-                              "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
-                          }}
-                          className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
-                        />
-                        {/* Minimal Understated Checkmark Dot when Selected */}
-                        {isSelected && (
-                          <div className="absolute top-2 left-2 h-5 w-5 rounded-full bg-black/70 backdrop-blur-xs flex items-center justify-center text-white shadow-xs">
-                            <Check className="h-3 w-3 stroke-[2.5]" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="mt-1.5 flex flex-col">
-                        <h4
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openMediaDetail(titleItem);
-                          }}
-                          title="Open detail"
-                          className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] hover:text-[var(--mv-accent)] transition-colors"
-                        >
-                          {titleItem.title}
-                        </h4>
-                        <p className="text-[10px] tabular-nums text-[var(--mv-muted)] truncate">
-                          {titleItem.year} · {titleItem.category || "Cinema"}
-                        </p>
-                      </div>
+              return (
+                <div className="space-y-3 pt-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--mv-text)]">
+                        {archivedPeriodTitle}
+                      </h3>
+                      <p className="text-xs text-[var(--mv-muted)]">
+                        Tap any title to toggle inclusion in your {isCollageTheme ? "Collage wall" : "Story grid"}.
+                      </p>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                    <div className="flex items-center gap-2 text-xs text-[var(--mv-muted)] tabular-nums shrink-0">
+                      <span>{storyActiveCount} / {storyCapCount} in Story</span>
+                      {hasDeselected && (
+                        <button
+                          type="button"
+                          onClick={handleResetSelection}
+                          className="font-semibold text-[var(--mv-accent-deep)] hover:opacity-80 transition-opacity cursor-pointer outline-none focus:outline-none"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 sm:gap-3">
+                    {allPeriodTitles.map((titleItem, idx) => {
+                      const key = getWrapItemKey(titleItem);
+                      const isSelected = isCollageTheme
+                        ? !excludedIds.has(key) && idx < 60 + excludedIds.size && collagePosters.some((p) => getWrapItemKey(p) === key)
+                        : selectedSet.has(key);
+
+                      return (
+                        <div
+                          key={`top-${key}-${idx}`}
+                          onClick={() => handleToggleTitle(titleItem)}
+                          className={`group cursor-pointer flex flex-col relative transition-all duration-200 ${
+                            isSelected
+                              ? "opacity-100"
+                              : "opacity-40 hover:opacity-75"
+                          }`}
+                        >
+                          <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#181619] shadow-xs">
+                            <img
+                              src={
+                                sanitizeImageUrl(titleItem.poster) ||
+                                "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80"
+                              }
+                              alt={titleItem.title}
+                              loading="lazy"
+                              onError={(e) => {
+                                e.currentTarget.src =
+                                  "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80";
+                              }}
+                              className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                            />
+                            {isSelected ? (
+                              <div className="absolute top-2 left-2 h-5 w-5 rounded-full bg-black/70 backdrop-blur-xs flex items-center justify-center text-white shadow-xs">
+                                <Check className="h-3 w-3 stroke-[2.5]" />
+                              </div>
+                            ) : (
+                              <div className="absolute top-2 left-2 h-5 w-5 rounded-full border border-white/55 bg-black/35 backdrop-blur-xs shadow-xs" />
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex flex-col">
+                            <h4
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openMediaDetail(titleItem);
+                              }}
+                              title="Open detail"
+                              className="line-clamp-1 text-xs font-semibold text-[var(--mv-text)] hover:text-[var(--mv-accent)] transition-colors"
+                            >
+                              {titleItem.title}
+                            </h4>
+                            <p className="text-[10px] tabular-nums text-[var(--mv-muted)] truncate">
+                              {titleItem.year} · {titleItem.category || "Cinema"}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Concise 1-Line Highlight Callout */}
             <div className="py-1">
@@ -900,6 +1036,8 @@ export default function WrapStudio({
                   activeTheme={activeTheme}
                   gridSize={gridSize}
                   selectedPosters={selectedPosters}
+                  collagePosters={collagePosters}
+                  storyTitleCount={collageTitleCount}
                   monthNum={monthNum}
                   periodYear={periodYear}
                   userHandle={userHandle}
@@ -920,23 +1058,25 @@ export default function WrapStudio({
 
                 {/* ROW 2: GRID + ACTIONS */}
                 <div className="w-full max-w-[290px] mx-auto flex items-center justify-between gap-2">
-                  {/* Left: Compact Grid Pills (4, 6, 9) */}
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10">
-                    {[4, 6, 9].map((size) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setGridSize(size)}
-                        className={`h-7 w-7 rounded-lg text-xs font-bold tabular-nums transition-all flex items-center justify-center outline-none focus:outline-none ${
-                          gridSize === size
-                            ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
-                            : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
-                        }`}
-                      >
-                        {size}
-                      </button>
-                    ))}
-                  </div>
+                  {/* Left: Compact Grid Pills (4, 6, 9) — hidden when Collage renders full archive */}
+                  {activeTheme !== "collage" && (
+                    <div className="flex items-center gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10">
+                      {[4, 6, 9].map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          onClick={() => handleGridSizeChange(size)}
+                          className={`h-7 w-7 rounded-lg text-xs font-bold tabular-nums transition-all flex items-center justify-center outline-none focus:outline-none ${
+                            gridSize === size
+                              ? "bg-[var(--mv-accent)] text-[var(--mv-active-text)] shadow-xs"
+                              : "text-[var(--mv-muted)] hover:text-[var(--mv-text)]"
+                          }`}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Right: Download PNG (flex-1) + Copy Share Link Icon */}
                   <div className="flex-1 flex items-center gap-1.5 min-w-0">
@@ -1072,6 +1212,8 @@ export default function WrapStudio({
                     activeTheme={activeTheme}
                     gridSize={gridSize}
                     selectedPosters={selectedPosters}
+                    collagePosters={collagePosters}
+                    storyTitleCount={collageTitleCount}
                     monthNum={monthNum}
                     periodYear={periodYear}
                     userHandle={userHandle}
@@ -1098,32 +1240,38 @@ export default function WrapStudio({
                   />
                 </div>
 
-                {/* Grid Size Selection */}
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-white/40">
-                    Grid Format
-                  </span>
-                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
-                    {[
-                      { size: 4, label: "4 (2×2)" },
-                      { size: 6, label: "6 (3×2)" },
-                      { size: 9, label: "9 (3×3)" },
-                    ].map(({ size, label }) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setGridSize(size)}
-                        className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none ${
-                          gridSize === size
-                            ? "bg-white/20 text-white shadow-xs"
-                            : "text-white/60 hover:text-white"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                {/* Grid Size Selection (dimmed when Collage renders full archive wall) */}
+                {activeTheme !== "collage" ? (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-white/40">
+                      Grid Format
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
+                      {[
+                        { size: 4, label: "4 (2×2)" },
+                        { size: 6, label: "6 (3×2)" },
+                        { size: 9, label: "9 (3×3)" },
+                      ].map(({ size, label }) => (
+                        <button
+                          key={size}
+                          type="button"
+                          onClick={() => handleGridSizeChange(size)}
+                          className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none ${
+                            gridSize === size
+                              ? "bg-white/20 text-white shadow-xs"
+                              : "text-white/60 hover:text-white"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] text-white/60">
+                    Full-archive wall active · displaying {collagePosters.length} {collagePosters.length === 1 ? "title" : "titles"}
+                  </div>
+                )}
 
                 {/* Action Buttons */}
                 <div className="space-y-2 pt-1">

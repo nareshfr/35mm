@@ -442,15 +442,18 @@ export async function getWrapData({
   const topFormatEntry = [...formatBreakdown].sort((a, b) => b.count - a.count)[0];
   const topFormat = topFormatEntry?.format || "Movies";
 
-  // 5. Up to 12 Top Standouts (sorted by rating descending, real hydrated posters)
+  // 5. ALL archived titles for this period (sorted by completion date desc, then rating desc, real hydrated posters)
   const sortedTitles = [...periodItems].sort((a, b) => {
+    const dateA = a.completedAtDate ? new Date(a.completedAtDate).getTime() : 0;
+    const dateB = b.completedAtDate ? new Date(b.completedAtDate).getTime() : 0;
+    if (dateB !== dateA) return dateB - dateA;
     const rA = Number(a.rating || 0);
     const rB = Number(b.rating || 0);
     return rB - rA;
   });
 
-  const topTitles = await Promise.all(
-    sortedTitles.slice(0, 12).map(async (item) => {
+  const allTitles = await Promise.all(
+    sortedTitles.map(async (item) => {
       if (!item.poster || isInvalidPoster(item.poster)) {
         try {
           const resolved = await resolveMediaPoster(item);
@@ -506,7 +509,8 @@ export async function getWrapData({
     topGenrePct,
     topFormat,
     formatBreakdown,
-    topTitles,
+    allTitles,
+    topTitles: allTitles,
     highlightNote,
     isLockedPrivate,
     isHiddenWrap,
