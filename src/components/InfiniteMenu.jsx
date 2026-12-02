@@ -949,7 +949,7 @@ const InfiniteMenu = ({
             {current.title && <h2 className="infinite-menu__title">{current.title}</h2>}
             {current.description && <p className="infinite-menu__description">{current.description}</p>}
             {hasAction &&
-              (current.link ? (
+              (current.link && !current.link.startsWith('#') ? (
                 <a
                   className="infinite-menu__action"
                   href={current.link}

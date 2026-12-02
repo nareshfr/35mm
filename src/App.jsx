@@ -70,14 +70,34 @@ function parseInitialRoute() {
   return { page: "Home", friendId: null, wrapUserId: null, fusionFriendId: "f1" };
 }
 
-function syncBrowserUrl(page, { friendId = null, wrapUserId = null, fusionFriendId = null } = {}) {
-  if (typeof window === "undefined") return;
-  if (window.location.search.includes("code=") || window.location.hash.includes("access_token=")) {
-    return;
-  }
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPendingOAuthCallback() {
+  if (typeof window === "undefined") return false;
+  return Boolean(
+    window.location.search.includes("code=") ||
+      window.location.hash.includes("access_token=") ||
+      window.location.hash.includes("refresh_token=")
+  );
+}
+
+function formatProfilePath(friendId) {
+  const clean = String(friendId || "").replace(/^@/, "").trim();
+  if (!clean) return "/profile";
+  if (UUID_REGEX.test(clean)) return `/u/${clean}`;
+  return `/u/@${encodeURIComponent(clean)}`;
+}
+
+function syncBrowserUrl(
+  page,
+  { friendId = null, wrapUserId = null, fusionFriendId = null } = {},
+  { replace = false } = {}
+) {
+  if (typeof window === "undefined" || isPendingOAuthCallback()) return;
+
   let targetPath = "/";
   if (page === "Profile") {
-    targetPath = friendId ? `/u/${encodeURIComponent(String(friendId).replace(/^@/, ""))}` : "/profile";
+    targetPath = friendId ? formatProfilePath(friendId) : "/profile";
   } else if (page === "Wrap") {
     targetPath = wrapUserId ? `/wrap/${encodeURIComponent(String(wrapUserId).replace(/^@/, ""))}` : "/wrap";
   } else if (page === "Taste Fusion") {
@@ -91,8 +111,16 @@ function syncBrowserUrl(page, { friendId = null, wrapUserId = null, fusionFriend
   } else if (page === "Galaxy") {
     targetPath = "/galaxy";
   }
+
+  const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (window.location.pathname !== targetPath) {
-    window.history.replaceState({}, "", targetPath);
+    if (replace) {
+      window.history.replaceState(null, "", targetPath);
+    } else {
+      window.history.pushState(null, "", targetPath);
+    }
+  } else if (currentFull !== targetPath) {
+    window.history.replaceState(null, "", targetPath);
   }
 }
 
@@ -204,9 +232,15 @@ export default function App() {
     syncBrowserUrl("Profile", { friendId: id });
   };
 
-  // Sync URL on browser back/forward navigation
+  // Sync URL on browser back/forward navigation and strip stray non-OAuth hashes on boot
   useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash && !isPendingOAuthCallback()) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
     const onPopState = () => {
+      if (window.location.hash && !isPendingOAuthCallback()) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
       const next = parseInitialRoute();
       setActivePage(next.page);
       setViewedFriendId(next.friendId);

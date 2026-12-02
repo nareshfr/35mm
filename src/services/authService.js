@@ -236,19 +236,45 @@ async function syncSupabaseProfileRow(sbUser, explicitHandle = null) {
 
 let authListenerInitialized = false;
 
+function stripAuthUrlHash() {
+  if (typeof window === "undefined") return;
+  const { pathname, search, hash } = window.location;
+  const params = new URLSearchParams(search);
+  const hadOAuthParams =
+    params.has("code") ||
+    params.has("state") ||
+    params.has("error") ||
+    params.has("error_description");
+  if (hadOAuthParams) {
+    params.delete("code");
+    params.delete("state");
+    params.delete("error");
+    params.delete("error_description");
+  }
+  const nextSearch = params.toString() ? `?${params.toString()}` : "";
+  const cleanUrl = `${pathname || "/"}${nextSearch}`;
+  if (hash || hadOAuthParams) {
+    window.history.replaceState(null, "", cleanUrl);
+  }
+}
+
 function restorePendingOAuthRoute() {
   if (typeof window === "undefined") return;
   try {
     const savedRoute = sessionStorage.getItem(PENDING_OAUTH_ROUTE_KEY);
-    if (!savedRoute) return;
-    sessionStorage.removeItem(PENDING_OAUTH_ROUTE_KEY);
-    if (savedRoute.startsWith("/")) {
-      window.history.replaceState({}, "", savedRoute);
-      window.dispatchEvent(new PopStateEvent("popstate"));
+    if (savedRoute) {
+      sessionStorage.removeItem(PENDING_OAUTH_ROUTE_KEY);
+      if (savedRoute.startsWith("/")) {
+        const cleanSaved = savedRoute.split("#")[0] || "/";
+        window.history.replaceState(null, "", cleanSaved);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+        return;
+      }
     }
   } catch {
     // ignore storage/history errors
   }
+  stripAuthUrlHash();
 }
 
 /**
@@ -273,6 +299,7 @@ export function initAuthListener() {
         if (!active) return;
         setSession(mapSupabaseSession(data.session, profileRow));
       } else {
+        stripAuthUrlHash();
         const current = getSession();
         if (current && !current.user?.isGuest) {
           setSession(null);
@@ -292,7 +319,7 @@ export function initAuthListener() {
     if (!active) return;
 
     if (sbSession?.user) {
-      if (event === "SIGNED_IN" || event === "INITIAL_SESSION") {
+      if (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") {
         restorePendingOAuthRoute();
       }
       let profileRow = null;
@@ -302,9 +329,11 @@ export function initAuthListener() {
       if (!active) return;
       setSession(mapSupabaseSession(sbSession, profileRow));
     } else if (event === "SIGNED_OUT") {
+      stripAuthUrlHash();
       setSession(null);
       window.dispatchEvent(new CustomEvent("35mm:logout"));
     } else if (event === "INITIAL_SESSION") {
+      stripAuthUrlHash();
       const current = getSession();
       if (current && !current.user?.isGuest) {
         setSession(null);
