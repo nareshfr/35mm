@@ -56,11 +56,6 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
           <h2 className="text-xl font-bold text-[var(--mv-text)] sm:text-2xl">
             {viewerName} & {friend.name}
           </h2>
-          {friend.archetype && (
-            <span className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--mv-accent-deep)]">
-              {friend.archetype}
-            </span>
-          )}
         </div>
 
         {/* Dedicated Taste Match Bar Banner */}

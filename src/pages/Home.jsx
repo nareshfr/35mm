@@ -40,6 +40,7 @@ import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import GlobalTrendingModal from "../components/GlobalTrendingModal";
 import FadeScrollRail from "../components/FadeScrollRail";
+import CinemaLoader from "../components/CinemaLoader";
 
 const FALLBACK_POSTER =
   "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=300&auto=format&fit=crop&q=80";
@@ -520,14 +521,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             </div>
 
             {isRealSupabaseUser() && !hasLoadedLibrary ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-pulse">
-                {[0, 1].map((idx) => (
-                  <div
-                    key={idx}
-                    className="h-32 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.04]"
-                  />
-                ))}
-              </div>
+              <CinemaLoader context="home" fullPage={false} className="min-h-[128px] py-4" />
             ) : visibleTrackingItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-card)]/50 p-8 text-center">
                 <Bookmark className="h-8 w-8 text-[var(--mv-muted)] opacity-60" />
@@ -1117,15 +1111,6 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   Compare taste with {topFusionFriend.name}
                 </h4>
                 <p className="mt-1 text-xs text-[var(--mv-muted)] leading-relaxed">
-                  {topFusionFriend.archetype ? (
-                    <>
-                      {topFusionFriend.name.split(" ")[0]} is{" "}
-                      <strong className="font-semibold text-[var(--mv-text)]">
-                        {topFusionFriend.archetype}
-                      </strong>
-                      .{" "}
-                    </>
-                  ) : null}
                   You both share{" "}
                   <span className="tabular-nums font-semibold text-[var(--mv-text)]">
                     {topFusionFriend.tasteMatch}%

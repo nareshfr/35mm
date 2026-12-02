@@ -439,14 +439,11 @@ button:focus-visible {
   font-family: "Space Mono", monospace;
 }
 
-.font-instrument {
-  font-family: "Instrument Serif", Georgia, serif;
-}
-
-.font-pinyon {
-  font-family: "Pinyon Script", cursive;
-}
-
-.font-space-mono {
-  font-family: "Space Mono", monospace;
+/* Prevent iOS Safari / Brave auto-zoom on mobile input focus */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }

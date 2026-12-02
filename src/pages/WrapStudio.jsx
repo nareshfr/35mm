@@ -24,6 +24,7 @@ import { exportWrapStory } from "../utils/exportWrapStory";
 import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import SegmentedTabs from "../components/SegmentedTabs";
+import CinemaLoader from "../components/CinemaLoader";
 
 const TEMPLATES = [
   { id: "archive", label: "Archive" },
@@ -808,13 +809,8 @@ export default function WrapStudio({
         </div>
       )}
 
-      {/* Loading Skeleton */}
-      {loading && !wrapData && (
-        <div className="py-20 text-center text-sm text-[var(--mv-muted)]">
-          <RotateCw className="h-5 w-5 animate-spin mx-auto mb-2 opacity-50" />
-          <span>Curating wrap data...</span>
-        </div>
-      )}
+      {/* Loading State */}
+      {loading && !wrapData && <CinemaLoader context="wrap" />}
 
       {/* 2. Locked Private Wrap State */}
       {wrapData && isLockedWrap && (
@@ -1137,7 +1133,7 @@ export default function WrapStudio({
                       {wrapData.user?.name}
                     </h4>
                     <p className="text-xs text-[var(--mv-muted)]">
-                      {wrapData.user?.archetype}
+                      {wrapData.user?.handle}
                     </p>
                   </div>
                 </div>

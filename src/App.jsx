@@ -3,6 +3,17 @@ import Layout from "./components/Layout";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import OnboardingModal from "./components/OnboardingModal";
+import CinemaLoader from "./components/CinemaLoader";
+
+const PAGE_LOADER_CONTEXT = {
+  Home: "home",
+  "My Library": "library",
+  Friends: "friends",
+  Galaxy: "galaxy",
+  "Taste Fusion": "fusion",
+  Profile: "profile",
+  Wrap: "wrap",
+};
 import {
   initAuthListener,
   subscribeAuth,
@@ -351,7 +362,7 @@ export default function App() {
   if (isRealSupabaseUser() && isCheckingOnboarding && !onboardingProfile) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--mv-bg)] text-[var(--mv-text)]">
-        <div className="h-5 w-5 animate-spin rounded-full border-2 border-current/20 border-t-current opacity-60" />
+        <CinemaLoader context="default" fullPage={false} label="Checking account…" />
       </div>
     );
   }
@@ -430,9 +441,7 @@ export default function App() {
     >
       <Suspense
         fallback={
-          <div className="flex min-h-[40vh] items-center justify-center">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-current/20 border-t-current opacity-60" />
-          </div>
+          <CinemaLoader context={PAGE_LOADER_CONTEXT[activePage] || "default"} />
         }
       >
         {pages[activePage]}

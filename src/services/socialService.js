@@ -433,19 +433,29 @@ function readSocialState() {
       localStorage.setItem(SOCIAL_STORAGE_KEY, JSON.stringify(initial));
       return initial;
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!parsed.profileOverrides || typeof parsed.profileOverrides !== "object") {
+      parsed.profileOverrides = {};
+    }
+    if (!Array.isArray(parsed.followingUserIds)) {
+      parsed.followingUserIds = ["f1", "f2", "f3"];
+    }
+    return parsed;
   } catch {
     return getInitialSocialState();
   }
 }
 
-function writeSocialState(state) {
+function writeSocialState(state, { throwOnError = false } = {}) {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(SOCIAL_STORAGE_KEY, JSON.stringify(state));
     window.dispatchEvent(new CustomEvent(SOCIAL_EVENT));
-  } catch {
-    // Ignore storage quota errors
+  } catch (err) {
+    console.warn("[socialService] Failed to persist social state:", err?.message || err);
+    if (throwOnError) {
+      throw new Error("Could not save changes locally (browser storage limit reached). Try a smaller image.");
+    }
   }
 }
 
@@ -486,77 +496,102 @@ function getAllMockUsers() {
 
 /**
  * Shared Supabase helper: hydrate real DB users + follows graph + visible library_items.
+ * Supports both signed-in Supabase sessions and Guest Mode (`sbUser === null`).
  */
-async function buildSupabaseUsersList(sbUser, filterQuery = "") {
+async function buildSupabaseUsersList(sbUser = null, filterQuery = "") {
   let profileQuery = supabase
     .from("profiles")
     .select(PUBLIC_PROFILE_COLUMNS)
-    .neq("id", sbUser.id)
-    .limit(20);
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  if (sbUser?.id) {
+    profileQuery = profileQuery.neq("id", sbUser.id);
+  }
 
   const q = escapeIlikeLiteral(String(filterQuery || "").trim().replace(/^@/, ""));
   if (q) {
     profileQuery = profileQuery.or(`handle.ilike.%${q}%,display_name.ilike.%${q}%`);
   }
 
+  const safeFollowsPromise = sbUser
+    ? supabase.from("follows").select("follower_id, following_id, status").limit(1000)
+    : Promise.resolve(
+        supabase
+          .from("follows")
+          .select("follower_id, following_id, status")
+          .eq("status", "accepted")
+          .limit(1000)
+      ).catch(() => ({ data: [] }));
+
   const [profilesRes, followsRes, myLib] = await Promise.all([
     profileQuery,
-    supabase.from("follows").select("follower_id, following_id, status").limit(1000),
+    safeFollowsPromise,
     getLibrary().catch(() => []),
   ]);
 
   if (profilesRes.error) {
     console.warn("[socialService] Supabase profiles query error:", profilesRes.error.message);
   }
-  if (followsRes.error) {
-    console.warn("[socialService] Supabase follows query error:", followsRes.error.message);
-  }
 
+  const state = readSocialState();
+  const viewerId = sbUser?.id || "guest";
   const profileRows = Array.isArray(profilesRes.data) ? profilesRes.data : [];
-  const effectiveFollows = resolveEffectiveFollows(followsRes.data || [], sbUser.id);
+  const rawFollows = Array.isArray(followsRes?.data) ? followsRes.data : [];
+
+  const effectiveFollows = sbUser
+    ? resolveEffectiveFollows(rawFollows, sbUser.id)
+    : [
+        ...rawFollows.map((row) => ({ ...row, status: row.status || "accepted" })),
+        ...state.followingUserIds
+          .filter((fid) => isUuid(fid))
+          .map((fid) => ({ follower_id: viewerId, following_id: fid, status: "accepted" })),
+      ];
+
   const acceptedFollows = effectiveFollows.filter((f) => f.status === "accepted");
   const myFollowingSet = new Set(
     acceptedFollows
-      .filter((f) => f.follower_id === sbUser.id)
+      .filter((f) => f.follower_id === viewerId)
       .map((f) => f.following_id)
   );
   const myPendingSet = new Set(
     effectiveFollows
-      .filter((f) => f.follower_id === sbUser.id && f.status === "pending")
+      .filter((f) => f.follower_id === viewerId && f.status === "pending")
       .map((f) => f.following_id)
   );
   const followersOfMeSet = new Set(
     acceptedFollows
-      .filter((f) => f.following_id === sbUser.id)
+      .filter((f) => f.following_id === viewerId)
       .map((f) => f.follower_id)
   );
 
   // Fetch library_items for visible real users (public OR accepted-followed; RLS also enforces privacy)
   const visibleIds = profileRows
-    .filter((p) => !p.is_private || myFollowingSet.has(p.id))
+    .filter((p) => !p.is_private || (sbUser && myFollowingSet.has(p.id)))
     .map((p) => p.id);
 
   const libByUser = new Map();
   if (visibleIds.length > 0) {
-    const { data: libRows, error: libErr } = await supabase
-      .from("library_items")
-      .select("*")
-      .in("user_id", visibleIds)
-      .order("updated_at", { ascending: false })
-      .limit(500);
+    try {
+      const { data: libRows, error: libErr } = await supabase
+        .from("library_items")
+        .select("*")
+        .in("user_id", visibleIds)
+        .order("updated_at", { ascending: false })
+        .limit(500);
 
-    if (libErr) {
-      console.warn("[socialService] Supabase friend library fetch error:", libErr.message);
-    } else if (Array.isArray(libRows)) {
-      for (const r of libRows) {
-        if (!libByUser.has(r.user_id)) libByUser.set(r.user_id, []);
-        libByUser.get(r.user_id).push(mapDbRowToUiItem(r));
+      if (!libErr && Array.isArray(libRows)) {
+        for (const r of libRows) {
+          if (!libByUser.has(r.user_id)) libByUser.set(r.user_id, []);
+          libByUser.get(r.user_id).push(mapDbRowToUiItem(r));
+        }
       }
+    } catch {
+      // Guest anon sessions without public library grant skip silently
     }
   }
 
   const profileById = new Map(profileRows.map((p) => [p.id, p]));
-  const state = readSocialState();
 
   const realUsers = profileRows.map((row) => {
     const isFol = myFollowingSet.has(row.id);
@@ -569,7 +604,7 @@ async function buildSupabaseUsersList(sbUser, filterQuery = "") {
       .map((f) => f.follower_id);
 
     const mutualFriends = followedByIds
-      .filter((fid) => myFollowingSet.has(fid) && fid !== sbUser.id)
+      .filter((fid) => myFollowingSet.has(fid) && fid !== viewerId)
       .map((fid) => profileById.get(fid))
       .filter(Boolean)
       .map((p) => {
@@ -653,7 +688,7 @@ function buildMockDirectoryList() {
 /**
  * Fetch full social directory partitioned into following & suggested/mutuals.
  * Signed-in Supabase users see 100% real Postgres profiles & follows;
- * Guest Mode continues using local seeded mock profiles.
+ * Guest Mode uses local seeded mock profiles.
  */
 export async function getSocialDirectory() {
   const sbUser = getActiveSupabaseUser();
@@ -695,7 +730,7 @@ export async function getSocialDirectory() {
 
 /**
  * Search community users by `@handle` or `display_name` (used by global `@` search & Friends search).
- * Signed-in Supabase users only search real Postgres profiles; Guest Mode searches local mocks.
+ * Signed-in Supabase users search real Postgres profiles; Guest Mode searches local mocks.
  */
 export async function searchUsers(query = "") {
   const cleanQ = String(query || "").trim().replace(/^@/, "");
@@ -745,11 +780,13 @@ function findUser(idOrHandle) {
  */
 export async function getProfile(idOrHandle) {
   const sbUser = getActiveSupabaseUser();
+  const sessionUser = getSession()?.user;
   const state = readSocialState();
 
   const isOwnTarget =
     !idOrHandle ||
     idOrHandle === currentUser.id ||
+    (!sbUser && Boolean(sessionUser?.isGuest) && normalizeIdentifier(idOrHandle) === "guest") ||
     (sbUser &&
       (idOrHandle === sbUser.id ||
         normalizeIdentifier(idOrHandle) === normalizeIdentifier(sbUser.username)));
@@ -797,7 +834,7 @@ export async function getProfile(idOrHandle) {
     }
   }
 
-  // Real Supabase Friend Profile lookup (by UUID or handle)
+  // Real Supabase Friend Profile lookup (when signed in)
   if (sbUser && idOrHandle && !isOwnTarget) {
     try {
       let query = supabase.from("profiles").select(PUBLIC_PROFILE_COLUMNS);
@@ -809,37 +846,61 @@ export async function getProfile(idOrHandle) {
       const { data: row, error } = await query.maybeSingle();
 
       if (!error && row) {
+        const viewerId = sbUser?.id || "guest";
+        const safeFollowsPromise = sbUser
+          ? supabase
+              .from("follows")
+              .select("follower_id, following_id, status")
+              .or(`follower_id.eq.${row.id},following_id.eq.${row.id},follower_id.eq.${sbUser.id}`)
+          : Promise.resolve(
+              supabase
+                .from("follows")
+                .select("follower_id, following_id, status")
+                .or(`follower_id.eq.${row.id},following_id.eq.${row.id}`)
+                .eq("status", "accepted")
+            ).catch(() => ({ data: [] }));
+
         const [followsRes, libRes, myLib] = await Promise.all([
-          supabase
-            .from("follows")
-            .select("follower_id, following_id, status")
-            .or(`follower_id.eq.${row.id},following_id.eq.${row.id},follower_id.eq.${sbUser.id}`),
-          supabase
-            .from("library_items")
-            .select("*")
-            .eq("user_id", row.id)
-            .order("updated_at", { ascending: false }),
+          safeFollowsPromise,
+          !row.is_private || (sbUser && row.id === sbUser.id) || (sbUser ? true : false)
+            ? Promise.resolve(
+                supabase
+                  .from("library_items")
+                  .select("*")
+                  .eq("user_id", row.id)
+                  .order("updated_at", { ascending: false })
+              ).catch(() => ({ data: [] }))
+            : Promise.resolve({ data: [] }),
           getLibrary().catch(() => []),
         ]);
 
-        const effectiveFollows = resolveEffectiveFollows(followsRes.data || [], sbUser.id);
+        const rawFollows = Array.isArray(followsRes?.data) ? followsRes.data : [];
+        const effectiveFollows = sbUser
+          ? resolveEffectiveFollows(rawFollows, sbUser.id)
+          : [
+              ...rawFollows.map((r) => ({ ...r, status: r.status || "accepted" })),
+              ...(state.followingUserIds.includes(row.id)
+                ? [{ follower_id: viewerId, following_id: row.id, status: "accepted" }]
+                : []),
+            ];
+
         const acceptedFollows = effectiveFollows.filter((f) => f.status === "accepted");
         const isFol = acceptedFollows.some(
-          (f) => f.follower_id === sbUser.id && f.following_id === row.id
+          (f) => f.follower_id === viewerId && f.following_id === row.id
         );
         const isReq = !isFol && effectiveFollows.some(
-          (f) => f.follower_id === sbUser.id && f.following_id === row.id && f.status === "pending"
+          (f) => f.follower_id === viewerId && f.following_id === row.id && f.status === "pending"
         );
         const folYou = acceptedFollows.some(
-          (f) => f.follower_id === row.id && f.following_id === sbUser.id
+          (f) => f.follower_id === row.id && f.following_id === viewerId
         );
         const followersCount = acceptedFollows.filter((f) => f.following_id === row.id).length;
         const followingCount = acceptedFollows.filter((f) => f.follower_id === row.id).length;
 
         // RLS ensures private non-followed users return empty rows; reinforce client-side guard cleanly
-        const canViewLib = !row.is_private || isFol || row.id === sbUser.id;
+        const canViewLib = !row.is_private || (sbUser && isFol) || (sbUser && row.id === sbUser.id);
         const mappedLib =
-          canViewLib && Array.isArray(libRes.data)
+          canViewLib && Array.isArray(libRes?.data)
             ? libRes.data.map(mapDbRowToUiItem)
             : [];
 
@@ -868,19 +929,32 @@ export async function getProfile(idOrHandle) {
           }
         );
       }
+      return null;
     } catch (err) {
       console.warn("[socialService] Supabase friend profile fetch fallback:", err?.message || err);
+      return null;
     }
   }
 
-  const matchedMock = findUser(idOrHandle);
-  if (sbUser && idOrHandle && !isOwnTarget && !matchedMock) {
+  const matchedMock = sbUser ? null : findUser(idOrHandle);
+  if (sbUser && idOrHandle && !isOwnTarget) {
     return null;
   }
-  const user = matchedMock || currentUser;
-  const overrides = state.profileOverrides[user.id] || {};
+  const user =
+    !sbUser && sessionUser?.isGuest && isOwnTarget
+      ? {
+          ...currentUser,
+          name: sessionUser.name || currentUser.name,
+          handle: currentUser.username,
+          username: currentUser.username,
+          isGuest: true,
+        }
+      : matchedMock || currentUser;
+  const overrides = state.profileOverrides[currentUser.id] && isOwnTarget
+    ? state.profileOverrides[currentUser.id]
+    : state.profileOverrides[user.id] || {};
 
-  const isCurrent = user.id === currentUser.id;
+  const isCurrent = isOwnTarget || user.id === currentUser.id;
   const isFol = !isCurrent && state.followingUserIds.includes(user.id);
   const followsYou =
     !isCurrent &&
@@ -938,21 +1012,32 @@ export async function getMutualFollowers(idOrHandle) {
   const targetUuid = sbUser ? resolveSupabaseTargetId(idOrHandle, sbUser) : null;
 
   if (sbUser && targetUuid) {
-    if (targetUuid === sbUser.id) return [];
     try {
       const { data: followsRows } = await supabase
         .from("follows")
         .select("follower_id, following_id, status")
-        .or(`following_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`);
+        .or(
+          sbUser
+            ? `following_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`
+            : `following_id.eq.${targetUuid}`
+        );
 
-      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id).filter(
-        (f) => f.status === "accepted"
-      );
+      const viewerId = sbUser?.id || "guest";
+      const state = readSocialState();
+      const rawFollows = Array.isArray(followsRows) ? followsRows : [];
+      const effective = sbUser
+        ? resolveEffectiveFollows(rawFollows, sbUser.id).filter((f) => f.status === "accepted")
+        : [
+            ...rawFollows.filter((f) => (f.status || "accepted") === "accepted"),
+            ...state.followingUserIds
+              .filter((fid) => isUuid(fid))
+              .map((fid) => ({ follower_id: viewerId, following_id: fid, status: "accepted" })),
+          ];
       const myFollowingSet = new Set(
-        effective.filter((f) => f.follower_id === sbUser.id).map((f) => f.following_id)
+        effective.filter((f) => f.follower_id === viewerId).map((f) => f.following_id)
       );
       const mutualIds = effective
-        .filter((f) => f.following_id === targetUuid && myFollowingSet.has(f.follower_id) && f.follower_id !== sbUser.id)
+        .filter((f) => f.following_id === targetUuid && myFollowingSet.has(f.follower_id) && f.follower_id !== viewerId)
         .map((f) => f.follower_id);
 
       if (mutualIds.length === 0) return [];
@@ -969,10 +1054,11 @@ export async function getMutualFollowers(idOrHandle) {
         tasteMatch: 85,
         archetype: p.archetype || "Film Explorer",
         isFollowing: true,
-        isOwnProfile: p.id === sbUser.id,
+        isOwnProfile: Boolean(sbUser && p.id === sbUser.id),
       }));
     } catch (err) {
       console.warn("[socialService] getMutualFollowers error:", err?.message || err);
+      return [];
     }
   }
 
@@ -1031,7 +1117,7 @@ async function fetchProfilesForIds(ids, sbUser, myFollowingSet) {
     tasteMatch: 84,
     archetype: p.archetype || "Film Explorer",
     isFollowing: myFollowingSet.has(p.id),
-    isOwnProfile: p.id === sbUser.id,
+    isOwnProfile: Boolean(sbUser && p.id === sbUser.id),
   }));
 }
 
@@ -1047,16 +1133,25 @@ export async function getFollowers(idOrHandle) {
       const { data: followsRows } = await supabase
         .from("follows")
         .select("follower_id, following_id, status")
-        .or(`following_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`);
+        .or(
+          sbUser
+            ? `following_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`
+            : `following_id.eq.${targetUuid}`
+        );
 
-      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id).filter(
-        (f) => f.status === "accepted"
-      );
+      const viewerId = sbUser?.id || "guest";
+      const state = readSocialState();
+      const rawFollows = Array.isArray(followsRows) ? followsRows : [];
+      const effective = sbUser
+        ? resolveEffectiveFollows(rawFollows, sbUser.id).filter((f) => f.status === "accepted")
+        : rawFollows.filter((f) => (f.status || "accepted") === "accepted");
       const followerIds = effective
         .filter((f) => f.following_id === targetUuid)
         .map((f) => f.follower_id);
       const myFollowingSet = new Set(
-        effective.filter((f) => f.follower_id === sbUser.id).map((f) => f.following_id)
+        sbUser
+          ? effective.filter((f) => f.follower_id === viewerId).map((f) => f.following_id)
+          : state.followingUserIds.filter((fid) => isUuid(fid))
       );
       return await fetchProfilesForIds(followerIds, sbUser, myFollowingSet);
     } catch (err) {
@@ -1099,16 +1194,24 @@ export async function getFollowing(idOrHandle) {
       const { data: followsRows } = await supabase
         .from("follows")
         .select("follower_id, following_id, status")
-        .or(`follower_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`);
+        .or(
+          sbUser
+            ? `follower_id.eq.${targetUuid},follower_id.eq.${sbUser.id}`
+            : `follower_id.eq.${targetUuid}`
+        );
 
-      const effective = resolveEffectiveFollows(followsRows || [], sbUser.id).filter(
-        (f) => f.status === "accepted"
-      );
+      const viewerId = sbUser?.id || "guest";
+      const rawFollows = Array.isArray(followsRows) ? followsRows : [];
+      const effective = sbUser
+        ? resolveEffectiveFollows(rawFollows, sbUser.id).filter((f) => f.status === "accepted")
+        : rawFollows.filter((f) => (f.status || "accepted") === "accepted");
       const followingIds = effective
         .filter((f) => f.follower_id === targetUuid)
         .map((f) => f.following_id);
       const myFollowingSet = new Set(
-        effective.filter((f) => f.follower_id === sbUser.id).map((f) => f.following_id)
+        sbUser
+          ? effective.filter((f) => f.follower_id === viewerId).map((f) => f.following_id)
+          : guestFollowingIds
       );
       return await fetchProfilesForIds(followingIds, sbUser, myFollowingSet);
     } catch (err) {
@@ -1153,11 +1256,11 @@ export async function followUser(idOrHandle) {
     let targetUuid = isUuid(idOrHandle) ? idOrHandle : null;
     let isTargetPrivate = null;
 
-    if (!targetUuid && idOrHandle && !findUser(idOrHandle)) {
+    if (!targetUuid && idOrHandle) {
       const { data: row } = await supabase
         .from("profiles")
         .select("id, is_private")
-        .ilike("handle", normalizeIdentifier(idOrHandle))
+        .ilike("handle", escapeIlikeLiteral(normalizeIdentifier(idOrHandle)))
         .maybeSingle();
       if (row?.id) {
         targetUuid = row.id;
@@ -1165,7 +1268,9 @@ export async function followUser(idOrHandle) {
       }
     }
 
-    if (targetUuid) {
+    if (!targetUuid) return null;
+
+    if (sbUser) {
       if (targetUuid === sbUser.id) return null;
 
       if (isTargetPrivate === null) {
@@ -1202,6 +1307,19 @@ export async function followUser(idOrHandle) {
         followStatus,
       };
     }
+
+    // Guest Mode local follow tracking for real Supabase accounts
+    const state = readSocialState();
+    if (!state.followingUserIds.includes(targetUuid)) {
+      state.followingUserIds.push(targetUuid);
+      writeSocialState(state);
+    }
+    return {
+      userId: targetUuid,
+      isFollowing: true,
+      isRequested: false,
+      followStatus: "accepted",
+    };
   }
 
   const user = findUser(idOrHandle);
@@ -1237,16 +1355,18 @@ export async function unfollowUser(idOrHandle) {
   const sbUser = getActiveSupabaseUser();
   if (sbUser) {
     let targetUuid = isUuid(idOrHandle) ? idOrHandle : null;
-    if (!targetUuid && idOrHandle && !findUser(idOrHandle)) {
+    if (!targetUuid && idOrHandle) {
       const { data: row } = await supabase
         .from("profiles")
         .select("id")
-        .ilike("handle", normalizeIdentifier(idOrHandle))
+        .ilike("handle", escapeIlikeLiteral(normalizeIdentifier(idOrHandle)))
         .maybeSingle();
       if (row?.id) targetUuid = row.id;
     }
 
-    if (targetUuid) {
+    if (!targetUuid) return null;
+
+    if (sbUser) {
       if (targetUuid === sbUser.id) return null;
       sbFollowOverrides.set(targetUuid, null);
       emitSocialUpdate();
@@ -1267,6 +1387,20 @@ export async function unfollowUser(idOrHandle) {
       emitSocialUpdate();
       return { userId: targetUuid, isFollowing: false, isRequested: false, followStatus: null };
     }
+
+    // Guest Mode local unfollow for real Supabase accounts
+    const state = readSocialState();
+    const idx = state.followingUserIds.indexOf(targetUuid);
+    if (idx >= 0) {
+      state.followingUserIds.splice(idx, 1);
+      writeSocialState(state);
+    }
+    return {
+      userId: targetUuid,
+      isFollowing: false,
+      isRequested: false,
+      followStatus: null,
+    };
   }
 
   const user = findUser(idOrHandle);
@@ -1377,31 +1511,159 @@ export async function declineFollowRequest(requesterId) {
   return true;
 }
 
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === "string") {
+        const safe = sanitizeImageUrl(reader.result);
+        if (safe) resolve(safe);
+        else reject(new Error("Invalid image format."));
+      } else {
+        reject(new Error("Failed to read file."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Failed to read file."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not decode selected image."));
+    };
+    img.src = objectUrl;
+  });
+}
+
+function canvasToBlob(canvas, mime, quality) {
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob !== "function") {
+      resolve(null);
+      return;
+    }
+    canvas.toBlob((b) => resolve(b), mime, quality);
+  });
+}
+
+async function optimizeProfileImage(file, kind = "banner") {
+  if (file.type === "image/gif" && file.size <= 2 * 1024 * 1024) {
+    const dataUrl = await blobToDataUrl(file);
+    return { blob: file, mime: "image/gif", ext: "gif", dataUrl };
+  }
+
+  const maxW = kind === "avatar" ? 512 : 1600;
+  const maxH = kind === "avatar" ? 512 : 720;
+
+  let source = null;
+  let srcW = 0;
+  let srcH = 0;
+  let cleanup = () => {};
+
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      source = bitmap;
+      srcW = bitmap.width;
+      srcH = bitmap.height;
+      cleanup = () => bitmap.close?.();
+    } catch {
+      source = null;
+    }
+  }
+
+  if (!source) {
+    const img = await loadImageElement(file);
+    source = img;
+    srcW = img.naturalWidth || img.width;
+    srcH = img.naturalHeight || img.height;
+  }
+
+  try {
+    const scale = Math.min(1, maxW / Math.max(1, srcW), maxH / Math.max(1, srcH));
+    const dstW = Math.max(1, Math.round(srcW * scale));
+    const dstH = Math.max(1, Math.round(srcH * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = dstW;
+    canvas.height = dstH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      const dataUrl = await blobToDataUrl(file);
+      return { blob: file, mime: file.type || "image/jpeg", ext: "jpg", dataUrl };
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, dstW, dstH);
+
+    let blob = await canvasToBlob(canvas, "image/webp", 0.85);
+    let mime = "image/webp";
+    let ext = "webp";
+    if (!blob || blob.type !== "image/webp") {
+      blob = await canvasToBlob(canvas, "image/jpeg", 0.86);
+      mime = "image/jpeg";
+      ext = "jpg";
+    }
+    if (!blob) {
+      const dataUrl = await blobToDataUrl(file);
+      return { blob: file, mime: file.type || "image/jpeg", ext: "jpg", dataUrl };
+    }
+
+    const dataUrl = await blobToDataUrl(blob);
+    return { blob, mime, ext, dataUrl };
+  } finally {
+    cleanup();
+  }
+}
+
 /**
- * Update current user's profile info (Bio, Archetype, Name).
- * TODO: Replace with REST API call PATCH /api/users/me
+ * Update current user's profile info (Bio, Archetype, Name, Avatar, Banner).
  */
 export async function updateProfile(updates = {}) {
   const sanitizedUpdates = { ...updates };
   if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, "banner")) {
-    const safe = sanitizeImageUrl(sanitizedUpdates.banner);
-    if (safe) sanitizedUpdates.banner = safe;
-    else delete sanitizedUpdates.banner;
+    if (sanitizedUpdates.banner === "" || sanitizedUpdates.banner === null) {
+      sanitizedUpdates.banner = "";
+    } else {
+      const safe = sanitizeImageUrl(sanitizedUpdates.banner);
+      if (safe) sanitizedUpdates.banner = safe;
+      else delete sanitizedUpdates.banner;
+    }
   }
   if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, "banner_url")) {
-    const safe = sanitizeImageUrl(sanitizedUpdates.banner_url);
-    if (safe) sanitizedUpdates.banner_url = safe;
-    else delete sanitizedUpdates.banner_url;
+    if (sanitizedUpdates.banner_url === "" || sanitizedUpdates.banner_url === null) {
+      sanitizedUpdates.banner_url = "";
+    } else {
+      const safe = sanitizeImageUrl(sanitizedUpdates.banner_url);
+      if (safe) sanitizedUpdates.banner_url = safe;
+      else delete sanitizedUpdates.banner_url;
+    }
   }
   if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, "avatar")) {
-    const safe = sanitizeImageUrl(sanitizedUpdates.avatar);
-    if (safe) sanitizedUpdates.avatar = safe;
-    else delete sanitizedUpdates.avatar;
+    if (sanitizedUpdates.avatar === "" || sanitizedUpdates.avatar === null) {
+      sanitizedUpdates.avatar = "";
+    } else {
+      const safe = sanitizeImageUrl(sanitizedUpdates.avatar);
+      if (safe) sanitizedUpdates.avatar = safe;
+      else delete sanitizedUpdates.avatar;
+    }
   }
   if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, "avatar_url")) {
-    const safe = sanitizeImageUrl(sanitizedUpdates.avatar_url);
-    if (safe) sanitizedUpdates.avatar_url = safe;
-    else delete sanitizedUpdates.avatar_url;
+    if (sanitizedUpdates.avatar_url === "" || sanitizedUpdates.avatar_url === null) {
+      sanitizedUpdates.avatar_url = "";
+    } else {
+      const safe = sanitizeImageUrl(sanitizedUpdates.avatar_url);
+      if (safe) sanitizedUpdates.avatar_url = safe;
+      else delete sanitizedUpdates.avatar_url;
+    }
   }
 
   const sbUser = getActiveSupabaseUser();
@@ -1429,10 +1691,12 @@ export async function updateProfile(updates = {}) {
       dbUpdates.primary_medium = sanitizedUpdates.primaryMedium ?? sanitizedUpdates.primary_medium;
     }
     if (sanitizedUpdates.avatar !== undefined || sanitizedUpdates.avatar_url !== undefined) {
-      dbUpdates.avatar_url = sanitizedUpdates.avatar ?? sanitizedUpdates.avatar_url;
+      const val = sanitizedUpdates.avatar ?? sanitizedUpdates.avatar_url;
+      dbUpdates.avatar_url = val || null;
     }
     if (sanitizedUpdates.banner !== undefined || sanitizedUpdates.banner_url !== undefined) {
-      dbUpdates.banner_url = sanitizedUpdates.banner ?? sanitizedUpdates.banner_url;
+      const val = sanitizedUpdates.banner ?? sanitizedUpdates.banner_url;
+      dbUpdates.banner_url = val || null;
     }
     if (sanitizedUpdates.isPrivate !== undefined || sanitizedUpdates.is_private !== undefined) {
       dbUpdates.is_private = Boolean(sanitizedUpdates.isPrivate ?? sanitizedUpdates.is_private);
@@ -1493,87 +1757,103 @@ export async function updateProfile(updates = {}) {
     return mapSupabaseProfileRow(finalRow, sbUser, readSocialState());
   }
 
+  // Guest Mode local profile override
+  const guestOverrides = { ...sanitizedUpdates };
+  if (guestOverrides.avatar_url !== undefined) {
+    guestOverrides.avatar = guestOverrides.avatar_url;
+    delete guestOverrides.avatar_url;
+  }
+  if (guestOverrides.banner_url !== undefined) {
+    guestOverrides.banner = guestOverrides.banner_url;
+    delete guestOverrides.banner_url;
+  }
+  if (guestOverrides.handle !== undefined || guestOverrides.username !== undefined) {
+    const cleanHandle = String(guestOverrides.handle ?? guestOverrides.username ?? "")
+      .toLowerCase()
+      .replace(/^@/, "")
+      .replace(/[^a-z0-9_]/g, "");
+    if (cleanHandle.length < 3) {
+      throw new Error("Handle must be at least 3 characters.");
+    }
+    guestOverrides.handle = `@${cleanHandle}`;
+    guestOverrides.username = `@${cleanHandle}`;
+  }
+
   const state = readSocialState();
   state.profileOverrides[currentUser.id] = {
     ...state.profileOverrides[currentUser.id],
-    ...sanitizedUpdates,
+    ...guestOverrides,
     updatedAt: new Date().toISOString(),
   };
-  writeSocialState(state);
-  emitSocialUpdate();
-  return { ...currentUser, ...state.profileOverrides[currentUser.id] };
+  writeSocialState(state, { throwOnError: true });
+  return getProfile();
 }
 
 /**
- * Validate and upload local avatar or cover banner to Supabase Storage (`profile-media` bucket),
- * returning its public URL and saving it to `profiles.avatar_url` / `profiles.banner_url`.
- * Falls back cleanly to raster Data URL for local Guest demo mode.
+ * Validate, optimize, and upload local avatar or cover banner.
+ * Uses Supabase Storage (`profile-media` bucket) when signed in (with compact data-URL fallback),
+ * and persists compressed local data URLs directly for Guest Mode.
  */
 export async function uploadProfileMedia(file, kind = "banner") {
   if (!file) throw new Error("No file selected.");
 
+  const safeKind = kind === "avatar" ? "avatar" : "banner";
   const isValidImage =
     Boolean(file.type) &&
     file.type.startsWith("image/") &&
     file.type !== "image/svg+xml";
-  const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
+  const MAX_RAW_SIZE = 15 * 1024 * 1024; // 15 MB pre-compression
 
   if (!isValidImage) {
     throw new Error("Please upload a valid image file (JPEG, PNG, WebP, or GIF).");
   }
-  if (file.size > MAX_SIZE) {
-    throw new Error("Image must be 5 MB or smaller.");
+  if (file.size > MAX_RAW_SIZE) {
+    throw new Error("Image must be 15 MB or smaller.");
   }
+
+  const { blob, mime, ext, dataUrl } = await optimizeProfileImage(file, safeKind);
 
   const sbUser = getActiveSupabaseUser();
   if (sbUser) {
-    const safeKind = kind === "avatar" ? "avatar" : "banner";
-    const storagePath = `${sbUser.id}/${safeKind}-${Date.now()}`;
+    const storagePath = `${sbUser.id}/${safeKind}-${Date.now()}.${ext}`;
+    try {
+      const { data, error } = await supabase.storage
+        .from("profile-media")
+        .upload(storagePath, blob, {
+          cacheControl: "3600",
+          upsert: false,
+          contentType: mime,
+        });
 
-    const { data, error } = await supabase.storage
-      .from("profile-media")
-      .upload(storagePath, file, {
-        cacheControl: "3600",
-        upsert: true,
-        contentType: file.type,
-      });
+      if (!error && data?.path) {
+        const { data: pub } = supabase.storage
+          .from("profile-media")
+          .getPublicUrl(data.path);
 
-    if (error || !data?.path) {
-      throw new Error(error?.message || "Failed to upload image to storage.");
+        const publicUrl = sanitizeImageUrl(pub?.publicUrl);
+        if (publicUrl) {
+          await updateProfile(
+            safeKind === "avatar" ? { avatar_url: publicUrl } : { banner_url: publicUrl }
+          );
+          return publicUrl;
+        }
+      } else if (error) {
+        console.warn("[socialService] Storage upload fallback:", error.message);
+      }
+    } catch (storageErr) {
+      console.warn("[socialService] Storage upload failed, falling back to inline:", storageErr?.message || storageErr);
     }
 
-    const { data: pub } = supabase.storage
-      .from("profile-media")
-      .getPublicUrl(data.path);
-
-    const publicUrl = sanitizeImageUrl(pub?.publicUrl);
-    if (!publicUrl) {
-      throw new Error("Uploaded image returned an invalid URL.");
-    }
-
-    // Save public URL directly to profiles.avatar_url / profiles.banner_url
+    // Resilient fallback if `profile-media` bucket isn't provisioned yet
     await updateProfile(
-      safeKind === "avatar" ? { avatar_url: publicUrl } : { banner_url: publicUrl }
+      safeKind === "avatar" ? { avatar_url: dataUrl } : { banner_url: dataUrl }
     );
-
-    return publicUrl;
+    return dataUrl;
   }
 
-  // Local Guest demo fallback (raster data URL)
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === "string") {
-        const safe = sanitizeImageUrl(reader.result);
-        if (safe) resolve(safe);
-        else reject(new Error("Invalid image format."));
-      } else {
-        reject(new Error("Failed to read file."));
-      }
-    };
-    reader.onerror = () => reject(new Error("Failed to read file."));
-    reader.readAsDataURL(file);
-  });
+  // Guest Mode: persist compressed data URL directly so custom banner & pfp stick immediately
+  await updateProfile(safeKind === "avatar" ? { avatar: dataUrl } : { banner: dataUrl });
+  return dataUrl;
 }
 
 /**
@@ -1716,7 +1996,7 @@ export async function getCircleFeedItems(limit = 10) {
 
 /**
  * Find friends who have watched/logged or favorited a media title.
- * When signed in with Supabase, queries `library_items` of followed users matching `media_key` or title.
+ * Queries `library_items` of followed users (and public real accounts in Guest Mode) when Supabase is configured.
  *
  * @param {string|object} mediaItem Media title string or candidate media object
  * @returns {Promise<Array<{ id: string, name: string, handle: string, avatar: string, rating: number|null }>>}

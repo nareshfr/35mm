@@ -18,8 +18,29 @@ import { getWrapPrivacy, setWrapPrivacy } from "../services/wrapService";
 import { DEFAULT_AVATAR_PRESETS } from "../utils/defaultAvatars";
 import ImportLibraryModal from "./ImportLibraryModal";
 
-// Drop custom banner entries from `public/banners/` here (e.g. { id: "b1", label: "Grain", url: "/banners/grain.jpg" })
-const CUSTOM_BANNERS = [];
+// Curated atmospheric 35mm banner presets alongside custom file uploads
+const CUSTOM_BANNERS = [
+  {
+    id: "b-noir",
+    label: "Noir Neon",
+    url: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80",
+  },
+  {
+    id: "b-hero",
+    label: "35mm Cinema",
+    url: "/login-hero.jpg",
+  },
+  {
+    id: "b-cosmos",
+    label: "Deep Cosmos",
+    url: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=1200&auto=format&fit=crop&q=80",
+  },
+  {
+    id: "b-dusk",
+    label: "Dusk Horizon",
+    url: "https://images.unsplash.com/photo-1534447677768-be436bb09401?w=1200&auto=format&fit=crop&q=80",
+  },
+];
 
 export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogout }) {
   const [theme, setTheme] = useState(() => {
@@ -100,7 +121,6 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
   const [name, setName] = useState(user?.name || "");
   const [handle, setHandle] = useState(initialHandle);
   const [bio, setBio] = useState(user?.bio || "");
-  const [archetype, setArchetype] = useState(user?.archetype || "");
   const [avatar, setAvatar] = useState(user?.avatar || "");
   const [banner, setBanner] = useState(user?.banner || "");
   const [bannerImgFailed, setBannerImgFailed] = useState(false);
@@ -159,9 +179,8 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
         name: name.trim(),
         handle: cleanNextHandle,
         bio: bio.trim(),
-        archetype: archetype.trim(),
-        avatar: safeAvatarUrl || user?.avatar || "",
-        banner: safeBannerUrl || user?.banner || "",
+        avatar: safeAvatarUrl || "",
+        banner: safeBannerUrl || "",
         isPrivate,
         wrapPublic,
       });
@@ -179,16 +198,15 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    const MAX_SIZE = 5 * 1024 * 1024;
+    const MAX_SIZE = 15 * 1024 * 1024;
 
-    if (!file.type?.startsWith("image/") || !ALLOWED_TYPES.includes(file.type)) {
+    if (!file.type?.startsWith("image/") || file.type === "image/svg+xml") {
       setAvatarError("Please upload a JPEG, PNG, WebP, or GIF image.");
       e.target.value = "";
       return;
     }
     if (file.size > MAX_SIZE) {
-      setAvatarError("Avatar must be 5 MB or smaller.");
+      setAvatarError("Avatar must be 15 MB or smaller.");
       e.target.value = "";
       return;
     }
@@ -200,8 +218,8 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
       setAvatar(uploadedUrl);
     } catch (err) {
       setAvatarError(err.message || "Failed to upload avatar.");
-      e.target.value = "";
     } finally {
+      e.target.value = "";
       setIsUploadingMedia(false);
     }
   };
@@ -210,16 +228,15 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    const MAX_SIZE = 5 * 1024 * 1024;
+    const MAX_SIZE = 15 * 1024 * 1024;
 
-    if (!file.type?.startsWith("image/") || !ALLOWED_TYPES.includes(file.type)) {
+    if (!file.type?.startsWith("image/") || file.type === "image/svg+xml") {
       setBannerError("Please upload a JPEG, PNG, WebP, or GIF image.");
       e.target.value = "";
       return;
     }
     if (file.size > MAX_SIZE) {
-      setBannerError("Image must be under 5 MB.");
+      setBannerError("Image must be under 15 MB.");
       e.target.value = "";
       return;
     }
@@ -232,8 +249,8 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
       setBanner(uploadedUrl);
     } catch (err) {
       setBannerError(err.message || "Failed to upload banner.");
-      e.target.value = "";
     } finally {
+      e.target.value = "";
       setIsUploadingMedia(false);
     }
   };
@@ -295,18 +312,18 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
               type="button"
               onClick={onClose}
               aria-label="Close settings"
-              className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full border border-white/15 bg-black/50 text-white/90 backdrop-blur-md transition-colors hover:bg-black/75 hover:text-white cursor-pointer"
+              className="absolute right-3 top-3 z-20 grid h-8 w-8 place-items-center rounded-full border border-white/15 bg-black/50 text-white/90 backdrop-blur-md transition-colors hover:bg-black/75 hover:text-white cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
 
-            {/* Upload Banner Pill */}
-            <label className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md transition-all hover:bg-black/80 cursor-pointer">
+            {/* Upload Banner Pill (z-20 so -mt-9 avatar row below never blocks clicks) */}
+            <label className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md transition-all hover:bg-black/85 cursor-pointer shadow-sm">
               <Camera className="h-3.5 w-3.5" />
               <span>{isUploadingMedia ? "Uploading..." : "Upload banner"}</span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/*"
                 onChange={handleBannerUpload}
                 disabled={isUploadingMedia}
                 className="hidden"
@@ -315,10 +332,10 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
           </div>
 
           {/* Overlapping Avatar + Compact Default Swatches */}
-          <div className="relative z-10 -mt-9 px-5 flex items-end justify-between gap-3">
+          <div className="pointer-events-none relative z-10 -mt-9 px-5 flex items-end justify-between gap-3">
             <label
               title="Upload avatar"
-              className="group relative h-[72px] w-[72px] shrink-0 overflow-hidden rounded-full border-4 border-[var(--mv-card)] bg-zinc-900 shadow-lg cursor-pointer"
+              className="pointer-events-auto group relative h-[72px] w-[72px] shrink-0 overflow-hidden rounded-full border-4 border-[var(--mv-card)] bg-zinc-900 shadow-lg cursor-pointer"
             >
               {safeAvatarUrl ? (
                 <img
@@ -336,7 +353,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
               </div>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/*"
                 onChange={handleAvatarUpload}
                 disabled={isUploadingMedia}
                 className="hidden"
@@ -344,7 +361,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
             </label>
 
             {/* Compact Default 35mm Avatar Swatches */}
-            <div className="flex items-center gap-1.5 pb-1">
+            <div className="pointer-events-auto flex items-center gap-1.5 pb-1">
               {DEFAULT_AVATAR_PRESETS.map((preset) => {
                 const isSelected = avatar === preset.url;
                 return (
@@ -443,22 +460,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
               </div>
             </div>
 
-            {/* Row 2: Taste Archetype (optional) */}
-            <div>
-              <label className="block text-[11px] font-semibold text-[var(--mv-muted)] mb-1">
-                Taste Archetype <span className="font-normal opacity-70">(optional)</span>
-              </label>
-              <input
-                type="text"
-                value={archetype}
-                onChange={(e) => setArchetype(e.target.value)}
-                placeholder="Leave blank to auto-detect from your library"
-                maxLength={50}
-                className="w-full rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] px-3 py-2 text-sm text-[var(--mv-text)] placeholder-[var(--mv-muted)]/60 outline-none focus:border-[#e11d48]/60 transition-colors"
-              />
-            </div>
-
-            {/* Row 3: Bio */}
+            {/* Row 2: Bio */}
             <div>
               <label className="block text-[11px] font-semibold text-[var(--mv-muted)] mb-1">
                 Bio

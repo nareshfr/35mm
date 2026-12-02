@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Search,
   Flame,
-  Aperture,
   X,
   Lock,
 } from "lucide-react";
@@ -21,6 +20,7 @@ import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import TasteFusionModal from "../components/TasteFusionModal";
 import FadeScrollRail from "../components/FadeScrollRail";
+import CinemaLoader from "../components/CinemaLoader";
 
 const FALLBACK_AVATAR =
   "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
@@ -445,18 +445,12 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
               </div>
             </div>
 
-            {/* Context / Archetype Line */}
-            <div className="mt-2 flex items-center justify-between gap-2 text-xs min-w-0">
-              <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--mv-accent-deep)]">
-                <Aperture className="h-2.5 w-2.5 shrink-0" />
-                <span className="truncate">{person.archetype}</span>
-              </span>
-              {connectionContext && (
-                <span className="truncate text-[11px] text-[var(--mv-muted)]">
-                  {connectionContext}
-                </span>
-              )}
-            </div>
+            {/* Context Line */}
+            {connectionContext && (
+              <div className="mt-1.5 text-[11px] text-[var(--mv-muted)] truncate">
+                {connectionContext}
+              </div>
+            )}
 
             {/* Taste Match Strip (no inner box) */}
             <div className="mt-3">
@@ -830,14 +824,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
 
       {/* 3. Sectioned Social Content */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="h-40 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.03] dark:bg-white/[0.04]"
-            />
-          ))}
-        </div>
+        <CinemaLoader context="friends" />
       ) : (
       <div className="space-y-8">
         {/* Section 1: Following */}
@@ -877,7 +864,7 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
             </h3>
             <p className="mt-1 text-xs text-[var(--mv-muted)]">
               {search
-                ? "Try searching for a different username, handle, archetype, or genre."
+                ? "Try searching for a different username, handle, or genre."
                 : "Switch filter tabs to explore more community members and mutual connections."}
             </p>
             {search && (

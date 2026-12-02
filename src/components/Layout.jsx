@@ -116,11 +116,13 @@ export default function Layout({
     };
     window.addEventListener(OPEN_MEDIA_EVENT, handleOpenMedia);
     window.addEventListener("35mm:toast", handleGlobalToast);
+    window.addEventListener("35mm:open-settings", handleOpenSettings);
     return () => {
       window.removeEventListener(OPEN_MEDIA_EVENT, handleOpenMedia);
       window.removeEventListener("35mm:toast", handleGlobalToast);
+      window.removeEventListener("35mm:open-settings", handleOpenSettings);
     };
-  }, []);
+  }, [handleOpenSettings]);
 
   useEffect(() => {
     if (!toast) return undefined;

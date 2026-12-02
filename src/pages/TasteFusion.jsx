@@ -21,6 +21,7 @@ import { openMediaDetail } from "../services/mediaDetails";
 import { resolveMediaPoster, isInvalidPoster } from "../services/posterHydration";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import BlendStoryModal from "../components/BlendStoryModal";
+import CinemaLoader from "../components/CinemaLoader";
 
 const EMPTY_OBJ = {};
 const EMPTY_ARR = [];
@@ -776,12 +777,7 @@ export default function TasteFusion({
       </div>
 
       {/* Loading State */}
-      {!hasLoadedData && (
-        <div className="py-20 text-center text-sm text-[var(--mv-muted)]">
-          <RotateCw className="h-5 w-5 animate-spin mx-auto mb-2 opacity-50" />
-          <span>Loading Taste Fusion...</span>
-        </div>
-      )}
+      {!hasLoadedData && <CinemaLoader context="fusion" />}
 
       {/* Empty State: Real user with 0 friends */}
       {hasLoadedData && !currentFriend && (

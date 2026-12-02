@@ -14,6 +14,7 @@ import {
   Lock,
   Pin,
   ChevronDown,
+  Camera,
 } from "lucide-react";
 import { currentUser, allMedia, friendsList } from "../data/mockData";
 import {
@@ -31,10 +32,10 @@ import {
   updateProfile,
 } from "../services/socialService";
 import { isFriendWrapPublic } from "../services/wrapService";
-import { classifyArchetype } from "../services/tasteFusionEngine";
 import TasteDnaSpectrum from "../components/TasteDnaSpectrum";
 import TasteFusionModal from "../components/TasteFusionModal";
 import SocialFollowModal from "../components/SocialFollowModal";
+import CinemaLoader from "../components/CinemaLoader";
 import { openMediaDetail } from "../services/mediaDetails";
 import GalaxyIcon from "../components/GalaxyIcon";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
@@ -49,7 +50,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const [socialProfile, setSocialProfile] = useState(null);
   const [loadedProfileKey, setLoadedProfileKey] = useState(null);
   const [hasLoadedLibrary, setHasLoadedLibrary] = useState(false);
-  const [mlArchetype, setMlArchetype] = useState(null);
   const [mutualFollowers, setMutualFollowers] = useState([]);
   const [showSocialModal, setShowSocialModal] = useState(false);
   const [socialModalTab, setSocialModalTab] = useState("followers");
@@ -270,26 +270,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     return buildGenreChordMatrix(watchedItems, 7);
   }, [watchedItems]);
 
-  useEffect(() => {
-    if (isNonFollowerOfPrivate || watchedItems.length === 0) {
-      return undefined;
-    }
-    let active = true;
-    classifyArchetype(watchedItems)
-      .then((res) => {
-        if (active && res?.archetype) {
-          setMlArchetype(res);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [watchedItems, isNonFollowerOfPrivate]);
-
-  const effectiveMlArchetype =
-    isNonFollowerOfPrivate || watchedItems.length === 0 ? null : mlArchetype;
-
   const profileUser = useMemo(() => {
     const merged = {
       ...baseUser,
@@ -299,15 +279,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
         ...(socialProfile?.stats || {}),
       },
     };
-    const explicitArch = merged.archetype && merged.archetype.trim();
-    if ((!explicitArch || explicitArch === "Film Explorer") && effectiveMlArchetype?.archetype) {
-      merged.archetype = effectiveMlArchetype.archetype;
-    }
-    if (effectiveMlArchetype?.description) {
-      merged.archetypeDescription = effectiveMlArchetype.description;
-    }
     return merged;
-  }, [baseUser, socialProfile, effectiveMlArchetype]);
+  }, [baseUser, socialProfile]);
 
   // Live format counts for signed-in Supabase user or real friend view
   const displayStats = useMemo(() => {
@@ -620,6 +593,17 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
                   }}
                 />
+                {isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent("35mm:open-settings"))}
+                    aria-label="Edit avatar and banner"
+                    title="Edit avatar & banner"
+                    className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-sm hover:border-[#e11d48]/50 hover:text-[#e11d48] transition-colors cursor-pointer"
+                  >
+                    <Camera className="h-3 w-3" />
+                  </button>
+                )}
               </div>
 
               {/* Right of Avatar: 2 crisp stacked stat columns cleanly spaced */}
@@ -659,14 +643,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                 <h1 className="text-lg font-bold tracking-tight text-[var(--mv-text)] truncate">
                   {profileUser.name}
                 </h1>
-                {profileUser.archetype && profileUser.archetype.trim() && profileUser.archetype.trim() !== "-" && (
-                  <span
-                    title={profileUser.archetypeDescription || undefined}
-                    className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs"
-                  >
-                    {profileUser.archetype.trim()}
-                  </span>
-                )}
                 {profileUser.isPrivate && (
                   <span
                     className="inline-flex items-center gap-1 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--mv-muted)] shadow-xs"
@@ -856,22 +832,25 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80";
                   }}
                 />
+                {isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent("35mm:open-settings"))}
+                    aria-label="Edit avatar and banner"
+                    title="Edit avatar & banner"
+                    className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)] text-[var(--mv-text)] shadow-sm hover:border-[#e11d48]/50 hover:text-[#e11d48] transition-colors cursor-pointer"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="min-w-0 flex-1">
-                {/* Name + Archetype + Private */}
+                {/* Name + Private */}
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-2xl font-bold tracking-tight text-[var(--mv-text)] truncate">
                     {profileUser.name}
                   </h1>
-                  {profileUser.archetype && profileUser.archetype.trim() && profileUser.archetype.trim() !== "-" && (
-                    <span
-                      title={profileUser.archetypeDescription || undefined}
-                      className="rounded-full bg-[var(--mv-accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--mv-accent-deep)] shadow-xs"
-                    >
-                      {profileUser.archetype.trim()}
-                    </span>
-                  )}
                   {profileUser.isPrivate && (
                     <span
                       className="inline-flex items-center gap-1 rounded-full border border-[var(--mv-border)] bg-[var(--mv-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--mv-muted)] shadow-xs"
@@ -963,20 +942,30 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
             {/* Right: Anchored Actions / 2026 Wrap on Desktop */}
             <div className="shrink-0 flex items-center gap-2.5 self-center">
               {isOwnProfile ? (
-                /* Own Profile Desktop: Signature 35mm Pink/Crimson 2026 Wrap button */
-                <button
-                  type="button"
-                  onClick={() => (onOpenWrap ? onOpenWrap(undefined) : onNavigate?.("Wrap"))}
-                  className="group flex items-center gap-2 rounded-full bg-[#e11d48] text-white hover:bg-[#be123c] shadow-xs active:scale-95 transition-all px-4 py-2 text-xs font-semibold cursor-pointer outline-none whitespace-nowrap"
-                >
-                  <Film className="h-3.5 w-3.5 shrink-0" />
-                  <span>2026 Wrap</span>
-                  <span className="text-white/40">·</span>
-                  <span className="flex items-center gap-1 text-[11px] text-white/90 font-medium">
-                    View reel
-                    <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
-                  </span>
-                </button>
+                /* Own Profile Desktop: Customize trigger + Signature 35mm Pink/Crimson 2026 Wrap button */
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent("35mm:open-settings"))}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)]/80 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-[var(--mv-text)] hover:border-[#e11d48]/40 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Camera className="h-3.5 w-3.5 text-[var(--mv-muted)]" />
+                    <span>Edit profile</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (onOpenWrap ? onOpenWrap(undefined) : onNavigate?.("Wrap"))}
+                    className="group flex items-center gap-2 rounded-full bg-[#e11d48] text-white hover:bg-[#be123c] shadow-xs active:scale-95 transition-all px-4 py-2 text-xs font-semibold cursor-pointer outline-none whitespace-nowrap"
+                  >
+                    <Film className="h-3.5 w-3.5 shrink-0" />
+                    <span>2026 Wrap</span>
+                    <span className="text-white/40">·</span>
+                    <span className="flex items-center gap-1 text-[11px] text-white/90 font-medium">
+                      View reel
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
+                    </span>
+                  </button>
+                </div>
               ) : (
                 /* Friend Profile Desktop: Paired cleanly together on right */
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1097,23 +1086,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
       {/* 2. Main Profile Content: Skeleton while loading; Locked Private State if private and non-follower; otherwise Taste DNA & Favourites */}
       <div className="relative z-10 space-y-6">
         {isLoadingContent ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-pulse py-4">
-            <div className="lg:col-span-5 space-y-3">
-              <div className="h-4 w-40 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-              <div className="h-3 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08]" />
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-9 rounded-lg bg-black/[0.04] dark:bg-white/[0.05]" />
-              ))}
-            </div>
-            <div className="lg:col-span-7 space-y-3">
-              <div className="h-4 w-44 rounded bg-black/[0.06] dark:bg-white/[0.08]" />
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-5 gap-4">
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <div key={i} className="aspect-[2/3] rounded-xl bg-black/[0.05] dark:bg-white/[0.06]" />
-                ))}
-              </div>
-            </div>
-          </div>
+          <CinemaLoader context="profile" fullPage={false} className="min-h-[340px]" />
         ) : isNonFollowerOfPrivate ? (
           <section className="py-16 sm:py-20 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">

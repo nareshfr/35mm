@@ -42,3 +42,4 @@ backend/__pycache__/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+demo_clips/

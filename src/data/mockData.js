@@ -2,8 +2,8 @@ export const currentUser = {
   id: "u1",
   name: "Nrs",
   username: "@nrs",
-  avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80",
-  banner: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200&auto=format&fit=crop&q=80",
+  avatar: "/cattt.jpg",
+  banner: "/wp12002146-bladerunner-2049-4k-computer-wallpapers.png",
   bio: "Exploring cinematic sci-fi, philosophical anime, and dark dystopian literature.",
   archetype: "The Cybernetic Pioneer",
   archetypeTagline: "Drawn to speculative futures, existential AI, and complex worldbuilding.",
@@ -44,7 +44,7 @@ export const featuredHighlight = {
   friendsWatching: [
     { name: "Elena Rostova", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80" },
     { name: "Marcus Vance", avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80" },
-    { name: "Sophia Chen", avatar: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80" },
+    { name: "Sophia", avatar: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80" },
   ],
 };
 

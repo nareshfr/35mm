@@ -7,6 +7,7 @@ import { getLibrary, subscribeLibrary } from "../services/libraryStore";
 import { openMediaDetail } from "../services/mediaDetails";
 
 import { fetchGalaxyGraph } from "../services/tasteFusionEngine";
+import CinemaLoader from "../components/CinemaLoader";
 
 // Radial glow canvas texture cache: white center -> smooth ethereal aura decay
 const glowTextureCache = new Map();
@@ -890,6 +891,13 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           </div>
         </div>
       </div>
+
+      {/* Loading Overlay */}
+      {loading && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <CinemaLoader context="galaxy" fullPage={false} />
+        </div>
+      )}
 
       {/* ForceGraph3D Canvas with extraRenderers for razor-sharp HTML node labels */}
       {!loading && graphData.nodes.length > 0 && (

@@ -32,6 +32,7 @@ import { allMedia } from "../data/mockData";
 import FlexCarousel from "../components/FlexCarousel";
 import ImportLibraryModal from "../components/ImportLibraryModal";
 import FadeScrollRail from "../components/FadeScrollRail";
+import CinemaLoader from "../components/CinemaLoader";
 
 const STARTER_ESSENTIALS = [
   allMedia.find((m) => m.title === "Interstellar"),
@@ -811,18 +812,7 @@ export default function Library({ searchQuery = "" }) {
       {/* 2. MAIN CONTENT (Locked to Grouped Shelves)                    */}
       {/* ============================================================== */}
       {isLoadingLibrary ? (
-        <div className="space-y-8 animate-pulse py-2">
-          <div className="h-5 w-36 rounded-md bg-black/[0.06] dark:bg-white/[0.08]" />
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="space-y-2">
-                <div className="aspect-[2/3] w-full rounded-xl bg-black/[0.05] dark:bg-white/[0.06]" />
-                <div className="h-3 w-3/4 rounded bg-black/[0.05] dark:bg-white/[0.06]" />
-                <div className="h-2.5 w-1/2 rounded bg-black/[0.04] dark:bg-white/[0.05]" />
-              </div>
-            ))}
-          </div>
-        </div>
+        <CinemaLoader context="library" />
       ) : (
         /* ------------------------------------------------------------ */
         /* GROUPED SHELVES LAYOUT                                       */
