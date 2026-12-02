@@ -111,7 +111,7 @@ export function cacheFriendTasteMatch(friendId, matchPct) {
       // ignore storage errors
     }
   }
-  emitSocialUpdated();
+  emitSocialUpdate();
 }
 
 function normalizeQuickGenre(raw) {
