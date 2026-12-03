@@ -23,7 +23,7 @@ function BlendStoryPreview({
 }) {
   const aShort = String(userAName || "You").split(" ")[0];
   const bShort = String(userBName || "Friend").split(" ")[0];
-  const footerText = [formatLine, "35MM"].filter(Boolean).join(" · ");
+  const footerText = [formatLine, "35MM.SOCIAL"].filter(Boolean).join(" · ");
 
   return (
     <div
@@ -264,7 +264,7 @@ export default function BlendStoryModal({
         ? slug
           ? `${window.location.origin}/fusion/${encodeURIComponent(slug)}`
           : `${window.location.origin}/fusion`
-        : "https://35mm.app";
+        : "https://35mm.social";
     try {
       await navigator.clipboard?.writeText(url);
     } catch {

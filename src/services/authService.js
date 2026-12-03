@@ -26,10 +26,10 @@ const EXISTING_HANDLES = new Set([
 ]);
 
 const EXISTING_EMAILS = new Set([
-  "nrs@35mm.app",
-  "demo@35mm.app",
+  "nrs@35mm.social",
+  "demo@35mm.social",
   "user@example.com",
-  "admin@35mm.app",
+  "admin@35mm.social",
 ]);
 
 const OWN_PROFILE_COLUMNS =
@@ -439,7 +439,7 @@ export async function login({ identifier, password }) {
       id: "u1",
       username: cleanId,
       name: cleanId.charAt(0).toUpperCase() + cleanId.slice(1),
-      email: cleanId.includes("@") ? cleanId : `${cleanId}@35mm.app`,
+      email: cleanId.includes("@") ? cleanId : `${cleanId}@35mm.social`,
       isGuest: false,
     },
     token: "__DEV_MOCK_TOKEN_DO_NOT_SHIP__",
@@ -596,7 +596,7 @@ export async function signup({ username, email, password }) {
       id: "u1",
       username: cleanHandle,
       name: cleanHandle.charAt(0).toUpperCase() + cleanHandle.slice(1),
-      email: email || `${cleanHandle}@35mm.app`,
+      email: email || `${cleanHandle}@35mm.social`,
       isGuest: false,
     },
     token: "__DEV_MOCK_TOKEN_DO_NOT_SHIP__",
@@ -711,7 +711,7 @@ export async function continueAsGuest() {
       id: "guest",
       username: "guest",
       name: "Guest Explorer",
-      email: "guest@35mm.app",
+      email: "guest@35mm.social",
       isGuest: true,
     },
     token: "__DEV_MOCK_GUEST_TOKEN_DO_NOT_SHIP__",

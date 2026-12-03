@@ -408,7 +408,7 @@ export async function exportWrapStory({
     ctx.fillText(" · PERSONAL ARCHIVE", MARGIN_X + mWidth + 8, 1814);
 
     ctx.textAlign = "right";
-    ctx.fillText("35MM.APP", 1080 - MARGIN_X, 1814);
+    ctx.fillText("35MM.SOCIAL", 1080 - MARGIN_X, 1814);
 
     drawFilmGrain(ctx, 1080, 1920, 0.03);
   }
@@ -526,7 +526,7 @@ export async function exportWrapStory({
     ctx.textAlign = "right";
     ctx.fillStyle = "#F4F2EE";
     ctx.font = `italic 900 20px ${OBVIOUSLY_FONT}`;
-    ctx.fillText("35MM", 1080 - MARGIN_X, 1812);
+    ctx.fillText("35MM.SOCIAL", 1080 - MARGIN_X, 1812);
 
     drawFilmGrain(ctx, 1080, 1920, 0.035);
   }
@@ -645,7 +645,7 @@ export async function exportWrapStory({
     const cleanHandleUpper = `@${String(userHandle || "curator").replace(/^@/, "").toUpperCase()}`;
     const displayCount = storyTitleCount ?? wrapData.totalLogged ?? 0;
     ctx.fillText(
-      `${displayCount} TITLES · ${wrapData.estimatedHours || 0}H · ${cleanHandleUpper} · 35MM`,
+      `${displayCount} TITLES · ${wrapData.estimatedHours || 0}H · ${cleanHandleUpper} · 35MM.SOCIAL`,
       540,
       centerY + 42
     );

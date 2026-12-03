@@ -209,7 +209,7 @@ function StoryPreviewCard({
                 </span>
                 <span>· PERSONAL ARCHIVE</span>
               </span>
-              <span>35MM.APP</span>
+              <span>35MM.SOCIAL</span>
             </div>
           </div>
         </>
@@ -287,7 +287,7 @@ function StoryPreviewCard({
             <div className="flex items-center justify-between text-[7px] font-space-mono tabular-nums text-[#F4F2EE]/55 uppercase pt-0.5">
               <span>by {userHandle}</span>
               <span className="font-black italic text-[#F4F2EE]/75" style={{ fontFamily: OBVIOUSLY_STACK }}>
-                35MM
+                35MM.SOCIAL
               </span>
             </div>
           </div>
@@ -364,7 +364,7 @@ function StoryPreviewCard({
             </div>
 
             <div className="mt-1.5 text-[7px] font-space-mono tabular-nums tracking-[0.09em] text-[#F5F3EF]/60 uppercase truncate max-w-full">
-              {storyTitleCount ?? wrapData?.totalLogged ?? 0} TITLES · {wrapData?.estimatedHours || 0}H · {userHandle} · 35MM
+              {storyTitleCount ?? wrapData?.totalLogged ?? 0} TITLES · {wrapData?.estimatedHours || 0}H · {userHandle} · 35MM.SOCIAL
             </div>
           </div>
         </>

@@ -291,7 +291,7 @@ export async function exportFusionStory({
 
   const footerItems = [];
   if (formatLine) footerItems.push(formatLine);
-  footerItems.push("35MM");
+  footerItems.push("35MM.SOCIAL");
   ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
   ctx.font = `700 22px ${MONO_FONT}`;
   ctx.fillText(footerItems.join(" · "), LEFT_X, 1812);
