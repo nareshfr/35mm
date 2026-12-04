@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Star,
   Film,
@@ -76,57 +76,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  // @migration → `user_preferences.pinned_favourites` column
-  const [pinnedIds, setPinnedIds] = useState(() => {
-    if (typeof window === "undefined") return ["m1", "m2", "m3"];
-    try {
-      const saved = localStorage.getItem("35mm_pinned_favourites");
-      if (saved !== null) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed.slice(0, 3);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return ["m1", "m2", "m3"];
-  });
-
-  useEffect(() => {
-    try {
-      if (localStorage.getItem("35mm_pinned_favourites") === null) {
-        localStorage.setItem("35mm_pinned_favourites", JSON.stringify(pinnedIds));
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [pinnedIds]);
-
-  const togglePin = (mediaId, e) => {
-    if (e) {
-      e.stopPropagation();
-      e.preventDefault();
-    }
-    if (!isOwnProfile) return;
-
-    setPinnedIds((prev) => {
-      let next;
-      if (prev.includes(mediaId)) {
-        next = prev.filter((id) => id !== mediaId);
-      } else if (prev.length >= 3) {
-        next = [prev[0], prev[1], mediaId];
-      } else {
-        next = [...prev, mediaId];
-      }
-      try {
-        localStorage.setItem("35mm_pinned_favourites", JSON.stringify(next));
-      } catch (err) {
-        console.error(err);
-      }
-      updateProfile({ pinnedMediaIds: next }).catch(() => {});
-      return next;
-    });
-  };
-
   const sessionUser = getSession()?.user;
   const normalizedFriendParam = String(friendId || "").replace(/^@/, "").toLowerCase();
   const isOwnProfile =
@@ -138,6 +87,70 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
         (friendId === sessionUser.id ||
           (sessionUser.username && normalizedFriendParam === sessionUser.username.toLowerCase()))
     );
+
+  const getMediaPinId = (item) =>
+    String(item?.id ?? item?.mediaKey ?? item?.title ?? "");
+
+  // @migration → `user_preferences.pinned_favourites` column
+  const [pinnedIds, setPinnedIds] = useState(() => {
+    const guestDefaults = isRealSupabaseUser() ? [] : ["m1", "m2", "m3"];
+    if (typeof window === "undefined") return guestDefaults;
+    try {
+      const saved = localStorage.getItem("35mm_pinned_favourites");
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return Array.from(new Set(parsed.map(String).filter(Boolean))).slice(0, 3);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+    return guestDefaults;
+  });
+  const pinMutationSeqRef = useRef(0);
+  const favoritesRef = useRef([]);
+
+  const togglePin = (mediaId, e) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    if (!isOwnProfile) return;
+    const pinKey = String(
+      typeof mediaId === "object" ? getMediaPinId(mediaId) : (mediaId ?? "")
+    );
+    if (!pinKey) return;
+
+    const validFavIds = new Set(
+      favoritesRef.current.map(getMediaPinId).filter(Boolean)
+    );
+    const cleanPrev = pinnedIds
+      .map(String)
+      .filter((id) => Boolean(id) && (validFavIds.size === 0 || validFavIds.has(id)));
+
+    let next;
+    if (cleanPrev.includes(pinKey)) {
+      next = cleanPrev.filter((id) => id !== pinKey);
+    } else if (cleanPrev.length >= 3) {
+      next = [...cleanPrev.slice(1), pinKey];
+    } else {
+      next = [...cleanPrev, pinKey];
+    }
+
+    const seq = ++pinMutationSeqRef.current;
+    setPinnedIds(next);
+    try {
+      localStorage.setItem("35mm_pinned_favourites", JSON.stringify(next));
+    } catch (err) {
+      console.error(err);
+    }
+    updateProfile({ pinnedMediaIds: next }).catch((err) => {
+      if (pinMutationSeqRef.current === seq) {
+        console.warn("[Profile] Failed to persist pinnedMediaIds:", err);
+      }
+    });
+  };
   const mockFriend = !isOwnProfile
     ? friendsList.find(
         (f) =>
@@ -190,13 +203,21 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
   useEffect(() => {
     let active = true;
+    const seqAtMount = pinMutationSeqRef.current;
 
     getProfile(targetId)
       .then((prof) => {
         if (active && prof) {
           setSocialProfile(prof);
-          if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
-            setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+          if (
+            isOwnProfile &&
+            pinMutationSeqRef.current === seqAtMount &&
+            Array.isArray(prof.pinnedMediaIds) &&
+            prof.pinnedMediaIds.length > 0
+          ) {
+            setPinnedIds(
+              Array.from(new Set(prof.pinnedMediaIds.map(String).filter(Boolean))).slice(0, 3)
+            );
           }
         }
       })
@@ -219,11 +240,18 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     }
 
     const unsubscribe = subscribeSocial(() => {
+      const seqBeforeFetch = pinMutationSeqRef.current;
       getProfile(targetId).then((prof) => {
         if (active && prof) {
           setSocialProfile(prof);
-          if (isOwnProfile && Array.isArray(prof.pinnedMediaIds) && prof.pinnedMediaIds.length > 0) {
-            setPinnedIds(prof.pinnedMediaIds.slice(0, 3));
+          if (
+            isOwnProfile &&
+            pinMutationSeqRef.current === seqBeforeFetch &&
+            Array.isArray(prof.pinnedMediaIds)
+          ) {
+            setPinnedIds(
+              Array.from(new Set(prof.pinnedMediaIds.map(String).filter(Boolean))).slice(0, 3)
+            );
           }
         }
       });
@@ -348,20 +376,27 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     libraryItems,
   ]);
 
+  useEffect(() => {
+    favoritesRef.current = favorites;
+  }, [favorites]);
+
   const { pinnedFavorites, remainingFavorites } = useMemo(() => {
     const pinnedMap = new Map();
-    const favById = new Map(favorites.map((f) => [f.id, f]));
+    const favById = new Map(favorites.map((f) => [getMediaPinId(f), f]));
     const pinned = [];
 
-    for (const id of pinnedIds) {
+    for (const rawId of pinnedIds) {
+      const id = String(rawId || "");
+      if (!id || pinnedMap.has(id)) continue;
       const item = favById.get(id);
       if (item) {
         pinned.push(item);
         pinnedMap.set(id, true);
+        if (pinned.length >= 3) break;
       }
     }
 
-    const remaining = favorites.filter((f) => !pinnedMap.has(f.id));
+    const remaining = favorites.filter((f) => !pinnedMap.has(getMediaPinId(f)));
     return { pinnedFavorites: pinned, remainingFavorites: remaining };
   }, [favorites, pinnedIds]);
 
@@ -442,8 +477,14 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     );
   };
 
+  const pinnedFavoriteKeys = useMemo(
+    () => new Set(pinnedFavorites.map(getMediaPinId)),
+    [pinnedFavorites]
+  );
+
   const renderFavoriteCard = (media) => {
-    const isPinned = pinnedIds.includes(media.id);
+    const pinKey = getMediaPinId(media);
+    const isPinned = pinnedFavoriteKeys.has(pinKey);
     return (
       <article
         key={media.id || media.title}
@@ -465,7 +506,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
           {isOwnProfile && (
             <button
               type="button"
-              onClick={(e) => togglePin(media.id, e)}
+              onClick={(e) => togglePin(media, e)}
               aria-label={isPinned ? "Unpin title" : "Pin title to Top 3"}
               title={isPinned ? "Unpin title" : "Pin to Top 3"}
               className={`absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full backdrop-blur-md transition-all active:scale-90 cursor-pointer ${
@@ -502,7 +543,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   };
 
   const renderMobilePosterCard = (media) => {
-    const isPinned = pinnedIds.includes(media.id);
+    const pinKey = getMediaPinId(media);
+    const isPinned = pinnedFavoriteKeys.has(pinKey);
     return (
       <article
         key={media.id || media.title}
@@ -527,7 +569,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
           {isOwnProfile && (
             <button
               type="button"
-              onClick={(e) => togglePin(media.id, e)}
+              onClick={(e) => togglePin(media, e)}
               aria-label={isPinned ? "Unpin title" : "Pin title to Top 3"}
               title={isPinned ? "Unpin title" : "Pin to Top 3"}
               className={`absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full backdrop-blur-md transition-all active:scale-90 cursor-pointer ${

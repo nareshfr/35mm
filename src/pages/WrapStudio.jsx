@@ -27,9 +27,9 @@ import SegmentedTabs from "../components/SegmentedTabs";
 import CinemaLoader from "../components/CinemaLoader";
 
 const TEMPLATES = [
-  { id: "archive", label: "Archive" },
-  { id: "dusk", label: "Dusk" },
   { id: "collage", label: "Collage" },
+  { id: "dusk", label: "Dusk" },
+  { id: "archive", label: "Archive" },
 ];
 
 const MONTH_SHORT_UPPER = [
@@ -386,7 +386,7 @@ export default function WrapStudio({
   const [loading, setLoading] = useState(true);
 
   // Story Studio Customizer State
-  const [activeTheme, setActiveTheme] = useState("archive"); // 'archive' | 'dusk' | 'collage'
+  const [activeTheme, setActiveTheme] = useState("collage"); // 'collage' | 'dusk' | 'archive'
   const [gridSize, setGridSize] = useState(9); // 4 | 6 | 9
   const [selectedTitleIds, setSelectedTitleIds] = useState([]);
   const [excludedIds, setExcludedIds] = useState(() => new Set());
