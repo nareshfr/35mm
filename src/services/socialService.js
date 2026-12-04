@@ -11,6 +11,13 @@ import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { getSession } from "./authService";
 import { getLibrary, computeMediaKey, mapDbRowToUiItem } from "./libraryStore";
+import {
+  computeSharedTitles,
+  extractTopGenres,
+  getFriendLibraryItems,
+  getLatestCachedMatchForPair,
+  resolveFriendMatch,
+} from "./tasteMatchService";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isUuid(val) {
@@ -65,159 +72,6 @@ function resolveEffectiveFollows(followsRows, currentUserId) {
   return effective;
 }
 
-const TASTE_MATCH_STORAGE_KEY = "35mm_taste_match_cache";
-const tasteMatchCache = new Map();
-
-function getTasteMatchViewerKey() {
-  const sbUser = getActiveSupabaseUser();
-  return sbUser?.id || "guest";
-}
-
-function readTasteMatchStorage() {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = sessionStorage.getItem(TASTE_MATCH_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function getCachedFriendTasteMatch(friendId) {
-  if (!friendId) return null;
-  const key = `${getTasteMatchViewerKey()}:${String(friendId)}`;
-  if (tasteMatchCache.has(key)) return tasteMatchCache.get(key);
-  const stored = readTasteMatchStorage();
-  if (typeof stored[key] === "number" && Number.isFinite(stored[key])) {
-    tasteMatchCache.set(key, stored[key]);
-    return stored[key];
-  }
-  return null;
-}
-
-export function cacheFriendTasteMatch(friendId, matchPct) {
-  if (!friendId || typeof matchPct !== "number" || !Number.isFinite(matchPct)) return;
-  const rounded = Math.min(99, Math.max(0, Math.round(matchPct)));
-  const key = `${getTasteMatchViewerKey()}:${String(friendId)}`;
-  const prev = getCachedFriendTasteMatch(friendId);
-  if (prev === rounded) return;
-  tasteMatchCache.set(key, rounded);
-  if (typeof window !== "undefined") {
-    try {
-      const stored = readTasteMatchStorage();
-      stored[key] = rounded;
-      sessionStorage.setItem(TASTE_MATCH_STORAGE_KEY, JSON.stringify(stored));
-    } catch {
-      // ignore storage errors
-    }
-  }
-  emitSocialUpdate();
-}
-
-function normalizeQuickGenre(raw) {
-  const lower = String(raw || "").trim().toLowerCase();
-  if (!lower) return "";
-  if (lower === "science fiction" || lower === "sci-fi" || lower === "sci fi" || lower === "scifi") {
-    return "Sci-Fi";
-  }
-  if (lower === "historical" || lower === "historical drama") return "Historical Drama";
-  if (lower === "anime" || lower === "animation") return "Animation";
-  return lower.replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function computeTasteMatchQuick(myLib, theirLib) {
-  const mine = Array.isArray(myLib) ? myLib : [];
-  const theirs = Array.isArray(theirLib) ? theirLib : [];
-  if (mine.length === 0 || theirs.length === 0) return 75;
-
-  const buildVec = (items) => {
-    const vec = {};
-    for (const item of items) {
-      const rating = typeof item.rating === "number" && item.rating > 0 ? item.rating : 4.2;
-      const bonus = item.status === "Completed" ? 1.2 : 1.0;
-      const w = rating * bonus;
-      const genres = Array.isArray(item.genres) && item.genres.length > 0 ? item.genres : ["Cinema"];
-      for (const g of genres) {
-        const key = normalizeQuickGenre(g);
-        if (key) vec[key] = (vec[key] || 0) + w;
-      }
-    }
-    return vec;
-  };
-
-  const uVec = buildVec(mine);
-  const fVec = buildVec(theirs);
-  const allKeys = Array.from(new Set([...Object.keys(uVec), ...Object.keys(fVec)]));
-  if (allKeys.length === 0) return 75;
-
-  const top6Names = allKeys
-    .map((g) => ({
-      g,
-      score: (uVec[g] || 0) * (fVec[g] || 0) * 2 + (uVec[g] || 0) + (fVec[g] || 0),
-    }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 6)
-    .map((x) => x.g);
-
-  let dot = 0;
-  let magU = 0;
-  let magF = 0;
-  top6Names.forEach((k) => {
-    const u = uVec[k] || 0;
-    const f = fVec[k] || 0;
-    dot += u * f;
-    magU += u * u;
-    magF += f * f;
-  });
-  const cosine = magU === 0 || magF === 0 ? 0.5 : dot / (Math.sqrt(magU) * Math.sqrt(magF));
-  return Math.min(99, Math.max(48, Math.round(cosine * 100)));
-}
-
-function isNonSyntheticMediaKey(key) {
-  if (!key) return false;
-  const s = String(key).trim().toLowerCase();
-  return Boolean(s) && !s.includes(":lib-") && !s.startsWith("lib-");
-}
-
-function computeSharedTitles(myLib, theirLib) {
-  const mine = Array.isArray(myLib) ? myLib : [];
-  const theirs = Array.isArray(theirLib) ? theirLib : [];
-  if (mine.length === 0 || theirs.length === 0) return [];
-
-  const myKeys = new Set();
-  const myTitles = new Set();
-  mine.forEach((m) => {
-    const mk = m?.mediaKey || m?.media_key;
-    if (isNonSyntheticMediaKey(mk)) myKeys.add(String(mk).trim().toLowerCase());
-    const t = String(m?.title || "").trim().toLowerCase();
-    if (t) myTitles.add(t);
-  });
-
-  const seen = new Set();
-  const matched = [];
-  theirs.forEach((item) => {
-    if (!item?.title) return;
-    const titleKey = String(item.title).trim().toLowerCase();
-    if (!titleKey || seen.has(titleKey)) return;
-    const mk = item.mediaKey || item.media_key;
-    const hasKeyMatch = isNonSyntheticMediaKey(mk) && myKeys.has(String(mk).trim().toLowerCase());
-    if (hasKeyMatch || myTitles.has(titleKey)) {
-      seen.add(titleKey);
-      matched.push(item);
-    }
-  });
-
-  return matched.sort((a, b) => {
-    const pA = a.poster ? 1 : 0;
-    const pB = b.poster ? 1 : 0;
-    if (pB !== pA) return pB - pA;
-    const fA = a.favorite ? 1 : 0;
-    const fB = b.favorite ? 1 : 0;
-    if (fB !== fA) return fB - fA;
-    return (Number(b.rating) || 0) - (Number(a.rating) || 0);
-  });
-}
-
 function buildLibraryStats(items) {
   const list = Array.isArray(items) ? items : [];
   return {
@@ -228,19 +82,8 @@ function buildLibraryStats(items) {
   };
 }
 
-function extractTopGenresFromLibrary(items, fallbackArchetype) {
-  const counts = {};
-  (Array.isArray(items) ? items : []).forEach((it) => {
-    (Array.isArray(it.genres) ? it.genres : []).forEach((g) => {
-      counts[g] = (counts[g] || 0) + 1;
-    });
-  });
-  const sorted = Object.entries(counts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([g]) => g);
-  if (sorted.length > 0) return sorted;
-  return fallbackArchetype ? [fallbackArchetype] : ["Cinema", "Series"];
+function extractTopGenresFromLibrary(items) {
+  return extractTopGenres(items, 3);
 }
 
 function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
@@ -296,8 +139,8 @@ function mapSupabaseProfileRow(row, sbUser, state, counts = null, extra = {}) {
     sharedFavorites,
     sharedCount,
     stats: isOwn && !extra.library ? { movies: 0, shows: 0, books: 0, manga: 0 } : buildLibraryStats(library),
-    topGenres: extractTopGenresFromLibrary(library, row?.archetype),
-    tasteMatch: extra.tasteMatch ?? 78,
+    topGenres: extractTopGenresFromLibrary(library),
+    tasteMatch: extra.tasteMatch !== undefined ? extra.tasteMatch : null,
     isOwnProfile: isOwn,
     isRealUser: true,
     isSupabaseProfile: true,
@@ -619,13 +462,16 @@ async function buildSupabaseUsersList(sbUser = null, filterQuery = "") {
 
     const isPrivateLocked = Boolean(row.is_private && !isFol);
     const userLib = isPrivateLocked ? [] : (libByUser.get(row.id) || []);
-    const cachedMatch = isPrivateLocked ? null : getCachedFriendTasteMatch(row.id);
-    const tasteMatch = isPrivateLocked
-      ? null
-      : cachedMatch !== null
-      ? cachedMatch
-      : computeTasteMatchQuick(myLib, userLib);
-    const sharedFavorites = isPrivateLocked ? [] : computeSharedTitles(myLib, userLib);
+    const resolvedMatch = isPrivateLocked
+      ? { score: null, sharedTitles: [] }
+      : resolveFriendMatch({
+          currentUserId: sbUser?.id || "guest",
+          otherUserId: row.id,
+          myLib,
+          theirLib: userLib,
+        });
+    const tasteMatch = isPrivateLocked ? null : resolvedMatch.score;
+    const sharedFavorites = isPrivateLocked ? [] : resolvedMatch.sharedTitles;
 
     return mapSupabaseProfileRow(
       row,
@@ -650,10 +496,11 @@ async function buildSupabaseUsersList(sbUser = null, filterQuery = "") {
   return { realUsers, myFollowingSet };
 }
 
-function buildMockDirectoryList() {
+function buildMockDirectoryList(myLib = null) {
   const state = readSocialState();
   const myFollowingSet = new Set(state.followingUserIds);
   const allUsers = getAllMockUsers().filter((u) => u.id !== currentUser.id);
+  const hasMyLib = Array.isArray(myLib);
 
   return allUsers.map((u) => {
     const isFol = myFollowingSet.has(u.id);
@@ -672,10 +519,21 @@ function buildMockDirectoryList() {
         handle: f.handle,
       }));
 
-    const cachedMatch = getCachedFriendTasteMatch(u.id);
+    const friendItems = getFriendLibraryItems(u);
+    const resolvedMatch = hasMyLib
+      ? resolveFriendMatch({
+          currentUserId: "guest",
+          otherUserId: u.id,
+          myLib,
+          theirLib: friendItems,
+        })
+      : null;
+
     return {
       ...u,
-      tasteMatch: cachedMatch !== null ? cachedMatch : u.tasteMatch,
+      tasteMatch: resolvedMatch
+        ? resolvedMatch.score
+        : getLatestCachedMatchForPair("guest", u.id),
       isFollowing: isFol,
       followsYou,
       isMutual,
@@ -706,9 +564,9 @@ export async function getSocialDirectory() {
     }
   }
 
-  const directory = buildMockDirectoryList();
+  const myLib = await getLibrary().catch(() => []);
+  const directory = buildMockDirectoryList(Array.isArray(myLib) ? myLib : []);
   try {
-    const myLib = await getLibrary();
     if (Array.isArray(myLib) && myLib.length > 0) {
       directory.forEach((u) => {
         if (Array.isArray(u.library) && u.library.length > 0) {
@@ -747,7 +605,8 @@ export async function searchUsers(query = "") {
   }
 
   const qLower = cleanQ.toLowerCase();
-  const mockAll = buildMockDirectoryList();
+  const myLib = await getLibrary().catch(() => []);
+  const mockAll = buildMockDirectoryList(Array.isArray(myLib) ? myLib : []);
   if (!qLower) return mockAll.slice(0, 20);
   return mockAll
     .filter(
@@ -904,13 +763,16 @@ export async function getProfile(idOrHandle) {
             ? libRes.data.map(mapDbRowToUiItem)
             : [];
 
-        const cachedMatch = canViewLib ? getCachedFriendTasteMatch(row.id) : null;
-        const tasteMatch = !canViewLib
-          ? null
-          : cachedMatch !== null
-          ? cachedMatch
-          : computeTasteMatchQuick(myLib, mappedLib);
-        const sharedFavorites = canViewLib ? computeSharedTitles(myLib, mappedLib) : [];
+        const resolvedMatch = !canViewLib
+          ? { score: null, sharedTitles: [] }
+          : resolveFriendMatch({
+              currentUserId: sbUser?.id || "guest",
+              otherUserId: row.id,
+              myLib,
+              theirLib: mappedLib,
+            });
+        const tasteMatch = !canViewLib ? null : resolvedMatch.score;
+        const sharedFavorites = !canViewLib ? [] : resolvedMatch.sharedTitles;
 
         return mapSupabaseProfileRow(
           row,
@@ -977,11 +839,20 @@ export async function getProfile(idOrHandle) {
       ? Boolean(overrides.isPrivate)
       : Boolean(user.isPrivate);
 
-  const cachedMatch = getCachedFriendTasteMatch(user.id);
+  let guestMatchScore = null;
+  if (!isCurrent) {
+    const myLib = await getLibrary().catch(() => []);
+    guestMatchScore = resolveFriendMatch({
+      currentUserId: "guest",
+      otherUserId: user.id,
+      myLib: Array.isArray(myLib) ? myLib : [],
+      theirLib: getFriendLibraryItems(user),
+    }).score;
+  }
   const merged = {
     ...user,
     ...overrides,
-    tasteMatch: cachedMatch !== null ? cachedMatch : overrides.tasteMatch ?? user.tasteMatch,
+    tasteMatch: isCurrent ? 100 : guestMatchScore,
     isPrivate,
     followersCount,
     followingCount,
@@ -1051,7 +922,7 @@ export async function getMutualFollowers(idOrHandle) {
         name: p.display_name || p.handle,
         handle: `@${String(p.handle || "").replace(/^@/, "")}`,
         avatar: sanitizeImageUrl(p.avatar_url) || currentUser.avatar,
-        tasteMatch: 85,
+        tasteMatch: getLatestCachedMatchForPair(sbUser?.id || "guest", p.id),
         archetype: p.archetype || "Film Explorer",
         isFollowing: true,
         isOwnProfile: Boolean(sbUser && p.id === sbUser.id),
@@ -1114,7 +985,7 @@ async function fetchProfilesForIds(ids, sbUser, myFollowingSet) {
     name: p.display_name || p.handle,
     handle: `@${String(p.handle || "").replace(/^@/, "")}`,
     avatar: sanitizeImageUrl(p.avatar_url) || currentUser.avatar,
-    tasteMatch: 84,
+    tasteMatch: getLatestCachedMatchForPair(sbUser?.id || "guest", p.id),
     archetype: p.archetype || "Film Explorer",
     isFollowing: myFollowingSet.has(p.id),
     isOwnProfile: Boolean(sbUser && p.id === sbUser.id),
@@ -1167,14 +1038,24 @@ export async function getFollowers(idOrHandle) {
   // If viewing own profile, followers are friends + community members
   const candidateFollowers = allUsers.filter((u) => u.id !== user.id);
 
+  const myLib = await getLibrary().catch(() => []);
   return candidateFollowers.map((f) => {
     const isFollowedByMe = state.followingUserIds.includes(f.id);
+    const tasteMatch =
+      f.id === currentUser.id
+        ? 100
+        : resolveFriendMatch({
+            currentUserId: "guest",
+            otherUserId: f.id,
+            myLib: Array.isArray(myLib) ? myLib : [],
+            theirLib: getFriendLibraryItems(f),
+          }).score;
     return {
       id: f.id,
       name: f.name,
       handle: f.handle || f.username,
       avatar: f.avatar,
-      tasteMatch: f.tasteMatch ?? 85,
+      tasteMatch,
       archetype: f.archetype,
       isFollowing: isFollowedByMe,
       isOwnProfile: f.id === currentUser.id,
@@ -1231,14 +1112,24 @@ export async function getFollowing(idOrHandle) {
     candidateFollowing = allUsers.filter((u) => u.id !== user.id).slice(0, 4);
   }
 
+  const myLib = await getLibrary().catch(() => []);
   return candidateFollowing.map((f) => {
     const isFollowedByMe = state.followingUserIds.includes(f.id);
+    const tasteMatch =
+      f.id === currentUser.id
+        ? 100
+        : resolveFriendMatch({
+            currentUserId: "guest",
+            otherUserId: f.id,
+            myLib: Array.isArray(myLib) ? myLib : [],
+            theirLib: getFriendLibraryItems(f),
+          }).score;
     return {
       id: f.id,
       name: f.name,
       handle: f.handle || f.username,
       avatar: f.avatar,
-      tasteMatch: f.tasteMatch ?? 85,
+      tasteMatch,
       archetype: f.archetype,
       isFollowing: isFollowedByMe,
       isOwnProfile: f.id === currentUser.id,

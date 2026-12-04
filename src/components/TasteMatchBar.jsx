@@ -1,16 +1,20 @@
 import { Dna } from "lucide-react";
 
 export default function TasteMatchBar({
-  score = 0,
+  score = null,
   size = "md",
   showLabel = true,
   affinity = "",
   className = "",
 }) {
-  const isHigh = score >= 85;
-  const isMedium = score >= 70 && score < 85;
+  const hasScore = typeof score === "number" && Number.isFinite(score);
+  const numericScore = hasScore ? Math.min(100, Math.max(0, score)) : 0;
+  const isHigh = hasScore && numericScore >= 85;
+  const isMedium = hasScore && numericScore >= 70 && numericScore < 85;
 
-  const badgeText = isHigh
+  const badgeText = !hasScore
+    ? "No overlap yet"
+    : isHigh
     ? "Deep Affinity"
     : isMedium
     ? "Strong Resonance"
@@ -34,7 +38,7 @@ export default function TasteMatchBar({
               {badgeText}
             </span>
             <span className="rounded-md border border-[var(--mv-border)] bg-[var(--mv-accent-bg)] px-1.5 py-0.5 text-xs font-bold text-[var(--mv-accent-deep)]">
-              {score}%
+              {hasScore ? `${numericScore}%` : "—%"}
             </span>
           </div>
         </div>
@@ -48,7 +52,7 @@ export default function TasteMatchBar({
       >
         <div
           className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent-hover)] via-[var(--mv-accent)] to-[#fb7185] transition-all duration-500"
-          style={{ width: `${Math.min(100, Math.max(0, score))}%` }}
+          style={{ width: `${numericScore}%` }}
         />
       </div>
     </div>

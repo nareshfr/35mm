@@ -174,7 +174,7 @@ export default function SocialFollowModal({
                         <span className="truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] group-hover:underline">
                           {user.name}
                         </span>
-                        {user.tasteMatch && (
+                        {user.tasteMatch !== null && user.tasteMatch !== undefined && (
                           <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-1.5 py-0.5 text-[9px] font-extrabold text-[var(--mv-accent-deep)]">
                             {user.tasteMatch}% match
                           </span>

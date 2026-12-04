@@ -26,7 +26,11 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
 
   if (!friend) return null;
 
-  const matchScore = fusion?.overallMatchPct ?? friend.tasteMatch ?? 78;
+  const matchScore = fusion
+    ? fusion.insufficientData
+      ? null
+      : fusion.overallMatchPct
+    : friend.tasteMatch ?? null;
   const sharedGenres = fusion?.alignmentBreakdown?.topSharedGenres || [];
   const divergent = fusion?.alignmentBreakdown?.topDivergentGenre;
   const mutualList =
@@ -78,52 +82,55 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
           </h3>
 
           <div className="space-y-2.5">
-            {(sharedGenres.length > 0
-              ? sharedGenres.slice(0, 2)
-              : [
-                  { genre: "Science Fiction", matchPct: 96 },
-                  { genre: "Psychological Thriller", matchPct: 89 },
-                ]
-            ).map((g) => (
-              <div
-                key={g.genre}
-                className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3"
-              >
+            {sharedGenres.length > 0 ? (
+              sharedGenres.slice(0, 2).map((g) => (
+                <div
+                  key={g.genre}
+                  className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3"
+                >
+                  <div className="flex justify-between text-xs font-semibold">
+                    <span className="text-[var(--mv-text)]">{g.genre}</span>
+                    <span className="font-bold text-[var(--mv-accent-deep)]">
+                      {g.matchPct}% Mutual Love (High Alignment)
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)]"
+                      style={{ width: `${g.matchPct}%` }}
+                    />
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3 text-xs text-[var(--mv-muted)]">
+                Log titles in both archives to compare genre overlap.
+              </div>
+            )}
+
+            {divergent && (
+              <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3">
                 <div className="flex justify-between text-xs font-semibold">
-                  <span className="text-[var(--mv-text)]">{g.genre}</span>
-                  <span className="font-bold text-[var(--mv-accent-deep)]">
-                    {g.matchPct}% Mutual Love (High Alignment)
+                  <span className="text-[var(--mv-text)]">
+                    {divergent.genre}
+                  </span>
+                  <span className="font-bold text-[var(--mv-muted)]">
+                    {divergent.divergencePct ?? 0}% Divergent (Contrasting Taste)
                   </span>
                 </div>
                 <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)]"
-                    style={{ width: `${g.matchPct}%` }}
+                    className="h-full rounded-full bg-[var(--mv-muted)] opacity-60"
+                    style={{ width: `${divergent.divergencePct ?? 0}%` }}
                   />
                 </div>
+                {divergent.insight && (
+                  <p className="mt-1 text-[11px] text-[var(--mv-muted)]">
+                    {divergent.insight}
+                  </p>
+                )}
               </div>
-            ))}
-
-            <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3">
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-[var(--mv-text)]">
-                  {divergent?.genre || "Historical Drama"}
-                </span>
-                <span className="font-bold text-[var(--mv-muted)]">
-                  {divergent?.divergencePct ?? 54}% Divergent (Contrasting Taste)
-                </span>
-              </div>
-              <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
-                <div
-                  className="h-full rounded-full bg-[var(--mv-muted)] opacity-60"
-                  style={{ width: `${divergent?.divergencePct ?? 54}%` }}
-                />
-              </div>
-              <p className="mt-1 text-[11px] text-[var(--mv-muted)]">
-                {divergent?.insight ||
-                  `${friend.name} rates historical dramas much higher than you do.`}
-              </p>
-            </div>
+            )}
           </div>
         </div>
 

@@ -8,7 +8,13 @@
 
 import { allMedia } from "../data/mockData";
 import { getLibrary } from "./libraryStore";
-import { cacheFriendTasteMatch } from "./socialService";
+import {
+  computeCanonicalMatch,
+  getFriendLibraryItems,
+  getTasteMatchViewerId,
+  normalizeGenre as canonicalNormalizeGenre,
+  setCachedCanonicalMatch,
+} from "./tasteMatchService";
 import { TRAKT_CATALOG } from "../lib/trakt";
 import { buildGalaxyGraph } from "../utils/galaxyGraph";
 
@@ -62,37 +68,9 @@ function serializeItemForEngine(item) {
   };
 }
 
-// Canonical genre normalization map
-const GENRE_MAP = {
-  "science fiction": "Sci-Fi",
-  "sci-fi": "Sci-Fi",
-  "hard sci-fi": "Hard Sci-Fi",
-  "hard science fiction": "Hard Sci-Fi",
-  "psychological thriller": "Psychological Thriller",
-  "thriller": "Thriller",
-  "mystery": "Mystery",
-  "crime": "Crime",
-  "cyberpunk": "Cyberpunk",
-  "dark fantasy": "Dark Fantasy",
-  "fantasy": "Fantasy",
-  "dystopian": "Dystopian",
-  "drama": "Drama",
-  "historical drama": "Historical Drama",
-  "historical": "Historical Drama",
-  "action": "Action",
-  "adventure": "Adventure",
-  "animation": "Animation",
-  "anime": "Animation",
-  "biography": "Biography",
-  "neo-noir": "Neo-Noir",
-  "speculative fiction": "Speculative Fiction",
-  "cosmic horror": "Cosmic Horror",
-};
-
 export function normalizeGenre(g) {
   if (!g) return "Drama";
-  const lower = String(g).trim().toLowerCase();
-  return GENRE_MAP[lower] || g.trim().replace(/\b\w/g, (c) => c.toUpperCase());
+  return canonicalNormalizeGenre(g) || "Drama";
 }
 
 /**
@@ -240,19 +218,22 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   const friend = friendProfile || {};
   const friendName = friend.name || "Friend";
 
+  const viewerId = getTasteMatchViewerId();
+
   // Resolve friend's library items (real DB users strictly use their fetched `library_items`)
-  const friendItems = friend.isRealUser
-    ? Array.isArray(friend.library)
-      ? friend.library
-      : []
-    : Array.isArray(friend.library) && friend.library.length > 0
-    ? friend.library
-    : [
-        ...(Array.isArray(friend.favorites) ? friend.favorites : []),
-        ...(Array.isArray(friend.sharedFavorites) ? friend.sharedFavorites : []),
-      ];
+  const friendItems = getFriendLibraryItems(friend);
 
   if (resolvedUserLib.length === 0 || friendItems.length === 0) {
+    if (friend?.id) {
+      setCachedCanonicalMatch({
+        currentUserId: viewerId,
+        otherUserId: friend.id,
+        myCount: resolvedUserLib.length,
+        otherCount: friendItems.length,
+        score: null,
+        source: "local",
+      });
+    }
     return {
       friend,
       overallMatchPct: 0,
@@ -293,8 +274,15 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   });
 
   if (remoteFusion && typeof remoteFusion.overallMatchPct === "number") {
-    if (friend?.id && !remoteFusion.insufficientData) {
-      cacheFriendTasteMatch(friend.id, remoteFusion.overallMatchPct);
+    if (friend?.id) {
+      setCachedCanonicalMatch({
+        currentUserId: viewerId,
+        otherUserId: friend.id,
+        myCount: resolvedUserLib.length,
+        otherCount: friendItems.length,
+        score: remoteFusion.insufficientData ? null : remoteFusion.overallMatchPct,
+        source: "python",
+      });
     }
     return {
       ...remoteFusion,
@@ -346,10 +334,9 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     };
   });
 
-  // Calculate top-6 Cosine Similarity
-  const rawCosine = computeCosineSimilarity(userGenreWeights, friendGenreWeights, top6Names);
-  // Scale to realistic UI percentage (e.g. 0.65 - 0.98 -> 65% - 98%)
-  const overallMatchPct = Math.min(99, Math.max(48, Math.round(rawCosine * 100)));
+  // Canonical overall match score (zero artificial floors; matches Home / Friends / Profile)
+  const canonicalMatch = computeCanonicalMatch(resolvedUserLib, friendItems);
+  const overallMatchPct = canonicalMatch.score ?? 0;
 
   // 2. Per-Format Compatibility (Movies, Shows, Books, Manga)
   const formats = ["Movies", "Shows", "Books", "Manga"];
@@ -548,7 +535,14 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   };
 
   if (friend?.id) {
-    cacheFriendTasteMatch(friend.id, overallMatchPct);
+    setCachedCanonicalMatch({
+      currentUserId: viewerId,
+      otherUserId: friend.id,
+      myCount: resolvedUserLib.length,
+      otherCount: friendItems.length,
+      score: canonicalMatch.score,
+      source: "local",
+    });
   }
 
   return {

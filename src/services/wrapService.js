@@ -496,7 +496,7 @@ export async function getWrapData({
       handle: formattedHandle,
       avatar: sanitizeImageUrl(targetUser.avatar) || currentUser.avatar,
       archetype: targetUser.archetype || "The Cinephile",
-      tasteMatch: targetUser.tasteMatch || 92,
+      tasteMatch: targetUser.tasteMatch ?? null,
     },
     periodType,
     year: targetYear,

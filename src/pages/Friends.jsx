@@ -16,6 +16,13 @@ import {
   buildCircleItemsFromUsers,
 } from "../services/socialService";
 import { isRealSupabaseUser } from "../services/authService";
+import { getLibrary, subscribeLibrary } from "../services/libraryStore";
+import {
+  getFriendLibraryItems,
+  getTasteMatchViewerId,
+  resolveFriendMatch,
+  subscribeTasteMatchUpdates,
+} from "../services/tasteMatchService";
 import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import TasteFusionModal from "../components/TasteFusionModal";
@@ -38,6 +45,9 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
   const [showRequestsPopover, setShowRequestsPopover] = useState(false);
   const requestsRef = useRef(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [myLibrary, setMyLibrary] = useState([]);
+  const [hasLoadedLibrary, setHasLoadedLibrary] = useState(false);
+  const [matchRevision, setMatchRevision] = useState(0);
   const [directory, setDirectory] = useState({
     following: [],
     suggested: [],
@@ -59,12 +69,29 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
         });
     };
 
+    const loadMyLib = () => {
+      getLibrary()
+        .then((items) => {
+          if (active && Array.isArray(items)) setMyLibrary(items);
+        })
+        .finally(() => {
+          if (active) setHasLoadedLibrary(true);
+        });
+    };
+
     load();
-    const unsubscribe = subscribeSocial(load);
+    loadMyLib();
+    const unsubscribeSocial = subscribeSocial(load);
+    const unsubscribeLib = subscribeLibrary(loadMyLib);
+    const unsubscribeMatch = subscribeTasteMatchUpdates(() => {
+      if (active) setMatchRevision((r) => r + 1);
+    });
 
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribeSocial();
+      unsubscribeLib();
+      unsubscribeMatch();
     };
   }, []);
 
@@ -160,49 +187,98 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
     await declineFollowRequest(reqUser.id);
   };
 
+  const viewerId = getTasteMatchViewerId();
+
+  const syncedDirectory = useMemo(() => {
+    void matchRevision;
+    const decorate = (u) => {
+      const isLocked = Boolean(
+        u.isPrivate && !u.isFollowing && u.followStatus !== "accepted"
+      );
+      if (isLocked) {
+        return { ...u, tasteMatch: null, sharedFavorites: [], sharedCount: 0 };
+      }
+      if (!hasLoadedLibrary) return u;
+      const theirLib = getFriendLibraryItems(u);
+      const resolved = resolveFriendMatch({
+        currentUserId: viewerId,
+        otherUserId: u.id,
+        myLib: myLibrary,
+        theirLib,
+      });
+      return {
+        ...u,
+        tasteMatch: resolved.score,
+        topGenres:
+          Array.isArray(u.topGenres) && u.topGenres.length > 0
+            ? u.topGenres
+            : resolved.topGenres,
+        sharedFavorites:
+          u.isRealUser || myLibrary.length === 0
+            ? resolved.sharedTitles
+            : u.sharedFavorites?.length
+            ? u.sharedFavorites
+            : resolved.sharedTitles,
+        sharedCount:
+          u.isRealUser || myLibrary.length === 0
+            ? resolved.sharedCount
+            : u.sharedCount ?? resolved.sharedCount,
+      };
+    };
+
+    return {
+      following: (directory.following || []).map(decorate),
+      suggested: (directory.suggested || []).map(decorate),
+      all: (directory.all || []).map(decorate),
+    };
+  }, [directory, hasLoadedLibrary, myLibrary, viewerId, matchRevision]);
+
   const filteredFollowing = useMemo(() => {
-    if (!search.trim()) return directory.following;
+    if (!search.trim()) return syncedDirectory.following;
     const q = search.toLowerCase();
-    return directory.following.filter(
+    return syncedDirectory.following.filter(
       (u) =>
         u.name.toLowerCase().includes(q) ||
         u.handle.toLowerCase().includes(q) ||
         (u.archetype && u.archetype.toLowerCase().includes(q)) ||
         (u.topGenres && u.topGenres.some((g) => g.toLowerCase().includes(q)))
     );
-  }, [directory.following, search]);
+  }, [syncedDirectory.following, search]);
 
   const filteredSuggested = useMemo(() => {
-    if (!search.trim()) return directory.suggested;
+    if (!search.trim()) return syncedDirectory.suggested;
     const q = search.toLowerCase();
-    return directory.suggested.filter(
+    return syncedDirectory.suggested.filter(
       (u) =>
         u.name.toLowerCase().includes(q) ||
         u.handle.toLowerCase().includes(q) ||
         (u.archetype && u.archetype.toLowerCase().includes(q)) ||
         (u.topGenres && u.topGenres.some((g) => g.toLowerCase().includes(q)))
     );
-  }, [directory.suggested, search]);
+  }, [syncedDirectory.suggested, search]);
 
   const circleItems = useMemo(() => {
     const isSignedIn = isRealSupabaseUser();
     const followed = isSignedIn
-      ? directory.following || []
-      : directory.following && directory.following.length > 0
-      ? directory.following
-      : directory.all || [];
+      ? syncedDirectory.following || []
+      : syncedDirectory.following && syncedDirectory.following.length > 0
+      ? syncedDirectory.following
+      : syncedDirectory.all || [];
 
     return buildCircleItemsFromUsers(followed, { limit: 10 });
-  }, [directory.following, directory.all]);
+  }, [syncedDirectory.following, syncedDirectory.all]);
 
   const topFusionFriend = useMemo(() => {
-    const pool = directory.following?.length > 0 ? directory.following : directory.all || [];
+    const pool =
+      syncedDirectory.following?.length > 0
+        ? syncedDirectory.following
+        : syncedDirectory.all || [];
     const unlocked = pool.filter(
       (u) => !(u.isPrivate && !u.isFollowing && u.followStatus !== "accepted")
     );
     if (unlocked.length === 0) return null;
-    return [...unlocked].sort((a, b) => (b.tasteMatch ?? 0) - (a.tasteMatch ?? 0))[0];
-  }, [directory.following, directory.all]);
+    return [...unlocked].sort((a, b) => (b.tasteMatch ?? -1) - (a.tasteMatch ?? -1))[0];
+  }, [syncedDirectory.following, syncedDirectory.all]);
 
   const getConnectionContext = (person) => {
     if (person.isFollowing) return null;
@@ -277,7 +353,9 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                   </span>
                 ) : (
                   <span className="shrink-0 font-bold text-[var(--mv-accent-deep)] tabular-nums text-xs">
-                    {person.tasteMatch}%
+                    {person.tasteMatch !== null && person.tasteMatch !== undefined
+                      ? `${person.tasteMatch}%`
+                      : "—%"}
                   </span>
                 )}
               </div>
@@ -471,16 +549,26 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
                 <>
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-[var(--mv-text)] tabular-nums">
-                      {person.tasteMatch}% match
+                      {person.tasteMatch !== null && person.tasteMatch !== undefined
+                        ? `${person.tasteMatch}% match`
+                        : "—% match"}
                     </span>
-                    <span className="truncate text-xs text-[var(--mv-muted)]">
-                      {person.topGenres?.slice(0, 2).join(" · ")}
-                    </span>
+                    {Array.isArray(person.topGenres) && person.topGenres.length > 0 && (
+                      <span className="truncate text-xs text-[var(--mv-muted)]">
+                        {person.topGenres.slice(0, 2).join(" · ")}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--mv-border)]">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent)] to-[var(--mv-accent-deep)] transition-all duration-300"
-                      style={{ width: `${person.tasteMatch}%` }}
+                      style={{
+                        width: `${
+                          person.tasteMatch !== null && person.tasteMatch !== undefined
+                            ? person.tasteMatch
+                            : 0
+                        }%`,
+                      }}
                     />
                   </div>
                 </>

@@ -184,7 +184,11 @@ export default function Searchbar({
     }
     onToast?.({
       title: `Viewing ${user.name}'s Profile`,
-      subtitle: `${user.handle?.startsWith("@") ? user.handle : `@${user.handle || ""}`} • ${user.tasteMatch ?? 85}% Taste Match`,
+      subtitle: `${user.handle?.startsWith("@") ? user.handle : `@${user.handle || ""}`}${
+        user.tasteMatch !== null && user.tasteMatch !== undefined
+          ? ` • ${user.tasteMatch}% Taste Match`
+          : ""
+      }`,
     });
   };
 
@@ -835,11 +839,13 @@ export default function Searchbar({
                       </div>
                     </div>
 
-                    <div className="shrink-0 flex items-center gap-1.5">
-                      <span className="rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-crimson,var(--mv-accent-deep))] border border-[var(--accent-crimson,var(--mv-accent))]/20">
-                        {user.tasteMatch ?? 85}% Match
-                      </span>
-                    </div>
+                    {user.tasteMatch !== null && user.tasteMatch !== undefined && (
+                      <div className="shrink-0 flex items-center gap-1.5">
+                        <span className="rounded-full bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-crimson,var(--mv-accent-deep))] border border-[var(--accent-crimson,var(--mv-accent))]/20">
+                          {user.tasteMatch}% Match
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}

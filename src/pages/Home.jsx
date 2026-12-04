@@ -36,6 +36,12 @@ import {
   removeLibraryItem,
 } from "../services/libraryStore";
 import { isRealSupabaseUser } from "../services/authService";
+import {
+  getFriendLibraryItems,
+  getTasteMatchViewerId,
+  resolveFriendMatch,
+  subscribeTasteMatchUpdates,
+} from "../services/tasteMatchService";
 import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import GlobalTrendingModal from "../components/GlobalTrendingModal";
@@ -71,7 +77,14 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   const [showTrendingModal, setShowTrendingModal] = useState(false);
   const [socialDirectory, setSocialDirectory] = useState({ following: [], suggested: [], all: [] });
   const [activityNowMs, setActivityNowMs] = useState(() => Date.now());
+  const [matchRevision, setMatchRevision] = useState(0);
   const railRef = useRef(null);
+
+  useEffect(() => {
+    return subscribeTasteMatchUpdates(() => {
+      setMatchRevision((r) => r + 1);
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -106,6 +119,36 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     return buildCircleItemsFromUsers(followed, { limit: 6 });
   }, [isSignedIn, socialDirectory.following]);
 
+  const viewerId = getTasteMatchViewerId();
+
+  const resolveHomeFriendMatch = useCallback(
+    (friendObj) => {
+      void matchRevision;
+      if (!friendObj) return { score: null, topGenres: [] };
+      if (!hasLoadedLibrary) {
+        return {
+          score: friendObj.tasteMatch ?? null,
+          topGenres: Array.isArray(friendObj.topGenres) ? friendObj.topGenres : [],
+        };
+      }
+      const theirLib = getFriendLibraryItems(friendObj);
+      const resolved = resolveFriendMatch({
+        currentUserId: viewerId,
+        otherUserId: friendObj.id,
+        myLib: libraryItems,
+        theirLib,
+      });
+      return {
+        score: resolved.score,
+        topGenres:
+          Array.isArray(friendObj.topGenres) && friendObj.topGenres.length > 0
+            ? friendObj.topGenres
+            : resolved.topGenres,
+      };
+    },
+    [hasLoadedLibrary, libraryItems, viewerId, matchRevision]
+  );
+
   const friendsActivityFeed = useMemo(() => {
     if (!isSignedIn) {
       const guestPool =
@@ -117,7 +160,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
         friendId: friend.id,
         name: friend.name,
         avatar: friend.avatar,
-        tasteMatch: friend.tasteMatch,
+        tasteMatch: resolveHomeFriendMatch(friend).score,
         actionText: friend.recentActivity,
         timeLabel:
           friend.activityTime
@@ -129,6 +172,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     const events = [];
     (socialDirectory.following || []).forEach((friend) => {
       const lib = Array.isArray(friend.library) ? friend.library : [];
+      const syncedScore = resolveHomeFriendMatch(friend).score;
       lib.forEach((item) => {
         if (!item?.title) return;
         const rating =
@@ -149,7 +193,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           friendId: friend.id,
           name: friend.name,
           avatar: friend.avatar,
-          tasteMatch: friend.tasteMatch ?? 75,
+          tasteMatch: syncedScore,
           actionText,
           updatedAt: item.updatedAt || null,
           timeLabel: formatRelativeActivityTime(item.updatedAt, activityNowMs),
@@ -198,32 +242,37 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     });
 
     return selected;
-  }, [isSignedIn, socialDirectory.following, activityNowMs]);
+  }, [isSignedIn, socialDirectory.following, activityNowMs, resolveHomeFriendMatch]);
 
   const topFusionFriend = useMemo(() => {
     if (!isSignedIn) {
-      const guestFollowing =
+      const guestPool =
         socialDirectory.following && socialDirectory.following.length > 0
-          ? [...socialDirectory.following].sort((a, b) => (b.tasteMatch || 0) - (a.tasteMatch || 0))
+          ? socialDirectory.following
           : friendsList;
-      const f = guestFollowing[0] || friendsList[0];
-      return f
-        ? {
-            id: f.id,
-            name: f.name,
-            archetype: f.archetype,
-            tasteMatch: f.tasteMatch ?? 94,
-            genresLabel: "Science Fiction and Thrillers",
-            posters: f.sharedFavorites || [],
-          }
-        : null;
+      const ranked = [...guestPool]
+        .map((f) => ({ friend: f, ...resolveHomeFriendMatch(f) }))
+        .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+      const best = ranked[0];
+      if (!best?.friend) return null;
+      const f = best.friend;
+      const genresList = (best.topGenres || []).slice(0, 2);
+      return {
+        id: f.id,
+        name: f.name,
+        archetype: f.archetype || "",
+        tasteMatch: best.score,
+        genresLabel: best.score !== null ? genresList.join(" & ") : "",
+        posters: f.sharedFavorites || [],
+      };
     }
 
-    const following = [...(socialDirectory.following || [])].sort(
-      (a, b) => (b.tasteMatch || 0) - (a.tasteMatch || 0)
-    );
-    const best = following[0];
-    if (!best) return null;
+    const following = [...(socialDirectory.following || [])]
+      .map((f) => ({ friend: f, ...resolveHomeFriendMatch(f) }))
+      .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+    const topEntry = following[0];
+    if (!topEntry?.friend) return null;
+    const best = topEntry.friend;
 
     const myKeys = new Set(
       libraryItems.map((m) => String(m.title || "").toLowerCase().trim()).filter(Boolean)
@@ -239,17 +288,17 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
       .filter((m) => Boolean(sanitizeImageUrl(m?.poster)))
       .slice(0, 4);
 
-    const genresList = Array.isArray(best.topGenres) ? best.topGenres.slice(0, 2) : [];
+    const genresList = (topEntry.topGenres || []).slice(0, 2);
 
     return {
       id: best.id,
       name: best.name,
       archetype: best.archetype || "",
-      tasteMatch: best.tasteMatch ?? 76,
-      genresLabel: genresList.join(" & "),
+      tasteMatch: topEntry.score,
+      genresLabel: topEntry.score !== null ? genresList.join(" & ") : "",
       posters,
     };
-  }, [isSignedIn, socialDirectory.following, libraryItems]);
+  }, [isSignedIn, socialDirectory.following, libraryItems, resolveHomeFriendMatch]);
 
   const loadTrackingItems = useCallback(() => {
     getActiveTrackingItems().then((items) => {
@@ -1066,9 +1115,11 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                         <h4 className="truncate text-xs font-bold text-[var(--mv-text)] group-hover:text-[var(--mv-accent-deep)] transition-colors">
                           {activity.name}
                         </h4>
-                        <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--mv-accent-deep)]">
-                          {activity.tasteMatch}%
-                        </span>
+                        {activity.tasteMatch !== null && activity.tasteMatch !== undefined && (
+                          <span className="shrink-0 rounded-full border border-[var(--mv-accent)]/20 bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[var(--mv-accent-deep)]">
+                            {activity.tasteMatch}%
+                          </span>
+                        )}
                       </div>
 
                       {/* Line 2: Activity + Timestamp */}
@@ -1111,14 +1162,20 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   Compare taste with {topFusionFriend.name}
                 </h4>
                 <p className="mt-1 text-xs text-[var(--mv-muted)] leading-relaxed">
-                  You both share{" "}
-                  <span className="tabular-nums font-semibold text-[var(--mv-text)]">
-                    {topFusionFriend.tasteMatch}%
-                  </span>{" "}
-                  compatibility
-                  {topFusionFriend.genresLabel
-                    ? ` in ${topFusionFriend.genresLabel}`
-                    : ""}
+                  {topFusionFriend.tasteMatch !== null && topFusionFriend.tasteMatch !== undefined ? (
+                    <>
+                      You both share{" "}
+                      <span className="tabular-nums font-semibold text-[var(--mv-text)]">
+                        {topFusionFriend.tasteMatch}%
+                      </span>{" "}
+                      compatibility
+                      {topFusionFriend.genresLabel
+                        ? ` in ${topFusionFriend.genresLabel}`
+                        : ""}
+                    </>
+                  ) : (
+                    "Log titles in your archive to unlock live Taste Fusion compatibility."
+                  )}
                 </p>
 
                 {/* Dedicated Taste Match Bar Capsule */}

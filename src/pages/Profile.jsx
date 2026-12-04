@@ -31,6 +31,12 @@ import {
   updateProfile,
 } from "../services/socialService";
 import { isFriendWrapPublic } from "../services/wrapService";
+import {
+  getFriendLibraryItems,
+  getTasteMatchViewerId,
+  resolveFriendMatch,
+  subscribeTasteMatchUpdates,
+} from "../services/tasteMatchService";
 import TasteDnaSpectrum from "../components/TasteDnaSpectrum";
 import TasteFusionModal from "../components/TasteFusionModal";
 import SocialFollowModal from "../components/SocialFollowModal";
@@ -54,6 +60,13 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const [socialModalTab, setSocialModalTab] = useState("followers");
   const [isHoveringFollow, setIsHoveringFollow] = useState(false);
   const [scrollY, setScrollY] = useState(0);
+  const [matchRevision, setMatchRevision] = useState(0);
+
+  useEffect(() => {
+    return subscribeTasteMatchUpdates(() => {
+      setMatchRevision((r) => r + 1);
+    });
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -307,6 +320,33 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     }
     return libraryItems.filter((m) => m.favorite);
   }, [isFriendView, isNonFollowerOfPrivate, socialProfile, activeFriend, libraryItems]);
+
+  const syncedTasteMatch = useMemo(() => {
+    void matchRevision;
+    if (!isFriendView || !activeFriend || isNonFollowerOfPrivate || isLoadingProfile) {
+      return null;
+    }
+    if (isOwnProfile) return null;
+    if (hasLoadedLibrary) {
+      const friendLib = getFriendLibraryItems(activeFriend);
+      return resolveFriendMatch({
+        currentUserId: getTasteMatchViewerId(),
+        otherUserId: activeFriend.id,
+        myLib: libraryItems,
+        theirLib: friendLib,
+      }).score;
+    }
+    return activeFriend.tasteMatch ?? null;
+  }, [
+    matchRevision,
+    isFriendView,
+    activeFriend,
+    isNonFollowerOfPrivate,
+    isLoadingProfile,
+    isOwnProfile,
+    hasLoadedLibrary,
+    libraryItems,
+  ]);
 
   const { pinnedFavorites, remainingFavorites } = useMemo(() => {
     const pinnedMap = new Map();
@@ -768,9 +808,9 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       >
                         <Flame className="h-3.5 w-3.5 fill-[var(--mv-accent-deep)] text-[var(--mv-accent-deep)]" />
                         <span>Compare taste</span>
-                        {activeFriend?.tasteMatch && (
+                        {syncedTasteMatch !== null && (
                           <span className="ml-1 rounded-full bg-[var(--mv-card)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--mv-text)] tabular-nums shadow-xs">
-                            {activeFriend.tasteMatch}%
+                            {syncedTasteMatch}%
                           </span>
                         )}
                       </button>
@@ -1023,9 +1063,9 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     >
                       <Flame className="h-3.5 w-3.5 fill-[var(--mv-accent-deep)] text-[var(--mv-accent-deep)]" />
                       <span>Compare taste</span>
-                      {activeFriend?.tasteMatch && (
+                      {syncedTasteMatch !== null && (
                         <span className="ml-1 rounded-full bg-[var(--mv-card)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--mv-text)] tabular-nums shadow-xs">
-                          {activeFriend.tasteMatch}%
+                          {syncedTasteMatch}%
                         </span>
                       )}
                     </button>
