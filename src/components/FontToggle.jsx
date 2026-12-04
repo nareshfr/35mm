@@ -64,7 +64,7 @@ export default function FontToggle({ onFontChange, className = "" }) {
         text-[var(--mv-text)] transition-all duration-200 hover:scale-105
         active:scale-95 ${className}`}
     >
-      <Type className="h-3.5 w-3.5 shrink-0 text-[var(--mv-accent-soft)]" />
+      <Type className="h-3.5 w-3.5 shrink-0 text-[var(--mv-accent)]" />
       <span className="whitespace-nowrap">{current.label}</span>
     </button>
   );

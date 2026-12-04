@@ -47,7 +47,7 @@ export default function TasteMatchBar({
         }`}
       >
         <div
-          className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent-deep)] via-[var(--mv-accent)] to-[var(--mv-accent-soft)] transition-all duration-500"
+          className="h-full rounded-full bg-gradient-to-r from-[var(--mv-accent-hover)] via-[var(--mv-accent)] to-[#fb7185] transition-all duration-500"
           style={{ width: `${Math.min(100, Math.max(0, score))}%` }}
         />
       </div>

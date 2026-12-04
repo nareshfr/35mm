@@ -49,9 +49,8 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
       if (saved === "dark" || saved === "light") return saved;
       const attr = document.documentElement.getAttribute("data-theme");
       if (attr === "dark" || attr === "light") return attr;
-      return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
     }
-    return "dark";
+    return "light";
   });
 
   const [font, setFont] = useState(() => {

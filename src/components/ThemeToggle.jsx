@@ -5,12 +5,9 @@ export default function ThemeToggle({ className = "" }) {
   const [theme, setTheme] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("mv-theme");
-      if (saved) return saved;
-      return window.matchMedia("(prefers-color-scheme: light)").matches
-        ? "light"
-        : "dark";
+      if (saved === "dark" || saved === "light") return saved;
     }
-    return "dark";
+    return "light";
   });
 
   useEffect(() => {
@@ -40,9 +37,9 @@ export default function ThemeToggle({ className = "" }) {
         transition-all duration-200 hover:scale-105 active:scale-95 ${className}`}
     >
       {isDark ? (
-        <Sun className="h-4 w-4 text-[var(--mv-accent-soft)]" />
+        <Sun className="h-4 w-4 text-[var(--mv-accent)]" />
       ) : (
-        <Moon className="h-4 w-4 text-[var(--mv-accent-deep)]" />
+        <Moon className="h-4 w-4 text-[var(--mv-accent)]" />
       )}
     </button>
   );

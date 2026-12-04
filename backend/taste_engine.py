@@ -304,6 +304,38 @@ def compute_taste_fusion(
     items_b = list(user_b_items or [])
     catalog = list(catalog_pool or [])
 
+    if len(items_a) == 0 or len(items_b) == 0:
+        return {
+            "overallMatchPct": 0,
+            "matchPct": 0,
+            "insufficientData": True,
+            "formatMatches": {fmt: None for fmt in FORMATS},
+            "fusionArchetype": "Archive Pending",
+            "plainLanguageSummary": "Log at least 1 title in both archives to compare taste.",
+            "radarData": [],
+            "alignmentBreakdown": {
+                "topSharedGenres": [],
+                "topDivergentGenre": None,
+            },
+            "shelves": {
+                "watchTogether": [],
+                "stealFromFriend": [],
+                "youLoveFriendHasntSeen": [],
+                "mutualFavorites": [],
+                "biggestDisagreements": [],
+            },
+            "explainability": {
+                "sharedTitleCount": 0,
+                "topSharedGenre": "Cinema",
+                "avgRatingDelta": "0.0★",
+                "formulaDescription": (
+                    "TF-IDF genre cosine similarity (60%), mean-centered rating correlation (25%), "
+                    "and 4-format balance (15%) with exponential recency decay."
+                ),
+            },
+            "engine": "python-sklearn",
+        }
+
     # Deduplicate catalog titles for recommendations
     dedupe_catalog: Dict[str, Dict[str, Any]] = {}
     for item in catalog:
@@ -391,15 +423,12 @@ def compute_taste_fusion(
     else:
         fmt_sim = 0.5
 
-    if not items_a or not items_b:
-        overall_match_pct = 50
+    if has_corr:
+        blended = 0.60 * genre_sim + 0.25 * corr_sim + 0.15 * fmt_sim
     else:
-        if has_corr:
-            blended = 0.60 * genre_sim + 0.25 * corr_sim + 0.15 * fmt_sim
-        else:
-            # Graceful re-weighting when < 2 shared rated titles exist
-            blended = (0.60 / 0.75) * genre_sim + (0.15 / 0.75) * fmt_sim
-        overall_match_pct = int(round(max(28, min(99, blended * 100.0))))
+        # Graceful re-weighting when < 2 shared rated titles exist
+        blended = (0.60 / 0.75) * genre_sim + (0.15 / 0.75) * fmt_sim
+    overall_match_pct = int(round(max(28, min(99, blended * 100.0))))
 
     # 4. Per-Format Compatibility
     format_matches: Dict[str, Optional[int]] = {}
@@ -604,6 +633,8 @@ def compute_taste_fusion(
 
     return {
         "overallMatchPct": overall_match_pct,
+        "matchPct": overall_match_pct,
+        "insufficientData": False,
         "formatMatches": format_matches,
         "fusionArchetype": fusion_archetype,
         "plainLanguageSummary": plain_summary,

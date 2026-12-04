@@ -650,6 +650,13 @@ async function fetchBackendAgent(message, context) {
       body: JSON.stringify({ message, context }),
       signal: controller.signal,
     });
+    if (res.status === 429) {
+      return {
+        actions: [{ type: "chat" }],
+        reply: "Too many requests right now — try again in a bit.",
+        source: "rate_limited",
+      };
+    }
     if (!res.ok) return null;
     const data = await res.json();
     if (!data || !Array.isArray(data.actions)) return null;
@@ -830,9 +837,51 @@ function buildLocalRecommendFallback(inputText, library) {
   return picks.length > 0 ? { type: "recommend", media_type: mediaType, recommendations: picks } : null;
 }
 
+function normalizeImportPlatform(raw) {
+  const key = String(raw || "").trim().toLowerCase();
+  if (!key) return null;
+  if (key === "letterboxd") return "letterboxd";
+  if (key === "netflix") return "netflix";
+  if (["prime", "prime video", "amazon", "amazon prime", "amazon prime video"].includes(key)) {
+    return "prime";
+  }
+  if (["others", "other", "csv", "imdb", "goodreads", "mal", "myanimelist", "trakt"].includes(key)) {
+    return "others";
+  }
+  return null;
+}
+
+function detectImportPlatformFromText(text) {
+  const low = String(text || "").toLowerCase();
+  if (/\bletterboxd\b/.test(low)) return "letterboxd";
+  if (/\bnetflix\b/.test(low)) return "netflix";
+  if (/\b(?:prime(?:\s+video)?|amazon)\b/.test(low)) return "prime";
+  if (/\b(?:imdb|goodreads|mal|myanimelist|trakt|csv|other|others)\b/.test(low)) return "others";
+  return null;
+}
+
+function getOpenImportReply(platform) {
+  switch (platform) {
+    case "letterboxd":
+      return "Opened Letterboxd import — export your data from Letterboxd Settings → Data and drop the CSV here.";
+    case "netflix":
+      return "Opened Netflix import — grab your Viewing Activity CSV from Netflix Account settings and drop it here.";
+    case "prime":
+      return "Opened Prime Video import — request your ViewingHistory CSV from Amazon Account and drop it here.";
+    case "others":
+      return "Opened Others import — upload your IMDb, Goodreads, MAL, Trakt, or custom Title CSV here.";
+    default:
+      return "Opened library import — select a platform and drop your CSV file here.";
+  }
+}
+
 function buildLocalFallbackPlan(inputText, library = []) {
   const clean = normalizeCommandText(inputText);
   if (!clean) return [];
+
+  if (/\b(?:import|migrate|upload\s+(?:a\s+)?csv)\b/i.test(clean)) {
+    return [{ type: "open_import", platform: detectImportPlatformFromText(clean) }];
+  }
 
   const recPlan = buildLocalRecommendFallback(clean, library);
   if (recPlan) return [recPlan];
@@ -898,6 +947,7 @@ async function runActionList(actions, replyText, appActions, librarySnapshot) {
   let targetNavId = null;
   let mutatedLibrary = false;
   let explicitNavHandled = false;
+  let openedImportModal = false;
   let verifiedRecommendations = [];
   const stepMessages = [];
   let lastError = null;
@@ -979,6 +1029,11 @@ async function runActionList(actions, replyText, appActions, librarySnapshot) {
       } else {
         lastError = res.message;
       }
+    } else if (action.type === "open_import") {
+      const platform = normalizeImportPlatform(action.platform);
+      appActions.onOpenImport?.(platform);
+      openedImportModal = true;
+      stepMessages.push(replyText || getOpenImportReply(platform));
     } else if (action.type === "recommend") {
       const verified = await resolveVerifiedRecommendations(
         action.recommendations,
@@ -1014,7 +1069,7 @@ async function runActionList(actions, replyText, appActions, librarySnapshot) {
     !mutatedLibrary &&
     !explicitNavHandled &&
     verifiedRecommendations.length === 0 &&
-    actions.some((a) => a?.type === "chat") &&
+    (actions.some((a) => a?.type === "chat") || openedImportModal) &&
     Boolean(replyText?.trim() || stepMessages.length > 0);
 
   return {
@@ -1062,6 +1117,14 @@ export async function executeAssistantCommand(inputText, appActions = {}) {
   const context = buildCompactContext(library, directory);
 
   const backendRes = await fetchBackendAgent(inputText.trim(), context);
+  if (backendRes?.source === "rate_limited") {
+    return {
+      ok: true,
+      isChatReply: true,
+      message: backendRes.reply || "Too many requests right now — try again in a bit.",
+      source: "rate_limited",
+    };
+  }
   if (backendRes && Array.isArray(backendRes.actions) && backendRes.actions.length > 0) {
     return runActionList(backendRes.actions, backendRes.reply, appActions, library);
   }

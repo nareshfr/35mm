@@ -70,8 +70,8 @@ export default function FusionRadarChart({
         <defs>
           {/* Gradients for polygons */}
           <radialGradient id="userRadarGrad" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#E58498" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="#8E264C" stopOpacity="0.12" />
+            <stop offset="0%" stopColor="#e11d48" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="#be123c" stopOpacity="0.12" />
           </radialGradient>
           <radialGradient id="friendRadarGrad" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.28" />
@@ -119,11 +119,11 @@ export default function FusionRadarChart({
           className="transition-all duration-300"
         />
 
-        {/* 4. User Polygon (Rose) */}
+        {/* 4. User Polygon (Crimson) */}
         <polygon
           points={userPoints}
           fill="url(#userRadarGrad)"
-          stroke="#E58498"
+          stroke="#e11d48"
           strokeWidth="2.2"
           strokeLinejoin="round"
           className="transition-all duration-300"
@@ -160,7 +160,7 @@ export default function FusionRadarChart({
                 cx={userPt.x}
                 cy={userPt.y}
                 r={isHovered ? 5.5 : 4}
-                fill="#E58498"
+                fill="#e11d48"
                 className="transition-all duration-200"
               />
 
@@ -198,7 +198,7 @@ export default function FusionRadarChart({
           <div className="inline-flex items-center gap-2 rounded-full border border-[var(--mv-border)] bg-[var(--mv-card)]/95 px-3.5 py-1 text-xs shadow-md backdrop-blur-md">
             <span className="font-bold text-[var(--mv-text)]">{activeGenre.genre}</span>
             <span className="h-2.5 w-px bg-[var(--mv-border)]" />
-            <span className="text-[#E58498] dark:text-[#E58498] font-bold tabular-nums">
+            <span className="text-[#e11d48] dark:text-[#fb7185] font-bold tabular-nums">
               {userName}: {activeGenre.userScore}%
             </span>
             <span className="text-[var(--mv-muted)]">·</span>
@@ -216,7 +216,7 @@ export default function FusionRadarChart({
       {/* Minimal Inline Legend */}
       <div className="mt-3 flex items-center justify-center gap-6 text-xs font-semibold">
         <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-[#E58498] ring-4 ring-[#E58498]/20" />
+          <span className="h-2 w-2 rounded-full bg-[#e11d48] ring-4 ring-[#e11d48]/20" />
           <span className="text-[var(--mv-text)]">{userName}</span>
         </div>
         <div className="flex items-center gap-2">

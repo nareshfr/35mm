@@ -393,7 +393,7 @@ const InfiniteMenu = ({
       ctx.lineWidth = Math.max(2, size * 0.015);
       ctx.strokeRect(x + 2, y + 2, size - 4, size - 4);
 
-      ctx.fillStyle = '#E58498';
+      ctx.fillStyle = '#e11d48';
       ctx.fillRect(x + size * 0.08, y + size * 0.12, size * 0.03, size * 0.14);
 
       ctx.fillStyle = '#ffffff';

@@ -816,7 +816,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                     indicator="dots"
                     arrows={false}
                     draggable={true}
-                    theme={typeof window !== "undefined" && localStorage.getItem("mv-theme") === "light" ? "light" : "dark"}
+                    theme={typeof window !== "undefined" && localStorage.getItem("mv-theme") === "dark" ? "dark" : "light"}
                     baseWidth="100%"
                     aspectRatio={null}
                   />

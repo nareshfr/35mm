@@ -36,31 +36,33 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
   --mv-font-heading: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mv-font-body: "Helvetica Neue", Helvetica, Arial, sans-serif;
 
-  /* MediaVerse Theme Tokens - Dark Mode (Cinematic Carbon, Amaranth & Bone) */
-  --mv-bg: #141314;
-  --mv-card: #201D1E;
-  --mv-accent: #6E1E3B;
-  --mv-accent-deep: #D9A0B4;
-  --mv-accent-bg: rgba(110, 30, 59, 0.35);
-  --mv-accent-soft: #D9A0B4;
-  --mv-text: #E8DFD0;
-  --mv-muted: rgba(232, 223, 208, 0.65);
-  --mv-border: rgba(232, 223, 208, 0.14);
-  --mv-glass-border: rgba(232, 223, 208, 0.16);
+  /* MediaVerse Theme Tokens - Light Mode Default (High Contrast & Canonical 35mm Crimson) */
+  --mv-bg: #F7F5F5;
+  --mv-card: #FFFFFF;
+  --mv-accent: #e11d48;
+  --mv-accent-hover: #be123c;
+  --mv-accent-soft: rgba(225, 29, 72, 0.12);
+  --mv-accent-deep: #be123c;
+  --mv-accent-bg: rgba(225, 29, 72, 0.12);
+  --mv-text: #161314;
+  --mv-muted: #4F484A;
+  --mv-border: rgba(120, 110, 115, 0.22);
+  --mv-glass-border: rgba(120, 110, 115, 0.24);
   --mv-glass-bg: linear-gradient(
     145deg,
-    rgba(232, 223, 208, 0.06),
-    rgba(20, 19, 20, 0.82)
+    rgba(255, 255, 255, 0.94),
+    rgba(255, 240, 244, 0.72)
   );
-  --mv-active-bg: linear-gradient(145deg, #8E264C, #6E1E3B);
-  --mv-active-text: #E8DFD0;
-  --mv-glow-1: rgba(110, 30, 59, 0.32);
-  --mv-glow-2: rgba(110, 30, 59, 0.12);
+  --mv-active-bg: var(--mv-accent);
+  --mv-active-text: #FFFFFF;
+  --mv-glow-1: rgba(225, 29, 72, 0.20);
+  --mv-glow-2: rgba(225, 29, 72, 0.08);
+  --mv-sticky-bg: rgba(247, 245, 245, 0.85);
 
   font-family: var(--mv-font-body);
 
@@ -102,19 +104,46 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+}
+
+[data-theme="dark"],
+.dark {
+  color-scheme: dark;
+
+  /* MediaVerse Theme Tokens - Dark Mode (Cinematic Carbon & Canonical 35mm Crimson) */
+  --mv-bg: #141314;
+  --mv-card: #201D1E;
+  --mv-accent: #e11d48;
+  --mv-accent-hover: #be123c;
+  --mv-accent-soft: rgba(225, 29, 72, 0.12);
+  --mv-accent-deep: #fb7185;
+  --mv-accent-bg: rgba(225, 29, 72, 0.14);
+  --mv-text: #E8DFD0;
+  --mv-muted: rgba(232, 223, 208, 0.65);
+  --mv-border: rgba(232, 223, 208, 0.14);
+  --mv-glass-border: rgba(232, 223, 208, 0.16);
+  --mv-glass-bg: linear-gradient(
+    145deg,
+    rgba(232, 223, 208, 0.06),
+    rgba(20, 19, 20, 0.82)
+  );
+  --mv-active-bg: var(--mv-accent);
+  --mv-active-text: #FFFFFF;
+  --mv-glow-1: rgba(225, 29, 72, 0.24);
+  --mv-glow-2: rgba(225, 29, 72, 0.10);
   --mv-sticky-bg: rgba(20, 19, 20, 0.78);
 }
 
 [data-theme="light"] {
   color-scheme: light;
 
-  /* MediaVerse Theme Tokens - Light Mode (High Contrast & Clean Rose) */
   --mv-bg: #F7F5F5;
   --mv-card: #FFFFFF;
-  --mv-accent: #E58498;
-  --mv-accent-deep: #8E1632;
-  --mv-accent-bg: #FFE5EB;
-  --mv-accent-soft: #B83652;
+  --mv-accent: #e11d48;
+  --mv-accent-hover: #be123c;
+  --mv-accent-soft: rgba(225, 29, 72, 0.12);
+  --mv-accent-deep: #be123c;
+  --mv-accent-bg: rgba(225, 29, 72, 0.12);
   --mv-text: #161314;
   --mv-muted: #4F484A;
   --mv-border: rgba(120, 110, 115, 0.22);
@@ -122,12 +151,12 @@
   --mv-glass-bg: linear-gradient(
     145deg,
     rgba(255, 255, 255, 0.94),
-    rgba(255, 235, 240, 0.7)
+    rgba(255, 240, 244, 0.72)
   );
-  --mv-active-bg: linear-gradient(145deg, #E58498, #C94A65);
+  --mv-active-bg: var(--mv-accent);
   --mv-active-text: #FFFFFF;
-  --mv-glow-1: rgba(229, 132, 152, 0.35);
-  --mv-glow-2: rgba(255, 226, 232, 0.5);
+  --mv-glow-1: rgba(225, 29, 72, 0.20);
+  --mv-glow-2: rgba(225, 29, 72, 0.08);
   --mv-sticky-bg: rgba(247, 245, 245, 0.85);
 }
 
@@ -161,13 +190,13 @@ button {
 }
 
 button:focus-visible {
-  outline: 2px solid var(--mv-text);
-  outline-offset: 3px;
+  outline: 2px solid rgba(225, 29, 72, 0.4);
+  outline-offset: 2px;
 }
 
 ::selection {
   background: var(--mv-accent);
-  color: var(--mv-text);
+  color: #ffffff;
 }
 
 /* Background tint sits behind the interface. */

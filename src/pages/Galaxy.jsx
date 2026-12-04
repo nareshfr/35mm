@@ -938,8 +938,8 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
       {!loading && graphData.nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center px-6">
           <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-4 rounded-3xl border border-white/10 bg-black/75 px-7 py-8 text-center shadow-2xl backdrop-blur-xl">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-rose-500/30 bg-rose-500/15 shadow-[0_0_24px_rgba(244,63,94,0.28)]">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-400 shadow-[0_0_10px_#fb7185]" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#e11d48]/30 bg-[#e11d48]/15 shadow-[0_0_24px_rgba(225,29,72,0.28)]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#e11d48] shadow-[0_0_10px_#e11d48]" />
             </div>
             <div className="space-y-1.5">
               <h2 className="text-sm font-semibold tracking-tight text-white">
@@ -952,7 +952,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
             <button
               type="button"
               onClick={() => onNavigate?.("My Library")}
-              className="rounded-full bg-rose-500 px-5 py-2 text-xs font-semibold text-white shadow-[0_0_20px_rgba(244,63,94,0.35)] transition-all hover:bg-rose-400 active:scale-95 cursor-pointer"
+              className="rounded-full bg-[#e11d48] px-5 py-2 text-xs font-semibold text-white shadow-[0_0_20px_rgba(225,29,72,0.35)] transition-all hover:bg-[#be123c] active:scale-95 cursor-pointer"
             >
               Go to Library
             </button>

@@ -253,21 +253,21 @@ export default function Login({ onLogin, onSkip }) {
     setLoginGeneralError("");
 
     if (!loginIdentifier.trim() || !loginPassword) {
-      setLoginGeneralError("Incorrect email/username or password.");
+      setLoginGeneralError("Incorrect email or password.");
       return;
     }
 
     setIsSubmitting(true);
     try {
       const session = await login({
-        identifier: loginIdentifier,
+        identifier: loginIdentifier.trim(),
         password: loginPassword,
       });
       setIsSubmitting(false);
       onLogin?.(session.user);
     } catch {
       setIsSubmitting(false);
-      setLoginGeneralError("Incorrect email/username or password.");
+      setLoginGeneralError("Incorrect email or password.");
     }
   };
 
@@ -349,7 +349,7 @@ export default function Login({ onLogin, onSkip }) {
             intro={true}
             showInfo={false}
             theme="dark"
-            accentColor="#E58498"
+            accentColor="#e11d48"
             onActiveChange={handleActiveChange}
             className="w-full h-full"
             style={{ width: "100%", height: "100%" }}
@@ -360,7 +360,7 @@ export default function Login({ onLogin, onSkip }) {
         <div className="pointer-events-none absolute left-8 top-8 xl:left-10 xl:top-10 z-20 flex items-center gap-2.5">
           <BrandLogo forceDark sizeClass="text-xl xl:text-2xl" />
           <span className="h-3 w-px bg-white/20" />
-          <span className="text-[10px] font-bold tracking-[0.2em] text-[#E58498] uppercase">
+          <span className="text-[10px] font-bold tracking-[0.2em] text-[#e11d48] uppercase">
             TOP RATED ARCHIVE
           </span>
         </div>
@@ -396,7 +396,7 @@ export default function Login({ onLogin, onSkip }) {
             <div className="mb-6 flex items-center gap-2.5 lg:hidden">
               <BrandLogo forceDark sizeClass="text-xl" />
               <span className="h-3 w-px bg-white/20" />
-              <span className="text-[10px] font-bold tracking-[0.2em] text-[#E58498] uppercase">
+              <span className="text-[10px] font-bold tracking-[0.2em] text-[#e11d48] uppercase">
                 TOP RATED ARCHIVE
               </span>
             </div>
@@ -479,12 +479,12 @@ export default function Login({ onLogin, onSkip }) {
                     value={signupHandle}
                     onChange={(e) => handleHandleChange(e.target.value)}
                     placeholder="handle (e.g. nrs_35)"
-                    className={`w-full rounded-xl border bg-[#131317] py-3 pl-8 pr-10 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:ring-1 focus:ring-[#E58498]/40 ${
+                    className={`w-full rounded-xl border bg-[#131317] py-3 pl-8 pr-10 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:ring-1 focus:ring-[#e11d48]/40 ${
                       handleError
                         ? "border-rose-500/60 focus:border-rose-500"
                         : handleAvailable
                         ? "border-emerald-500/60 focus:border-emerald-500"
-                        : "border-white/12 focus:border-[#E58498]"
+                        : "border-white/12 focus:border-[#e11d48]"
                     }`}
                   />
                   {handleAvailable && !handleError && (
@@ -511,10 +511,10 @@ export default function Login({ onLogin, onSkip }) {
                   }}
                   onBlur={handleEmailBlur}
                   placeholder="Email address"
-                  className={`w-full rounded-xl border bg-[#131317] px-4 py-3 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:ring-1 focus:ring-[#E58498]/40 ${
+                  className={`w-full rounded-xl border bg-[#131317] px-4 py-3 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:ring-1 focus:ring-[#e11d48]/40 ${
                     emailError
                       ? "border-rose-500/60 focus:border-rose-500"
-                      : "border-white/12 focus:border-[#E58498]"
+                      : "border-white/12 focus:border-[#e11d48]"
                   }`}
                 />
                 {emailError && (
@@ -527,7 +527,7 @@ export default function Login({ onLogin, onSkip }) {
                           setLoginIdentifier(signupEmail);
                           setMode("login");
                         }}
-                        className="font-bold text-[#E58498] underline ml-1"
+                        className="font-bold text-[#e11d48] underline ml-1"
                       >
                         Log in
                       </button>
@@ -546,7 +546,7 @@ export default function Login({ onLogin, onSkip }) {
                     value={signupPassword}
                     onChange={(e) => setSignupPassword(e.target.value)}
                     placeholder="Password (min 8 chars)"
-                    className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 pr-11 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:border-[#E58498] focus:ring-1 focus:ring-[#E58498]/40"
+                    className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 pr-11 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:border-[#e11d48] focus:ring-1 focus:ring-[#e11d48]/40"
                   />
                   <button
                     type="button"
@@ -568,7 +568,7 @@ export default function Login({ onLogin, onSkip }) {
                           className={`h-1 rounded-full transition-colors ${
                             passwordStrength.score >= level
                               ? passwordStrength.score === 1
-                                ? "bg-rose-400"
+                                ? "bg-[#e11d48]"
                                 : passwordStrength.score === 2
                                 ? "bg-amber-400"
                                 : passwordStrength.score === 3
@@ -596,7 +596,7 @@ export default function Login({ onLogin, onSkip }) {
                   Boolean(emailError) ||
                   signupPassword.length < 8
                 }
-                className="group mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#8E264C] to-[#6E1E3B] px-4 py-3.5 text-sm font-semibold text-white shadow-md shadow-[#6E1E3B]/25 transition-all hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
+                className="group mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#e11d48] hover:bg-[#be123c] px-4 py-3.5 text-sm font-semibold text-white shadow-md shadow-[#e11d48]/25 transition-all active:scale-[0.99] disabled:opacity-50"
               >
                 <span>{isSubmitting ? "Creating account..." : "Sign up"}</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
@@ -620,16 +620,16 @@ export default function Login({ onLogin, onSkip }) {
           {/* 2. LOG IN FORM */}
           {mode === "login" && (
             <form onSubmit={handleLoginSubmit} className="space-y-4">
-              {/* Single Combined Identifier */}
+              {/* Email Address */}
               <div>
                 <input
-                  type="text"
+                  type="email"
                   required
-                  autoComplete="username"
+                  autoComplete="email"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
-                  placeholder="Email or @handle"
-                  className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:border-[#E58498] focus:ring-1 focus:ring-[#E58498]/40"
+                  placeholder="Email address"
+                  className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:border-[#e11d48] focus:ring-1 focus:ring-[#e11d48]/40"
                 />
               </div>
 
@@ -643,7 +643,7 @@ export default function Login({ onLogin, onSkip }) {
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Password"
-                    className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 pr-11 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:border-[#E58498] focus:ring-1 focus:ring-[#E58498]/40"
+                    className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 pr-11 text-sm text-white placeholder-[#a1a1aa] outline-none transition-all focus:border-[#e11d48] focus:ring-1 focus:ring-[#e11d48]/40"
                   />
                   <button
                     type="button"
@@ -673,7 +673,7 @@ export default function Login({ onLogin, onSkip }) {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="group mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#8E264C] to-[#6E1E3B] px-4 py-3.5 text-sm font-semibold text-white shadow-md shadow-[#6E1E3B]/25 transition-all hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
+                className="group mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#e11d48] hover:bg-[#be123c] px-4 py-3.5 text-sm font-semibold text-white shadow-md shadow-[#e11d48]/25 transition-all active:scale-[0.99] disabled:opacity-50"
               >
                 <span>{isSubmitting ? "Signing in..." : "Log in"}</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
@@ -705,7 +705,7 @@ export default function Login({ onLogin, onSkip }) {
                     setLoginGeneralError("");
                     setMode("login");
                   }}
-                  className="font-semibold text-white underline decoration-white/30 underline-offset-4 hover:text-[#E58498] ml-1"
+                  className="font-semibold text-white underline decoration-white/30 underline-offset-4 hover:text-[#e11d48] ml-1"
                 >
                   Log in
                 </button>
@@ -718,7 +718,7 @@ export default function Login({ onLogin, onSkip }) {
                   onClick={() => {
                     setMode("signup");
                   }}
-                  className="font-semibold text-white underline decoration-white/30 underline-offset-4 hover:text-[#E58498] ml-1"
+                  className="font-semibold text-white underline decoration-white/30 underline-offset-4 hover:text-[#e11d48] ml-1"
                 >
                   Sign up
                 </button>
@@ -783,13 +783,13 @@ export default function Login({ onLogin, onSkip }) {
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
                     placeholder="name@domain.com"
-                    className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 text-sm text-white placeholder-[#a1a1aa] outline-none focus:border-[#E58498]"
+                    className="w-full rounded-xl border border-white/12 bg-[#131317] px-4 py-3 text-sm text-white placeholder-[#a1a1aa] outline-none focus:border-[#e11d48]"
                   />
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-gradient-to-r from-[#8E264C] to-[#6E1E3B] py-3 text-xs font-semibold text-white hover:brightness-110 shadow-xs"
+                  className="w-full rounded-xl bg-[#e11d48] hover:bg-[#be123c] py-3 text-xs font-semibold text-white shadow-xs transition-colors"
                 >
                   Send Recovery Link
                 </button>
@@ -823,7 +823,7 @@ export default function Login({ onLogin, onSkip }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
           <div className="relative w-full max-w-sm rounded-2xl border border-white/15 bg-[#0d0d10] p-6 shadow-2xl">
             <form onSubmit={handleFinishGoogleSignUp} className="space-y-4">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#E58498]">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#e11d48]">
                 <Aperture className="h-4 w-4" />
                 <span>One Last Step</span>
               </div>
@@ -853,7 +853,7 @@ export default function Login({ onLogin, onSkip }) {
                       setGoogleHandleError("");
                     }}
                     placeholder="yourhandle"
-                    className="w-full rounded-xl border border-white/12 bg-[#131317] py-3 pl-8 pr-4 text-sm text-white placeholder-[#a1a1aa] outline-none focus:border-[#E58498]"
+                    className="w-full rounded-xl border border-white/12 bg-[#131317] py-3 pl-8 pr-4 text-sm text-white placeholder-[#a1a1aa] outline-none focus:border-[#e11d48]"
                   />
                 </div>
                 {googleHandleError && (
@@ -863,7 +863,7 @@ export default function Login({ onLogin, onSkip }) {
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-gradient-to-r from-[#8E264C] to-[#6E1E3B] py-3 text-xs font-semibold text-white hover:brightness-110 shadow-xs"
+                className="w-full rounded-xl bg-[#e11d48] hover:bg-[#be123c] py-3 text-xs font-semibold text-white shadow-xs transition-colors"
               >
                 Complete & Enter 35mm →
               </button>

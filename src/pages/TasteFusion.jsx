@@ -386,8 +386,22 @@ export default function TasteFusion({
     .trim()
     .replace(/^@/, "");
 
+  const userHasZeroTitles = hasLoadedData && userLibrary.length === 0;
+  const friendHasZeroTitles = Boolean(
+    hasLoadedData &&
+      currentFriend &&
+      !isLockedPrivate &&
+      !isHydratingFriend &&
+      currentFriend.isRealUser &&
+      Array.isArray(currentFriend.library) &&
+      currentFriend.library.length === 0
+  );
+  const isInsufficientData = Boolean(
+    effectiveFusionResult?.insufficientData || userHasZeroTitles || friendHasZeroTitles
+  );
+
   const overallMatchPct =
-    !currentFriend || isLockedPrivate
+    !currentFriend || isLockedPrivate || isInsufficientData
       ? null
       : effectiveFusionResult?.overallMatchPct ?? null;
 
@@ -934,7 +948,7 @@ export default function TasteFusion({
               className="text-5xl sm:text-6xl font-bold tracking-[-0.03em] tabular-nums leading-none text-[var(--mv-text)]"
               style={{ fontFamily: "'Unbounded', sans-serif" }}
             >
-              {displayedMatchPct !== null ? `${displayedMatchPct}%` : "—"}
+              {displayedMatchPct !== null ? `${displayedMatchPct}%` : "—%"}
             </span>
             <span className="font-space-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[#e11d48]">
               TASTE MATCH
@@ -1053,7 +1067,25 @@ export default function TasteFusion({
       </section>
 
       {/* 2. TAB BAR (Highlights | All Titles) with Sleek Flush Underline Tabs */}
-      <div className="space-y-6 pt-2">
+      {isInsufficientData ? (
+        <section className="rounded-2xl border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] p-6 sm:p-8 text-center space-y-4">
+          <p className="text-sm text-[var(--mv-muted)] max-w-md mx-auto leading-relaxed">
+            {userHasZeroTitles
+              ? `Log at least 1 title in your archive to unlock Taste Fusion with @${friendHandle}.`
+              : `@${friendHandle} hasn't logged any titles yet — nothing to compare yet.`}
+          </p>
+          {userHasZeroTitles && (
+            <button
+              type="button"
+              onClick={() => onNavigate?.("My Library")}
+              className="inline-flex items-center gap-2 rounded-full bg-[var(--mv-accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--mv-accent-hover)] active:scale-95 transition-all outline-none focus:outline-none cursor-pointer shadow-xs"
+            >
+              <span>Go to Library</span>
+            </button>
+          )}
+        </section>
+      ) : (
+        <div className="space-y-6 pt-2">
         <div>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
             {/* Clean, flush editorial underline tabs */}
@@ -1455,7 +1487,8 @@ export default function TasteFusion({
             )}
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {canShareBlend && (
         <BlendStoryModal

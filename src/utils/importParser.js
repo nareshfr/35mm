@@ -106,27 +106,46 @@ export function parseCSV(text) {
 // ─── Source Detection ────────────────────────────────────────────────────────
 
 /**
- * @typedef {'letterboxd'|'netflix'|'goodreads'|'generic'} ImportSource
+ * @typedef {'letterboxd'|'netflix'|'prime'|'imdb'|'goodreads'|'generic'} ImportSource
  */
 
 /**
- * Detect which platform exported this CSV from its header columns.
+ * Detect which platform exported this CSV from its header columns (and optional filename/platform hint).
  * @param {string[]} headers
+ * @param {{ filename?: string, platform?: string }} [options]
  * @returns {ImportSource}
  */
-export function detectSource(headers) {
+export function detectSource(headers, options = {}) {
   const h = new Set(headers);
+  const filename = String(options?.filename || "").toLowerCase();
+  const hintPlatform = String(options?.platform || "").toLowerCase();
+
   if (
     h.has("letterboxd uri") ||
     (h.has("name") && h.has("year") && (h.has("rating") || h.has("watched date") || h.has("date")))
   ) {
     return "letterboxd";
   }
-  if (h.has("profile name") || (h.has("title") && h.has("date") && headers.length <= 3)) {
-    return "netflix";
-  }
   if (h.has("exclusive shelf") || h.has("my rating") || h.has("number of pages")) {
     return "goodreads";
+  }
+  if (h.has("title type") && (h.has("your rating") || h.has("const") || h.has("imdb rating"))) {
+    return "imdb";
+  }
+  if (
+    h.has("playback date") ||
+    h.has("video title") ||
+    h.has("playback start datetime") ||
+    h.has("playback period") ||
+    (h.has("title") && (h.has("date watched") || h.has("asin") || h.has("asset type"))) ||
+    ((h.has("title") || h.has("video title")) &&
+      (h.has("date") || h.has("playback date")) &&
+      (hintPlatform === "prime" || filename.includes("prime")))
+  ) {
+    return "prime";
+  }
+  if (h.has("profile name") || (h.has("title") && h.has("date") && headers.length <= 3)) {
+    return "netflix";
   }
   return "generic";
 }
@@ -174,7 +193,7 @@ function parseNetflixSeasonToken(segment) {
   return null;
 }
 
-function addNetflixEpisode(showsMap, showTitle, seasonNumber, episodeTitle, date) {
+function addNetflixEpisode(showsMap, showTitle, seasonNumber, episodeTitle, date, sourceName = "netflix") {
   const cleanShow = String(showTitle || "").trim();
   if (!cleanShow) return;
   const key = cleanShow.toLowerCase();
@@ -193,7 +212,7 @@ function addNetflixEpisode(showsMap, showTitle, seasonNumber, episodeTitle, date
       latestWatchedDate: null,
       episodes: [],
       _epIndexByKey: new Map(),
-      source: "netflix",
+      source: sourceName,
     };
     showsMap.set(key, entry);
   }
@@ -222,17 +241,23 @@ function addNetflixEpisode(showsMap, showTitle, seasonNumber, episodeTitle, date
   });
 }
 
-function parseNetflix(rows) {
+function parseStreamingHistory(rows, sourceName = "netflix") {
   const showsMap = new Map();
   const pendingRows = [];
   const prefixCounts = new Map();
 
-  // Pass 1: Pattern A (Show: Season X / Part X / Volume X / Limited Series: EpisodeTitle)
+  // Pass 1: Pattern A (Show: Season X / Show - Season X / Part X / Volume X / Limited Series: EpisodeTitle)
   rows.forEach((r) => {
-    const raw = (r.title || "").trim();
+    const raw = (r.title || r["video title"] || r["playback title"] || "").trim();
     if (!raw) return;
-    const watchedDate = normalizeImportDate(r.date || "");
-    const parts = raw
+    const watchedDate = normalizeImportDate(
+      r["playback date"] || r.date || r["date watched"] || r["start date"] || r["playback start datetime"] || ""
+    );
+    const normalizedRaw = raw.replace(
+      /\s+[-–—]\s+(?=(?:season|series|part|volume|vol\.?|book|limited\s+series)\b)/gi,
+      ": "
+    );
+    const parts = normalizedRaw
       .split(":")
       .map((p) => p.trim())
       .filter(Boolean);
@@ -240,7 +265,7 @@ function parseNetflix(rows) {
     if (parts.length >= 3) {
       const s1 = parseNetflixSeasonToken(parts[1]);
       if (s1 !== null) {
-        addNetflixEpisode(showsMap, parts[0], s1, parts.slice(2).join(": "), watchedDate);
+        addNetflixEpisode(showsMap, parts[0], s1, parts.slice(2).join(": "), watchedDate, sourceName);
         return;
       }
       if (parts.length >= 4) {
@@ -251,7 +276,8 @@ function parseNetflix(rows) {
             `${parts[0]}: ${parts[1]}`,
             s2,
             parts.slice(3).join(": "),
-            watchedDate
+            watchedDate,
+            sourceName
           );
           return;
         }
@@ -260,7 +286,7 @@ function parseNetflix(rows) {
 
     if (parts.length === 2 && /^(?:season|series|limited\s+series)\b/i.test(parts[1])) {
       const s1 = parseNetflixSeasonToken(parts[1]) || 1;
-      addNetflixEpisode(showsMap, parts[0], s1, "", watchedDate);
+      addNetflixEpisode(showsMap, parts[0], s1, "", watchedDate, sourceName);
       return;
     }
 
@@ -279,7 +305,7 @@ function parseNetflix(rows) {
       prefixKey && ((prefixCounts.get(prefixKey) || 0) >= 2 || showsMap.has(prefixKey));
 
     if (sharedPrefix) {
-      addNetflixEpisode(showsMap, parts[0], 1, parts.slice(1).join(": "), watchedDate);
+      addNetflixEpisode(showsMap, parts[0], 1, parts.slice(1).join(": "), watchedDate, sourceName);
     } else {
       movies.push({
         title: raw,
@@ -289,7 +315,7 @@ function parseNetflix(rows) {
         rating: null,
         completedAt: watchedDate,
         latestWatchedDate: watchedDate,
-        source: "netflix",
+        source: sourceName,
       });
     }
   });
@@ -423,6 +449,38 @@ function parseGoodreads(rows) {
     });
 }
 
+function parseIMDb(rows) {
+  return rows
+    .filter((r) => (r.title || r["original title"] || "").trim())
+    .map((r) => {
+      const title = (r.title || r["original title"] || "").trim();
+      const rawType = (r["title type"] || "").toLowerCase().trim();
+      const isShow =
+        rawType.includes("tv series") ||
+        rawType.includes("tv mini") ||
+        rawType.includes("tv episode") ||
+        rawType.includes("tv short");
+      const category = isShow ? "Shows" : "Movies";
+      const year = parseInt(r.year, 10) || null;
+      const rawNum = parseFloat(r["your rating"]);
+      const rating =
+        Number.isFinite(rawNum) && rawNum > 0
+          ? Number((Math.round(Math.min(5, Math.max(0.5, rawNum / 2)) * 2) / 2).toFixed(1))
+          : null;
+      const completedAt = normalizeImportDate(r["date rated"] || "");
+      const status = rating || completedAt ? "Completed" : "Planned";
+      return {
+        title,
+        category,
+        status,
+        year,
+        rating,
+        completedAt: status === "Completed" ? completedAt : null,
+        source: "imdb",
+      };
+    });
+}
+
 function parseGeneric(rows) {
   const categoryMap = {
     movie: "Movies",
@@ -432,10 +490,13 @@ function parseGeneric(rows) {
     show: "Shows",
     shows: "Shows",
     tv: "Shows",
+    "tv series": "Shows",
     series: "Shows",
+    anime: "Shows",
     book: "Books",
     books: "Books",
     manga: "Manga",
+    manhwa: "Manga",
   };
   const statusMap = {
     completed: "Completed",
@@ -452,18 +513,27 @@ function parseGeneric(rows) {
     watchlist: "Planned",
     "to-read": "Planned",
     "want to watch": "Planned",
+    "plan to watch": "Planned",
+    "plan to read": "Planned",
   };
 
   return rows
-    .filter((r) => (r.title || r.name || "").trim())
+    .filter((r) => (r.title || r.name || r.series_title || r.book_title || "").trim())
     .map((r) => {
-      const title = (r.title || r.name || "").trim();
-      const rawCategory = (r.type || r.category || r.media_type || "movie").toLowerCase().trim();
+      const title = (r.title || r.name || r.series_title || r.book_title || "").trim();
+      const rawCategory = (
+        r.type ||
+        r.category ||
+        r.media_type ||
+        (r.series_animedb_id ? "anime" : r.manga_mangadb_id ? "manga" : "movie")
+      )
+        .toLowerCase()
+        .trim();
       const category = categoryMap[rawCategory] || "Movies";
-      const rawStatus = (r.status || "planned").toLowerCase().trim();
+      const rawStatus = (r.status || r.my_status || "planned").toLowerCase().trim();
       const status = statusMap[rawStatus] || "Planned";
-      const year = parseInt(r.year, 10) || null;
-      const rating = clampHalfStarRating(r.rating, true);
+      const year = parseInt(r.year || r.release_year, 10) || null;
+      const rating = clampHalfStarRating(r.rating || r.my_score || r["your rating"], true);
       const completedAt =
         status === "Completed" ? normalizeImportDate(r.completed_at || r.date || "") : null;
       return {
@@ -484,12 +554,12 @@ function parseGeneric(rows) {
  * Parse a CSV file text into normalized library items.
  *
  * @param {string} csvText
- * @param {{ filename?: string }} [options]
+ * @param {{ filename?: string, platform?: string }} [options]
  * @returns {{ source: ImportSource, items: NormalizedItem[] }}
  */
 export function parseImportCSV(csvText, options = {}) {
   const { headers, rows } = parseCSV(csvText);
-  const source = detectSource(headers);
+  const source = detectSource(headers, options);
 
   let items;
   switch (source) {
@@ -497,7 +567,13 @@ export function parseImportCSV(csvText, options = {}) {
       items = parseLetterboxd(rows, headers, options);
       break;
     case "netflix":
-      items = parseNetflix(rows);
+      items = parseStreamingHistory(rows, "netflix");
+      break;
+    case "prime":
+      items = parseStreamingHistory(rows, "prime");
+      break;
+    case "imdb":
+      items = parseIMDb(rows);
       break;
     case "goodreads":
       items = parseGoodreads(rows);

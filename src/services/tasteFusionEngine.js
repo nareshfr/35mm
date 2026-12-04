@@ -219,7 +219,7 @@ function generateContrastingInsight(friendName, genre, userWeight, friendWeight,
  */
 export async function computeTasteFusion(userLibrary = null, friendProfile = null, catalogPool = null) {
   // Resolve inputs
-  const resolvedUserLib = Array.isArray(userLibrary) && userLibrary.length > 0
+  const resolvedUserLib = Array.isArray(userLibrary)
     ? userLibrary
     : await getLibrary();
 
@@ -252,6 +252,37 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
         ...(Array.isArray(friend.sharedFavorites) ? friend.sharedFavorites : []),
       ];
 
+  if (resolvedUserLib.length === 0 || friendItems.length === 0) {
+    return {
+      friend,
+      overallMatchPct: 0,
+      matchPct: 0,
+      insufficientData: true,
+      formatMatches: { Movies: null, Shows: null, Books: null, Manga: null },
+      fusionArchetype: "Archive Pending",
+      plainLanguageSummary: "Log at least 1 title in both archives to compare taste.",
+      radarData: [],
+      alignmentBreakdown: {
+        topSharedGenres: [],
+        topDivergentGenre: null,
+      },
+      shelves: {
+        watchTogether: [],
+        stealFromFriend: [],
+        youLoveFriendHasntSeen: [],
+        mutualFavorites: [],
+        biggestDisagreements: [],
+      },
+      explainability: {
+        sharedTitleCount: 0,
+        topSharedGenre: "Cinema",
+        avgRatingDelta: "0.0★",
+        formulaDescription:
+          "Calculated from your shared rating history, genre affinity vectors, and media formats.",
+      },
+    };
+  }
+
   // Try Python scikit-learn engine first (1800ms timeout, silent fallback to local JS)
   const remoteFusion = await postPythonEngine("/api/fusion", {
     user_a_items: resolvedUserLib.map(serializeItemForEngine),
@@ -262,11 +293,13 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   });
 
   if (remoteFusion && typeof remoteFusion.overallMatchPct === "number") {
-    if (friend?.id) {
+    if (friend?.id && !remoteFusion.insufficientData) {
       cacheFriendTasteMatch(friend.id, remoteFusion.overallMatchPct);
     }
     return {
       ...remoteFusion,
+      matchPct: remoteFusion.matchPct ?? remoteFusion.overallMatchPct,
+      insufficientData: Boolean(remoteFusion.insufficientData),
       friend,
     };
   }
@@ -521,6 +554,8 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   return {
     friend,
     overallMatchPct,
+    matchPct: overallMatchPct,
+    insufficientData: false,
     formatMatches,
     fusionArchetype,
     plainLanguageSummary,

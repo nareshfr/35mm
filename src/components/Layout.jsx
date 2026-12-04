@@ -9,6 +9,7 @@ import EditProfileModal from "./EditProfileModal";
 import Toast from "./Toast";
 import MediaDetailDrawer from "./MediaDetailDrawer";
 import CinemaSprite from "./CinemaSprite";
+import ImportLibraryModal from "./ImportLibraryModal";
 import { OPEN_MEDIA_EVENT } from "../services/mediaDetails";
 import { getProfile, subscribeSocial } from "../services/socialService";
 import { subscribeAuth } from "../services/authService";
@@ -32,6 +33,7 @@ export default function Layout({
   const [desktopSummonSignal, setDesktopSummonSignal] = useState(0);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [settingsUser, setSettingsUser] = useState(null);
+  const [importModalState, setImportModalState] = useState({ open: false, platform: null });
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 768 : true
   );
@@ -40,9 +42,7 @@ export default function Layout({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const root = document.documentElement;
-    const savedTheme =
-      localStorage.getItem("mv-theme") ||
-      (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    const savedTheme = localStorage.getItem("mv-theme") || "light";
     if (activePage !== "Galaxy") {
       root.setAttribute("data-theme", savedTheme);
       if (savedTheme === "dark") root.classList.add("dark");
@@ -144,6 +144,10 @@ export default function Layout({
     setToast({ ...nextToast, id: Date.now() });
   }, []);
 
+  const handleOpenImport = useCallback((platform = null) => {
+    setImportModalState({ open: true, platform: platform || null });
+  }, []);
+
   const isGalaxy = activePage === "Galaxy";
   const hideMobileSearch =
     activePage === "Galaxy" || activePage === "Taste Fusion" || activePage === "Wrap";
@@ -156,7 +160,7 @@ export default function Layout({
     if (!isGalaxy) return;
 
     const root = document.documentElement;
-    const prevTheme = root.getAttribute("data-theme") || localStorage.getItem("mv-theme") || "dark";
+    const prevTheme = root.getAttribute("data-theme") || localStorage.getItem("mv-theme") || "light";
     const hadDarkClass = root.classList.contains("dark");
 
     root.setAttribute("data-theme", "dark");
@@ -203,6 +207,7 @@ export default function Layout({
               onNavigate={onPageChange}
               onOpenFusion={onOpenFusion}
               onOpenWrap={onOpenWrap}
+              onOpenImport={handleOpenImport}
             />
           ) : null
         }
@@ -217,6 +222,7 @@ export default function Layout({
           onNavigate={onPageChange}
           onOpenFusion={onOpenFusion}
           onOpenWrap={onOpenWrap}
+          onOpenImport={handleOpenImport}
         />
       )}
 
@@ -258,6 +264,7 @@ export default function Layout({
                 onToast={handleToast}
                 onSelectUser={onViewUser}
                 mobileCompact={compactMobileSearch}
+                suppressMediaDropdown={activePage === "My Library"}
                 className="md:flex-1 md:min-w-0"
               />
 
@@ -303,7 +310,7 @@ export default function Layout({
                 onClick={handleDesktopSpriteToggle}
                 aria-label="Ask 35mm (⌘J)"
                 aria-expanded={isDesktopSpriteOpen}
-                className={`group relative hidden md:flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
+                className={`group relative hidden md:flex h-9 w-9 shrink-0 items-center justify-center rounded-full border outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e11d48]/40 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
                   isDesktopSpriteOpen
                     ? "border-[#e11d48]/55 bg-[#e11d48]/14 shadow-[0_4px_14px_rgba(225,29,72,0.25)]"
                     : "border-black/[0.06] dark:border-white/[0.09] bg-black/[0.05] dark:bg-white/[0.07] hover:border-[#e11d48]/40 hover:bg-[#e11d48]/10 hover:shadow-[0_4px_14px_rgba(225,29,72,0.2)]"
@@ -344,7 +351,7 @@ export default function Layout({
                 onClick={handleOpenSettings}
                 aria-label="Settings"
                 title="Settings"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.06] dark:border-white/[0.09] bg-black/[0.05] dark:bg-white/[0.07] text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-black/20 dark:hover:border-white/25 transition-all duration-150 active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.06] dark:border-white/[0.09] bg-black/[0.05] dark:bg-white/[0.07] text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:border-black/20 dark:hover:border-white/25 transition-all duration-150 active:scale-95 cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e11d48]/40"
               >
                 <Settings className="h-4 w-4" />
               </button>
@@ -387,6 +394,13 @@ export default function Layout({
           }}
         />
       )}
+
+      <ImportLibraryModal
+        key={importModalState.open ? `sprite-import-${importModalState.platform || "any"}` : "sprite-import-closed"}
+        isOpen={importModalState.open}
+        initialPlatform={importModalState.platform}
+        onClose={() => setImportModalState({ open: false, platform: null })}
+      />
     </div>
   );
 }

@@ -671,9 +671,46 @@ async function searchMoviesAndShows(cleanQuery, type, signal = null) {
   return hydrateItemsSettled(localResults);
 }
 
-function mergeRankedGlobalResults(query, lists) {
+function scoreQueryRelevance(title, query) {
   const normQ = normalizeText(query);
-  const rawQ = query.trim().toLowerCase();
+  const rawQ = (query || "").trim().toLowerCase();
+  const titleLower = (title || "").toLowerCase().trim();
+  const normTitle = normalizeText(title);
+
+  if (!titleLower) return 0;
+  if (titleLower === rawQ || (normQ && normTitle === normQ)) return 100;
+  if (titleLower.startsWith(rawQ) || (normQ && normTitle.startsWith(normQ))) return 80;
+
+  if (normQ) {
+    const qTokens = normQ.split(" ").filter(Boolean);
+    const tTokens = normTitle.split(" ").filter(Boolean);
+    if (
+      qTokens.length > 0 &&
+      qTokens.every((qt) => tTokens.some((tt) => tt === qt || tt.startsWith(qt)))
+    ) {
+      return 66 - Math.min(12, Math.max(0, tTokens.length - qTokens.length) * 2);
+    }
+  }
+
+  if (titleLower.includes(rawQ) || (normQ && normTitle.includes(normQ))) return 52;
+  return 20;
+}
+
+function sortByArtworkAndRelevance(items, query) {
+  return [...items]
+    .map((item, idx) => {
+      const hasPoster = Boolean(item?.poster && !isInvalidPoster(item.poster));
+      const rel = scoreQueryRelevance(item?.title, query);
+      const artBonus = hasPoster ? 30 : -40;
+      const ratingBonus =
+        typeof item?.rating === "number" && item.rating > 0 ? Math.min(4, item.rating * 0.6) : 0;
+      return { item, score: rel + artBonus + ratingBonus, idx };
+    })
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .map((entry) => entry.item);
+}
+
+function mergeRankedGlobalResults(query, lists) {
   const seen = new Set();
   const scored = [];
 
@@ -684,17 +721,29 @@ function mergeRankedGlobalResults(query, lists) {
       if (seen.has(dedupeKey)) return;
       seen.add(dedupeKey);
 
-      const titleLower = item.title.toLowerCase().trim();
-      const normTitle = normalizeText(item.title);
-      let relevance = 0;
-      if (titleLower === rawQ || (normQ && normTitle === normQ)) relevance = 100;
-      else if (titleLower.startsWith(rawQ) || (normQ && normTitle.startsWith(normQ))) relevance = 75;
-      else if (titleLower.includes(rawQ) || (normQ && normTitle.includes(normQ))) relevance = 45;
-      else relevance = 20;
+      const hasPoster = Boolean(item.poster && !isInvalidPoster(item.poster));
+      const isBookOrManga = item.mediaType === "book" || item.mediaType === "manga";
+      // Demote/drop coverless low-quality book & manga noise in global mixed search
+      if (isBookOrManga && !hasPoster) return;
 
-      if (item.poster && !isInvalidPoster(item.poster)) relevance += 8;
+      let relevance = scoreQueryRelevance(item.title, query);
 
-      // Slight interleave tie-breaker so Books & Manga appear cleanly alongside Movies/Shows
+      if (hasPoster) {
+        relevance += 26;
+      } else {
+        relevance -= 32;
+      }
+
+      // Prioritize exact / near-exact Movies & Shows with real artwork first
+      if ((item.mediaType === "movie" || item.mediaType === "show") && hasPoster && relevance >= 70) {
+        relevance += 14;
+      }
+
+      if (typeof item.rating === "number" && item.rating > 0) {
+        relevance += Math.min(4, item.rating * 0.6);
+      }
+
+      // Slight interleave tie-breaker so covered Books & Manga still surface cleanly
       scored.push({
         item,
         relevance,
@@ -756,7 +805,10 @@ export async function searchMedia(query, type, options = {}) {
   }
 
   if (normalizedType === "movie" || normalizedType === "show") {
-    const items = await searchMoviesAndShows(cleanQuery, normalizedType, signal);
+    const items = sortByArtworkAndRelevance(
+      await searchMoviesAndShows(cleanQuery, normalizedType, signal),
+      cleanQuery
+    );
     if (!signal?.aborted && items.length > 0) {
       setCachedSearch(cacheKey, items);
       onUpdate?.(items);
@@ -765,8 +817,11 @@ export async function searchMedia(query, type, options = {}) {
   }
 
   if (normalizedType === "book") {
-    const books = await searchBooks(cleanQuery, 6, signal);
-    const resolved = books.length > 0 ? books : searchLocalFallback(cleanQuery, "book");
+    const books = await searchBooks(cleanQuery, 8, signal);
+    const resolved = sortByArtworkAndRelevance(
+      books.length > 0 ? books : searchLocalFallback(cleanQuery, "book"),
+      cleanQuery
+    ).slice(0, 8);
     if (!signal?.aborted && resolved.length > 0) {
       setCachedSearch(cacheKey, resolved);
       onUpdate?.(resolved);
@@ -775,8 +830,11 @@ export async function searchMedia(query, type, options = {}) {
   }
 
   if (normalizedType === "manga") {
-    const manga = await searchMangaJikan(cleanQuery, 6, signal);
-    const resolved = manga.length > 0 ? manga : searchLocalFallback(cleanQuery, "manga");
+    const manga = await searchMangaJikan(cleanQuery, 8, signal);
+    const resolved = sortByArtworkAndRelevance(
+      manga.length > 0 ? manga : searchLocalFallback(cleanQuery, "manga"),
+      cleanQuery
+    ).slice(0, 8);
     if (!signal?.aborted && resolved.length > 0) {
       setCachedSearch(cacheKey, resolved);
       onUpdate?.(resolved);

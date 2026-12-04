@@ -50,6 +50,7 @@ export default function CinemaSprite({
   onNavigate,
   onOpenFusion,
   onOpenWrap,
+  onOpenImport,
   variant = "floating",
   isCommandOpen: controlledOpen,
   onCommandOpenChange,
@@ -736,6 +737,7 @@ export default function CinemaSprite({
         onNavigate,
         onOpenFusion,
         onOpenWrap,
+        onOpenImport,
       });
 
       const recItems = result.recommendedItems || result.recommendations || [];
@@ -792,6 +794,7 @@ export default function CinemaSprite({
       isDock,
       onNavigate,
       onOpenFusion,
+      onOpenImport,
       onOpenWrap,
       scheduleTimer,
       setIsCommandOpen,

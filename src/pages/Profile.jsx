@@ -13,7 +13,6 @@ import {
   Check,
   Lock,
   Pin,
-  ChevronDown,
   Camera,
 } from "lucide-react";
 import { currentUser, allMedia, friendsList } from "../data/mockData";
@@ -55,7 +54,6 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const [socialModalTab, setSocialModalTab] = useState("followers");
   const [isHoveringFollow, setIsHoveringFollow] = useState(false);
   const [scrollY, setScrollY] = useState(0);
-  const [showAllFavs, setShowAllFavs] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -1162,38 +1160,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     </p>
                   </div>
                 ) : (
-                  <div className="relative">
-                    <div
-                      className={`grid lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-all duration-300 ${
-                        orderedFavorites.length <= 5 || showAllFavs
-                          ? "max-h-none"
-                          : "max-h-[440px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_65%,transparent_100%)]"
-                      }`}
-                    >
-                      {orderedFavorites.map((media) => renderFavoriteCard(media))}
-                    </div>
-
-                    {/* Understated Centered Expand / Collapse Button (only when > 5 favourites) */}
-                    {orderedFavorites.length > 5 && (
-                      <div className="mt-4 flex justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setShowAllFavs(!showAllFavs)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/15 bg-[var(--mv-card)]/90 backdrop-blur-md px-4 py-1.5 text-xs font-medium text-[var(--mv-text)] shadow-xs hover:border-[var(--mv-accent)] hover:text-[var(--mv-accent-deep)] transition-all duration-150 active:scale-95 cursor-pointer"
-                        >
-                          <span>
-                            {showAllFavs
-                              ? "Show less"
-                              : `Show all (${orderedFavorites.length})`}
-                          </span>
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                              showAllFavs ? "rotate-180" : ""
-                            }`}
-                          />
-                        </button>
-                      </div>
-                    )}
+                  <div className="grid lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                    {orderedFavorites.map((media) => renderFavoriteCard(media))}
                   </div>
                 )}
               </section>

@@ -394,6 +394,12 @@ function FramelessPosterCard({
     return "Watching";
   }, [media, progressPct, showProgress]);
 
+  const [failedPosterSrc, setFailedPosterSrc] = useState(null);
+  const rawPoster =
+    media.poster && !isInvalidPoster(media.poster) ? media.poster : null;
+  const activePosterSrc =
+    rawPoster && failedPosterSrc !== rawPoster ? rawPoster : null;
+
   return (
     <article
       onClick={onOpenDetail}
@@ -401,20 +407,40 @@ function FramelessPosterCard({
     >
       {/* Poster Image Container */}
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-xs">
-        <img
-          src={
-            media.poster && !isInvalidPoster(media.poster)
-              ? media.poster
-              : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E"
-          }
-          alt={media.title}
-          loading="lazy"
-          className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-          onError={(e) => {
-            e.target.src =
-              "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%2318181b'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2371717a' font-family='sans-serif' font-size='14'%3ENo Poster%3C/text%3E%3C/svg%3E";
-          }}
-        />
+        {activePosterSrc ? (
+          <img
+            src={activePosterSrc}
+            alt={media.title}
+            loading="lazy"
+            className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (!img.naturalWidth || img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                setFailedPosterSrc(activePosterSrc);
+              }
+            }}
+            onError={() => setFailedPosterSrc(activePosterSrc)}
+          />
+        ) : (
+          <div className="relative flex h-full w-full flex-col justify-between overflow-hidden border border-white/10 bg-gradient-to-br from-[#231018] via-[#120d12] to-[#08080a] p-3 text-left">
+            <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-[#e11d48]/15 blur-xl" />
+            <div className="relative flex items-center justify-between gap-1 text-[9px] font-space-mono uppercase tracking-[0.14em] text-[#fb7185]/90">
+              <span>{media.category || "Archive"}</span>
+              {media.year && <span className="text-white/45">{media.year}</span>}
+            </div>
+            <div className="relative space-y-1">
+              <div className="h-px w-5 bg-[#e11d48]/70" />
+              <div className="line-clamp-3 text-xs font-bold leading-snug tracking-tight text-[#f5f3ef]">
+                {media.title}
+              </div>
+              {media.author && (
+                <div className="line-clamp-1 text-[10px] text-white/55">
+                  {media.author}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Rating Badge Top-Left */}
         {media.rating && (
@@ -663,22 +689,32 @@ export default function Library({ searchQuery = "" }) {
     };
   }, []);
 
-  const effectiveSearchQuery = searchQuery.startsWith("/") ? "" : searchQuery;
+  const effectiveSearchQuery =
+    searchQuery.startsWith("/") || searchQuery.startsWith("@") ? "" : searchQuery;
+  const trimmedGlobalQuery = effectiveSearchQuery.trim();
+  const [settledSearchKey, setSettledSearchKey] = useState("");
+  const [isStreamingSearch, setIsStreamingSearch] = useState(false);
+
+  const searchCategoryHint =
+    category === "Movies"
+      ? "movie"
+      : category === "Shows"
+      ? "show"
+      : category === "Books"
+      ? "book"
+      : category === "Manga"
+      ? "manga"
+      : "all";
+  const currentSearchKey =
+    trimmedGlobalQuery.length >= 2 ? `${searchCategoryHint}:${trimmedGlobalQuery}` : "";
 
   useEffect(() => {
-    const query = effectiveSearchQuery.trim();
+    const query = trimmedGlobalQuery;
     if (query.length < 2) return undefined;
 
     const categoryHint =
-      category === "Movies"
-        ? "movie"
-        : category === "Shows"
-        ? "show"
-        : category === "Books"
-        ? "book"
-        : category === "Manga"
-        ? "manga"
-        : undefined;
+      searchCategoryHint === "all" ? undefined : searchCategoryHint;
+    const targetKey = `${searchCategoryHint}:${query}`;
 
     let active = true;
     const controller = new AbortController();
@@ -688,13 +724,23 @@ export default function Library({ searchQuery = "" }) {
         onUpdate: (partial) => {
           if (active && !controller.signal.aborted && Array.isArray(partial)) {
             setTraktResults(partial);
+            setIsStreamingSearch(true);
           }
         },
-      }).then((results) => {
-        if (active && !controller.signal.aborted && Array.isArray(results)) {
-          setTraktResults(results);
-        }
-      });
+      })
+        .then((results) => {
+          if (active && !controller.signal.aborted) {
+            setTraktResults(Array.isArray(results) ? results : []);
+            setSettledSearchKey(targetKey);
+            setIsStreamingSearch(false);
+          }
+        })
+        .catch(() => {
+          if (active && !controller.signal.aborted) {
+            setSettledSearchKey(targetKey);
+            setIsStreamingSearch(false);
+          }
+        });
     }, 180);
 
     return () => {
@@ -702,10 +748,15 @@ export default function Library({ searchQuery = "" }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [effectiveSearchQuery, category]);
+  }, [trimmedGlobalQuery, searchCategoryHint]);
 
+  const isGlobalPending =
+    Boolean(currentSearchKey) && settledSearchKey !== currentSearchKey;
+  const isGlobalSearching = isGlobalPending || (Boolean(currentSearchKey) && isStreamingSearch);
   const activeTraktResults =
-    effectiveSearchQuery.trim().length >= 2 ? traktResults : [];
+    trimmedGlobalQuery.length >= 2 && (!isGlobalPending || isStreamingSearch)
+      ? traktResults
+      : [];
 
   const libraryKeys = useMemo(() => {
     const keys = new Set();
@@ -996,10 +1047,13 @@ export default function Library({ searchQuery = "" }) {
           {inProgressItems.length === 0 &&
             plannedItems.length === 0 &&
             completedItems.length === 0 &&
-            (effectiveSearchQuery.trim() ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] p-12 text-center text-sm text-[var(--mv-muted)]">
-                <p>No titles found matching "{effectiveSearchQuery.trim()}".</p>
-              </div>
+            (trimmedGlobalQuery ? (
+              !isGlobalSearching &&
+              activeTraktResults.length === 0 && (
+                <div className="py-6 text-center text-xs text-[var(--mv-muted)]">
+                  No titles found matching "{trimmedGlobalQuery}".
+                </div>
+              )
             ) : (
               <StarterEmptyState
                 category={category}
@@ -1013,27 +1067,34 @@ export default function Library({ searchQuery = "" }) {
       {/* ============================================================== */}
       {/* 3. GLOBAL CATALOG RESULTS (When searching)                     */}
       {/* ============================================================== */}
-      {activeTraktResults.length > 0 && (
-        <div className="space-y-4 pt-6">
+      {(activeTraktResults.length > 0 || isGlobalSearching) && (
+        <div className="space-y-4 pt-2">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <span className="rounded-md bg-[var(--mv-accent-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--mv-accent-deep)] uppercase tracking-wider">
                 More to Add
               </span>
               <h3 className="text-xs font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-sm">
                 Global catalog results
               </h3>
+              {isGlobalSearching && (
+                <span className="mv-cinema-shimmer text-[11px] font-medium">
+                  Searching archive…
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-[11px] text-[var(--mv-muted)] tabular-nums">
-                <span className="tabular-nums font-semibold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)]">
-                  {activeTraktResults.length}
-                </span>{" "}
-                {activeTraktResults.length === 1 ? "match" : "matches"}
-              </span>
+              {activeTraktResults.length > 0 && (
+                <span className="text-[11px] text-[var(--mv-muted)] tabular-nums">
+                  <span className="tabular-nums font-semibold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)]">
+                    {activeTraktResults.length}
+                  </span>{" "}
+                  {activeTraktResults.length === 1 ? "match" : "matches"}
+                </span>
+              )}
               <a
                 href={`https://trakt.tv/search?query=${encodeURIComponent(
-                  effectiveSearchQuery.trim()
+                  trimmedGlobalQuery
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -1046,28 +1107,40 @@ export default function Library({ searchQuery = "" }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {activeTraktResults.map((media) => {
-              const inLib =
-                (media.id && libraryKeys.has(String(media.id))) ||
-                (media.mediaKey && libraryKeys.has(String(media.mediaKey))) ||
-                (media.traktId && libraryKeys.has(String(media.traktId))) ||
-                (media.title && libraryKeys.has(media.title.toLowerCase().trim()));
+          {activeTraktResults.length > 0 ? (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+              {activeTraktResults.map((media) => {
+                const inLib =
+                  (media.id && libraryKeys.has(String(media.id))) ||
+                  (media.mediaKey && libraryKeys.has(String(media.mediaKey))) ||
+                  (media.traktId && libraryKeys.has(String(media.traktId))) ||
+                  (media.title && libraryKeys.has(media.title.toLowerCase().trim()));
 
-              return (
-                <FramelessPosterCard
-                  key={media.id}
-                  media={media}
-                  type="trakt"
-                  inLibrary={inLib}
-                  onOpenDetail={() => openMediaDetail(media)}
-                  onAdd={async () => {
-                    await addWatchlistItems([media]);
-                  }}
-                />
-              );
-            })}
-          </div>
+                return (
+                  <FramelessPosterCard
+                    key={media.id}
+                    media={media}
+                    type="trakt"
+                    inLibrary={inLib}
+                    onOpenDetail={() => openMediaDetail(media)}
+                    onAdd={async () => {
+                      await addWatchlistItems([media]);
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <div key={`search-skel-${idx}`} className="space-y-2 animate-pulse">
+                  <div className="aspect-[2/3] w-full rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.05] dark:bg-white/[0.06]" />
+                  <div className="h-3 w-3/4 rounded bg-black/[0.05] dark:bg-white/[0.06]" />
+                  <div className="h-2.5 w-1/2 rounded bg-black/[0.04] dark:bg-white/[0.05]" />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

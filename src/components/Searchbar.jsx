@@ -21,12 +21,47 @@ const INITIAL_PREVIEW = {
   rows: [],
 };
 
+function SearchResultThumb({ src, alt, category }) {
+  const safeSrc = sanitizeImageUrl(src);
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showImage = Boolean(safeSrc && failedSrc !== safeSrc);
+
+  if (!showImage) {
+    return (
+      <div className="flex h-11 w-8 shrink-0 flex-col items-center justify-center rounded-lg border border-white/10 bg-gradient-to-br from-[#231018] via-[#120d12] to-[#08080a] p-1 text-center shadow-xs">
+        <span className="font-space-mono text-[6px] font-bold uppercase tracking-wider text-[#e11d48]/90">
+          {(category || "35MM").slice(0, 5)}
+        </span>
+        <span className="mt-0.5 line-clamp-2 text-[7px] font-bold leading-tight text-white/85">
+          {alt}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={safeSrc}
+      alt={alt}
+      className="h-11 w-8 rounded-lg object-cover shrink-0 shadow-xs border border-[var(--mv-border)]/60"
+      onLoad={(e) => {
+        const img = e.currentTarget;
+        if (!img.naturalWidth || img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+          setFailedSrc(safeSrc);
+        }
+      }}
+      onError={() => setFailedSrc(safeSrc)}
+    />
+  );
+}
+
 export default function Searchbar({
   value,
   onChange,
   onToast,
   onSelectUser,
   mobileCompact = false,
+  suppressMediaDropdown = false,
   className = "",
 }) {
   const containerRef = useRef(null);
@@ -102,7 +137,8 @@ export default function Searchbar({
   const isPeopleMode = value.startsWith("@");
   const hasSpace = value.includes(" ");
   const trimmedQuery = value.trim();
-  const canLiveSearch = !isCommandMode && !isPeopleMode && trimmedQuery.length >= 2;
+  const canLiveSearch =
+    !suppressMediaDropdown && !isCommandMode && !isPeopleMode && trimmedQuery.length >= 2;
 
   // Query Supabase/directory users live when typing in @ mode
   useEffect(() => {
@@ -816,8 +852,12 @@ export default function Searchbar({
         </div>
       )}
 
-      {/* Normal Live Search Results Dropdown */}
-      {!isCommandMode && !isPeopleMode && isFocused && value.trim().length >= 2 && (
+      {/* Normal Live Search Results Dropdown (hidden on Library page to avoid duplicating grid) */}
+      {!suppressMediaDropdown &&
+        !isCommandMode &&
+        !isPeopleMode &&
+        isFocused &&
+        value.trim().length >= 2 && (
         <div
           data-lenis-prevent
           className="fixed left-3 right-3 top-[60px] z-50 max-h-[65dvh] overflow-y-auto md:absolute md:left-0 md:right-0 md:top-full md:mt-2 md:max-h-[420px] rounded-2xl border border-[var(--mv-border)] bg-[var(--mv-card)]/95 p-2 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150"
@@ -831,9 +871,6 @@ export default function Searchbar({
               </div>
               <div className="space-y-0.5">
                 {inLibraryMatches.map((item) => {
-                  const posterSrc =
-                    sanitizeImageUrl(item.poster || item.poster_url) ||
-                    "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
                   const meta = [item.year, item.category, item.status]
                     .filter(Boolean)
                     .join(" · ");
@@ -846,14 +883,10 @@ export default function Searchbar({
                       className="flex items-center justify-between gap-3 p-2 rounded-xl transition-colors hover:bg-[var(--mv-accent-bg)]/40 cursor-pointer text-left"
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <img
-                          src={posterSrc}
+                        <SearchResultThumb
+                          src={item.poster || item.poster_url}
                           alt={item.title}
-                          className="h-11 w-8 rounded-lg object-cover shrink-0 shadow-xs border border-[var(--mv-border)]/60"
-                          onError={(e) => {
-                            e.target.src =
-                              "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
-                          }}
+                          category={item.category}
                         />
                         <div className="min-w-0 flex-1">
                           <h4 className="truncate text-xs sm:text-sm font-bold text-[var(--mv-text)] leading-snug">
@@ -891,10 +924,6 @@ export default function Searchbar({
                   (item.traktId && libraryIds.has(String(item.traktId))) ||
                   (item.title && libraryIds.has(item.title.toLowerCase().trim()));
 
-                const posterSrc =
-                  sanitizeImageUrl(item.poster || item.poster_url) ||
-                  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
-
                 const meta = [
                   item.year,
                   item.category,
@@ -912,14 +941,10 @@ export default function Searchbar({
                     className="flex items-center justify-between gap-3 p-2 rounded-xl transition-colors hover:bg-[var(--mv-accent-bg)]/40 cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <img
-                        src={posterSrc}
+                      <SearchResultThumb
+                        src={item.poster || item.poster_url}
                         alt={item.title}
-                        className="h-11 w-8 rounded-lg object-cover shrink-0 shadow-xs border border-[var(--mv-border)]/60"
-                        onError={(e) => {
-                          e.target.src =
-                            "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&auto=format&fit=crop&q=80";
-                        }}
+                        category={item.category}
                       />
                       <div className="min-w-0 flex-1">
                         <h4 className="truncate text-xs sm:text-sm font-bold text-[var(--mv-text)] leading-snug">

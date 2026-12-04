@@ -34,6 +34,7 @@ ActionType = Literal[
     "mark_completed",
     "rate_title",
     "navigate",
+    "open_import",
     "recommend",
     "set_theme",
     "chat",
@@ -43,9 +44,10 @@ MediaType = Literal["movie", "show", "book", "manga"]
 StatusType = Literal["Planned", "In Progress", "Completed"]
 PageType = Literal["home", "library", "friends", "galaxy", "fusion", "profile", "wrap"]
 ThemeChoiceType = Literal["dark", "light", "toggle"]
+PlatformType = Literal["letterboxd", "netflix", "prime", "others"]
 
 
-SourceType = Literal["groq", "gemini", "fallback"]
+SourceType = Literal["groq", "gemini", "fallback", "rate_limited"]
 
 
 _MEDIA_TYPE_ALIASES: Dict[str, MediaType] = {
@@ -74,6 +76,25 @@ _MEDIA_TYPE_ALIASES: Dict[str, MediaType] = {
 }
 
 
+_PLATFORM_ALIASES: Dict[str, PlatformType] = {
+    "letterboxd": "letterboxd",
+    "netflix": "netflix",
+    "prime": "prime",
+    "prime video": "prime",
+    "amazon prime": "prime",
+    "amazon prime video": "prime",
+    "amazon": "prime",
+    "others": "others",
+    "other": "others",
+    "csv": "others",
+    "imdb": "others",
+    "goodreads": "others",
+    "mal": "others",
+    "myanimelist": "others",
+    "trakt": "others",
+}
+
+
 class AssistantAction(BaseModel):
     type: ActionType
     title: Optional[str] = None
@@ -84,7 +105,16 @@ class AssistantAction(BaseModel):
     target_page: Optional[PageType] = None
     friend_query: Optional[str] = None
     theme: Optional[ThemeChoiceType] = None
+    platform: Optional[PlatformType] = None
     recommendations: List[str] = Field(default_factory=list)
+
+    @field_validator("platform", mode="before")
+    @classmethod
+    def _normalize_platform(cls, value: Any) -> Optional[PlatformType]:
+        if value is None or not isinstance(value, str):
+            return None
+        key = re.sub(r"\s+", " ", value.strip().lower())
+        return _PLATFORM_ALIASES.get(key)
 
     @field_validator("media_type", mode="before")
     @classmethod
@@ -148,7 +178,7 @@ Return ONLY a valid JSON object matching this exact schema (no markdown, no extr
 {
   "actions": [
     {
-      "type": "add_to_library | mark_season_completed | mark_completed | rate_title | navigate | recommend | set_theme | chat",
+      "type": "add_to_library | mark_season_completed | mark_completed | rate_title | navigate | open_import | recommend | set_theme | chat",
       "title": "string or null",
       "media_type": "movie | show | book | manga | null",
       "status": "Planned | In Progress | Completed | null",
@@ -157,6 +187,7 @@ Return ONLY a valid JSON object matching this exact schema (no markdown, no extr
       "target_page": "home | library | friends | galaxy | fusion | profile | wrap | null",
       "friend_query": "string or null",
       "theme": "dark | light | toggle | null",
+      "platform": "letterboxd | netflix | prime | others | null",
       "recommendations": ["Exact Title 1", "Exact Title 2"]
     }
   ],
@@ -179,7 +210,8 @@ Supported action types:
    Set optional "media_type" ONLY to "movie" | "show" | "book" | "manga" (ALWAYS map anime / TV series / kdrama to "show", and manhwa / manhua / comics / webtoon to "manga").
    Apply the same media_type mapping ("anime"/TV series -> "show", manhwa/comics -> "manga") on add_to_library, mark_completed, mark_season_completed, and rate_title actions.
 7. "set_theme": switch appearance mode ("turn to dark mode", "switch to light mode", "go light", "enable dark theme", "toggle theme"). Set "theme" to "dark", "light", or "toggle".
-8. "chat": concise conversational reply ONLY when no library/navigation/theme/recommendation action applies. Use "recommendations": [] for non-recommend actions.
+8. "open_import": user wants to import or migrate history, watchlist, or ratings from another service ("I want to import from Netflix", "import my Letterboxd", "how do I import Prime Video?", "import IMDb/Goodreads CSV"). Set "platform" to "letterboxd", "netflix", "prime", or "others" (or null if unspecified), and write a concise 1-sentence "reply" telling them the import modal is open and which file/setting to export.
+9. "chat": concise conversational reply ONLY when no library/navigation/theme/import/recommendation action applies. Use "recommendations": [] for non-recommend actions.
    - Answer personal library/archive questions concretely using exact titles, ratings, and genre shares from `lovedTitles`, `dislikedTitles`, `topGenres`, and `libraryTitles` (e.g., "Your top-rated show is Dark (4.9★), followed by Breaking Bad (5.0★)."). NEVER use vague filler like "this is your most rated show" or "you have a few favorites".
    - For trivia or factual questions about movies, shows, actors, directors, or soundtracks, only state facts you are confident about — never guess or mix up shows, songs, or artists.
 
@@ -287,6 +319,34 @@ def _pick_curated_recommendations(message: str, context: Optional[AssistantConte
     )
 
 
+def _detect_import_platform(text: str) -> tuple[Optional[PlatformType], str]:
+    low = (text or "").lower()
+    if re.search(r"\bletterboxd\b", low):
+        return (
+            "letterboxd",
+            "Opened Letterboxd import — export your data from Letterboxd Settings → Data and drop the CSV here.",
+        )
+    if re.search(r"\bnetflix\b", low):
+        return (
+            "netflix",
+            "Opened Netflix import — grab your Viewing Activity CSV from Netflix Account settings and drop it here.",
+        )
+    if re.search(r"\b(?:prime(?:\s+video)?|amazon)\b", low):
+        return (
+            "prime",
+            "Opened Prime Video import — request your ViewingHistory CSV from Amazon Account and drop it here.",
+        )
+    if re.search(r"\b(?:imdb|goodreads|mal|myanimelist|trakt|csv|other|others)\b", low):
+        return (
+            "others",
+            "Opened Others import — upload your IMDb, Goodreads, MAL, Trakt, or custom Title CSV here.",
+        )
+    return (
+        None,
+        "Opened library import — select a platform and drop your CSV file here.",
+    )
+
+
 def _split_multi_titles(raw_titles: str) -> List[str]:
     return [
         t.strip()
@@ -295,7 +355,11 @@ def _split_multi_titles(raw_titles: str) -> List[str]:
     ]
 
 
-def _fallback_parse(message: str, context: Optional[AssistantContext] = None) -> AssistantResponse:
+def _fallback_parse(
+    message: str,
+    context: Optional[AssistantContext] = None,
+    allow_recommendations: bool = True,
+) -> AssistantResponse:
     """Deterministic local parser fallback when Gemini is unavailable, rate-limited, or times out."""
     clean = re.sub(r"\s+", " ", (message or "").strip()).rstrip(".!?")
     clean = re.sub(
@@ -310,7 +374,7 @@ def _fallback_parse(message: str, context: Optional[AssistantContext] = None) ->
             reply="Try: 'Add LOST to watchlist' or 'Mark Stranger Things S2 done'",
         )
 
-    if _is_recommend_intent(clean):
+    if allow_recommendations and _is_recommend_intent(clean):
         return _pick_curated_recommendations(clean, context)
 
     # Theme switch ("turn to dark mode", "switch to light mode", "toggle theme")
@@ -336,6 +400,18 @@ def _fallback_parse(message: str, context: Optional[AssistantContext] = None) ->
         return AssistantResponse(
             actions=[AssistantAction(type="set_theme", theme="toggle")],
             reply="Toggled theme mode.",
+        )
+
+    # Open CSV import modal (optional platform pre-selection)
+    if re.search(
+        r"\b(?:import|migrate|upload\s+(?:a\s+)?csv)\b",
+        clean,
+        flags=re.IGNORECASE,
+    ):
+        platform, import_reply = _detect_import_platform(clean)
+        return AssistantResponse(
+            actions=[AssistantAction(type="open_import", platform=platform)],
+            reply=import_reply,
         )
 
     # Compare / blend taste with friend
@@ -802,6 +878,8 @@ def run_assistant_agent(
 
     prompt = _format_user_prompt(clean_msg, context)
 
+    hit_rate_limit = False
+
     # 1. Primary: Groq (auto-selected live chat model)
     if groq_key:
         try:
@@ -811,6 +889,8 @@ def run_assistant_agent(
         except FuturesTimeoutError as e:
             print("[35mm Agent] Groq error:", type(e).__name__, e)
         except Exception as e:
+            if _is_retryable_model_error(e):
+                hit_rate_limit = True
             print("[35mm Agent] Groq error:", type(e).__name__, e)
 
     # 2. Secondary: Gemini (gemini-3.8-flash -> gemini-3.5-flash-lite cascade, 15s HTTP timeout)
@@ -822,9 +902,21 @@ def run_assistant_agent(
         except FuturesTimeoutError as e:
             print("[35mm Agent] Gemini error:", type(e).__name__, e)
         except Exception as e:
+            if _is_retryable_model_error(e):
+                hit_rate_limit = True
             print("[35mm Agent] Gemini error:", type(e).__name__, e)
     elif not groq_key:
         print("[35mm Agent] No GROQ_API_KEY or GEMINI_API_KEY set; using local parser")
 
-    # 3. Deterministic local fallback
+    # 3. Deterministic local fallback (keep structured commands; do not fake recs on 429/503)
+    if hit_rate_limit:
+        structured = _fallback_parse(clean_msg, context, allow_recommendations=False)
+        if any(act.type != "chat" for act in structured.actions):
+            return structured.model_dump()
+        return AssistantResponse(
+            actions=[AssistantAction(type="chat")],
+            reply="Too many requests right now — try again in a bit.",
+            source="rate_limited",
+        ).model_dump()
+
     return _fallback_parse(clean_msg, context).model_dump()

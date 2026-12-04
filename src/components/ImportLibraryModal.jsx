@@ -21,7 +21,7 @@ const PLATFORMS = [
   {
     id: "letterboxd",
     label: "Letterboxd",
-    hint: "Settings → Import & Export → Export Your Data (watched.csv / ratings.csv / diary.csv / watchlist.csv)",
+    hint: "Letterboxd → Settings → Data → Export your data (upload watched.csv, ratings.csv, or watchlist.csv).",
     accept: ".csv",
     color: "bg-orange-50 dark:bg-orange-950/40 border-orange-200 dark:border-orange-800/50 text-orange-700 dark:text-orange-300",
     dot: "bg-orange-400",
@@ -29,25 +29,25 @@ const PLATFORMS = [
   {
     id: "netflix",
     label: "Netflix",
-    hint: "Account → Viewing Activity → Download all (NetflixViewingHistory.csv)",
+    hint: "Netflix (web) → Account → Profile → Viewing Activity → Download all (NetflixViewingHistory.csv).",
     accept: ".csv",
     color: "bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/50 text-red-700 dark:text-red-300",
     dot: "bg-red-500",
   },
   {
-    id: "goodreads",
-    label: "Goodreads",
-    hint: "My Books → Import and Export → Export Library (goodreads_library_export.csv)",
+    id: "prime",
+    label: "Prime Video",
+    hint: "Amazon → Account → Request Your Data → Prime Video → upload ViewingHistory CSV.",
     accept: ".csv",
-    color: "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/50 text-amber-700 dark:text-amber-300",
-    dot: "bg-amber-500",
+    color: "bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800/50 text-sky-700 dark:text-sky-300",
+    dot: "bg-sky-500",
   },
   {
-    id: "csv",
-    label: "CSV",
-    hint: "Columns: title, type (movie/show/book/manga), status, rating, year",
+    id: "others",
+    label: "Others",
+    hint: "Supports IMDb, Goodreads, MyAnimeList (MAL), Trakt, or any custom CSV with a Title column.",
     accept: ".csv,.txt",
-    color: "bg-zinc-100 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700/60 text-zinc-600 dark:text-zinc-400",
+    color: "bg-zinc-100 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700/60 text-zinc-700 dark:text-zinc-300",
     dot: "bg-zinc-400",
   },
 ];
@@ -68,6 +68,8 @@ const STATUS_BADGE = {
 const SOURCE_LABEL = {
   letterboxd: "Letterboxd",
   netflix: "Netflix",
+  prime: "Prime Video",
+  imdb: "IMDb",
   goodreads: "Goodreads",
   generic: "CSV",
 };
@@ -198,7 +200,7 @@ async function resolveNetflixShowEntry(item, signal) {
 }
 
 async function enrichImportItem(item, signal) {
-  if (item.source === "netflix" && item.category === "Shows") {
+  if ((item.source === "netflix" || item.source === "prime") && item.category === "Shows") {
     return resolveNetflixShowEntry(item, signal);
   }
 
@@ -305,9 +307,14 @@ async function batchImport(items, onProgress, signal) {
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export default function ImportLibraryModal({ isOpen, onClose }) {
+export default function ImportLibraryModal({ isOpen, onClose, initialPlatform = null }) {
+  const normalizedInitialPlatform = initialPlatform
+    ? PLATFORMS.some((p) => p.id === initialPlatform)
+      ? initialPlatform
+      : "others"
+    : null;
   const [step, setStep] = useState("platform"); // platform | preview | importing | done
-  const [selectedPlatform, setSelectedPlatform] = useState(null);
+  const [selectedPlatform, setSelectedPlatform] = useState(normalizedInitialPlatform);
   const [isDragging, setIsDragging] = useState(false);
   const [parseResult, setParseResult] = useState(null); // { source, unique, duplicates }
   const [parseError, setParseError] = useState("");
@@ -347,7 +354,9 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
 
   const resolveNetflixPreviewShows = useCallback(async (uniqueItems) => {
     const showIndices = uniqueItems
-      .map((it, idx) => (it.source === "netflix" && it.category === "Shows" ? idx : -1))
+      .map((it, idx) =>
+        (it.source === "netflix" || it.source === "prime") && it.category === "Shows" ? idx : -1
+      )
       .filter((idx) => idx >= 0);
 
     if (showIndices.length === 0) return;
@@ -390,7 +399,10 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
     previewAbortRef.current?.abort();
     try {
       const text = await readFileText(file);
-      const { source, items } = parseImportCSV(text, { filename: file.name });
+      const { source, items } = parseImportCSV(text, {
+        filename: file.name,
+        platform: selectedPlatform,
+      });
       if (items.length === 0) {
         setParseError("No valid rows found in this CSV. Check the format and try again.");
         return;
@@ -399,13 +411,13 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
       const { unique, duplicates } = deduplicateImport(items, existingLibrary || []);
       setParseResult({ source, unique, duplicates, all: items });
       setStep("preview");
-      if (source === "netflix" && unique.length > 0) {
+      if ((source === "netflix" || source === "prime") && unique.length > 0) {
         resolveNetflixPreviewShows(unique);
       }
     } catch {
       setParseError("Could not read this file. Make sure it's a valid CSV.");
     }
-  }, [resolveNetflixPreviewShows]);
+  }, [resolveNetflixPreviewShows, selectedPlatform]);
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -591,7 +603,8 @@ export default function ImportLibraryModal({ isOpen, onClose }) {
 
               <div className="space-y-1">
                 {parseResult.unique.slice(0, 8).map((item, i) => {
-                  const isNetflixShow = item.source === "netflix" && item.category === "Shows";
+                  const isNetflixShow =
+                    (item.source === "netflix" || item.source === "prime") && item.category === "Shows";
                   const epMatched = item.matchedEpisodeCount ?? item.episodeCount ?? item.episodes?.length ?? 0;
                   const epTotal = item.totalSeriesEpisodes || 0;
                   const netflixBreakdown = isNetflixShow

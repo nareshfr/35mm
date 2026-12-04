@@ -146,7 +146,7 @@ function PreviewItemRow({
             onClick={() => onRemove(row.key)}
             aria-label={`Remove ${match?.title || row.parsed.title}`}
             title="Remove item"
-            className="grid h-7 w-7 place-items-center rounded-lg border border-transparent text-[var(--mv-muted)] transition-colors hover:border-[var(--accent-crimson,#8E1632)]/30 hover:bg-[var(--accent-crimson,#8E1632)]/10 hover:text-[var(--accent-crimson,#8E1632)] dark:hover:text-[var(--mv-accent-deep)]"
+            className="grid h-7 w-7 place-items-center rounded-lg border border-transparent text-[var(--mv-muted)] transition-colors hover:border-[var(--mv-accent)]/30 hover:bg-[var(--mv-accent)]/12 hover:text-[var(--mv-accent)] dark:hover:text-[var(--mv-accent-deep)]"
           >
             <X className="h-3.5 w-3.5" />
           </button>

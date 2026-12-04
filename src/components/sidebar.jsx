@@ -280,7 +280,7 @@ export default function Sidebar({
         aria-current={isActive ? "page" : undefined}
         onClick={() => onChange(name)}
         className={`mv-nav-button group relative z-10 grid h-10 w-10 md:h-12 md:w-12
-          shrink-0 place-items-center rounded-full border
+          shrink-0 place-items-center rounded-full border outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e11d48]/40
           ${
             isProfileBtn
               ? "!bg-transparent !border-transparent !shadow-none"
@@ -367,10 +367,10 @@ export default function Sidebar({
                 ? "none"
                 : "transform 340ms cubic-bezier(0.32, 1.25, 0.6, 1)",
               background: isGalaxy
-                ? "linear-gradient(145deg, #3A1828, #200E16)"
+                ? "var(--mv-accent)"
                 : "var(--mv-active-bg)",
               boxShadow: isGalaxy
-                ? "inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 14px rgba(110, 30, 59, 0.45)"
+                ? "inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 14px rgba(225, 29, 72, 0.35)"
                 : "inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 14px var(--mv-glow-1)",
               border: isGalaxy
                 ? "1px solid rgba(255, 255, 255, 0.2)"

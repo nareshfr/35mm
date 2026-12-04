@@ -374,6 +374,77 @@ def test_assistant_and_hardening() -> str:
     return "POST /api/assistant structured response, 422 bounds, 500 masking, and 20/60s + 60/60s 429 limits verified"
 
 
+def test_empty_library_fusion_returns_zero() -> str:
+    non_empty = _scifi_drama_library()
+    res_empty_user = compute_taste_fusion([], non_empty, non_empty)
+    assert res_empty_user["overallMatchPct"] == 0, f"Expected 0%, got {res_empty_user['overallMatchPct']}"
+    assert res_empty_user["matchPct"] == 0, f"Expected matchPct=0, got {res_empty_user.get('matchPct')}"
+    assert res_empty_user["insufficientData"] is True, "Expected insufficientData=True when user library empty"
+    for shelf_items in res_empty_user["shelves"].values():
+        assert shelf_items == [], f"Expected empty shelves, got {shelf_items}"
+
+    res_empty_friend = compute_taste_fusion(non_empty, [], non_empty)
+    assert res_empty_friend["overallMatchPct"] == 0, f"Expected 0%, got {res_empty_friend['overallMatchPct']}"
+    assert res_empty_friend["insufficientData"] is True, "Expected insufficientData=True when friend library empty"
+    return "Empty user or friend archive returns 0%, insufficientData=True, empty shelves"
+
+
+def test_assistant_rate_limit_honest_reply() -> str:
+    from unittest.mock import patch
+    import agent
+
+    class RateLimitErr(Exception):
+        status_code = 429
+
+    class UnavailableErr(Exception):
+        status_code = 503
+
+    with patch.dict(os.environ, {"GROQ_API_KEY": "test-groq", "GEMINI_API_KEY": "test-gem"}, clear=False):
+        with patch("agent.load_dotenv"), \
+             patch("agent._call_groq_sync", side_effect=RateLimitErr("429 Too Many Requests")), \
+             patch("agent._call_gemini_sync", side_effect=UnavailableErr("503 Service Unavailable")):
+            rec_res = agent.run_assistant_agent("recommend me something dark")
+            assert rec_res["source"] == "rate_limited", f"Expected rate_limited, got {rec_res}"
+            assert rec_res["reply"] == "Too many requests right now — try again in a bit.", rec_res
+            assert [a["type"] for a in rec_res["actions"]] == ["chat"], rec_res
+
+            chat_res = agent.run_assistant_agent("why do people love interstellar?")
+            assert chat_res["source"] == "rate_limited", f"Expected rate_limited, got {chat_res}"
+            assert chat_res["reply"] == "Too many requests right now — try again in a bit.", chat_res
+            assert [a["type"] for a in chat_res["actions"]] == ["chat"], chat_res
+
+            cmd_res = agent.run_assistant_agent("Add LOST to watchlist")
+            assert cmd_res["source"] == "fallback", f"Expected fallback for structured command, got {cmd_res}"
+            assert cmd_res["actions"][0]["type"] == "add_to_library", cmd_res
+
+    return "429/503 returns rate_limited honest reply for recs/chat while preserving structured commands"
+
+
+def test_open_import_command() -> str:
+    from unittest.mock import patch
+    import agent
+
+    with patch.dict(os.environ, {"GROQ_API_KEY": "", "GEMINI_API_KEY": ""}, clear=False):
+        with patch("agent.load_dotenv"):
+            netflix = agent.run_assistant_agent("I want to import from Netflix")
+            assert netflix["actions"][0]["type"] == "open_import", netflix
+            assert netflix["actions"][0]["platform"] == "netflix", netflix
+
+            lbx = agent.run_assistant_agent("import my Letterboxd")
+            assert lbx["actions"][0]["type"] == "open_import", lbx
+            assert lbx["actions"][0]["platform"] == "letterboxd", lbx
+
+            prime = agent.run_assistant_agent("how do I import Prime Video?")
+            assert prime["actions"][0]["type"] == "open_import", prime
+            assert prime["actions"][0]["platform"] == "prime", prime
+
+            imdb = agent.run_assistant_agent("import from IMDb CSV")
+            assert imdb["actions"][0]["type"] == "open_import", imdb
+            assert imdb["actions"][0]["platform"] == "others", imdb
+
+    return "open_import parses Netflix, Letterboxd, Prime Video, and Others/IMDb cleanly"
+
+
 def main() -> int:
     checks = [
         ("1. Identical Taste Check (>= 88%)", test_identical_taste),
@@ -383,6 +454,9 @@ def main() -> int:
         ("5. Cold-Start & Galaxy K-Means Safety (0, 1, 3, 15)", test_cold_start_and_galaxy_safety),
         ("6. FastAPI Endpoints (TestClient)", test_fastapi_endpoints),
         ("7. Assistant & API Hardening (422, 500, 429)", test_assistant_and_hardening),
+        ("8. Empty-Library Fusion Zero State", test_empty_library_fusion_returns_zero),
+        ("9. Assistant 429/503 Honest Rate-Limit Reply", test_assistant_rate_limit_honest_reply),
+        ("10. Assistant open_import Command", test_open_import_command),
     ]
 
     failures = 0
