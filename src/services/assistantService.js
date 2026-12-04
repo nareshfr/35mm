@@ -9,7 +9,7 @@ import {
   rateItem,
 } from "./libraryStore";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
-import { API_BASE_URL, buildTmdbUrl, getAuthHeaders } from "./apiConfig";
+import { fetchTmdbJson } from "./tmdbService";
 import { getProfile, getSocialDirectory, searchUsers } from "./socialService";
 import { getTodayDateString } from "../utils/completionDate";
 
@@ -373,13 +373,10 @@ async function performOpenFriendFusion(friendQuery, appActions) {
 
 async function lookupTmdbFallbackItem(title, hintMediaType = null) {
   const endpoint = hintMediaType === "show" ? "/search/tv" : hintMediaType === "movie" ? "/search/movie" : "/search/multi";
-  const url = buildTmdbUrl(endpoint, { query: title, language: "en-US" });
-  if (!url) return null;
 
   try {
-    const res = await fetch(url, API_BASE_URL ? { headers: getAuthHeaders() } : undefined);
-    if (!res.ok) return null;
-    const data = await res.json();
+    const data = await fetchTmdbJson(endpoint, { query: title, language: "en-US" });
+    if (!data) return null;
     const results = (Array.isArray(data?.results) ? data.results : []).filter(
       (r) => r && r.media_type !== "person"
     );

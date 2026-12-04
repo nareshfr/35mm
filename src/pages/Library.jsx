@@ -9,7 +9,6 @@ import {
   LayoutGrid,
   Maximize2,
   Minimize2,
-  ChevronRight,
   Search,
   Plus,
   FolderInput,
@@ -1092,18 +1091,6 @@ export default function Library({ searchQuery = "" }) {
                   {activeTraktResults.length === 1 ? "match" : "matches"}
                 </span>
               )}
-              <a
-                href={`https://trakt.tv/search?query=${encodeURIComponent(
-                  trimmedGlobalQuery
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group inline-flex items-center gap-1 text-xs font-medium text-[var(--mv-muted)] hover:text-[var(--mv-accent-deep)] transition-colors"
-                title="View on Trakt"
-              >
-                <span>Global</span>
-                <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform duration-150" />
-              </a>
             </div>
           </div>
 

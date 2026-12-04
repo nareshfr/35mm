@@ -9,7 +9,8 @@ import { POSTER_MAP, TRAKT_CATALOG } from "../lib/trakt";
 import { fetchTmdbMediaImages, getTmdbImageUrl } from "../lib/tmdb";
 import { allMedia } from "../data/mockData";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
-import { API_BASE_URL, buildTmdbUrl, buildTraktRequest, getAuthHeaders } from "./apiConfig";
+import { buildTraktRequest } from "./apiConfig";
+import { TMDB_TIMEOUT_MS, fetchTmdbJson } from "./tmdbService";
 
 const SOURCE_TIMEOUT_MS = 2500;
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -569,17 +570,14 @@ async function searchTmdbMoviesAndShows(cleanQuery, type, signal = null) {
   if (signal?.aborted) return [];
   const path =
     type === "movie" ? "/search/movie" : type === "show" ? "/search/tv" : "/search/multi";
-  const url = buildTmdbUrl(path, { query: cleanQuery, include_adult: "false" });
-  if (!url) return [];
 
   try {
-    const res = await fetchWithTimeout(
-      url,
-      API_BASE_URL ? { headers: getAuthHeaders() } : {},
-      signal
+    const data = await fetchTmdbJson(
+      path,
+      { query: cleanQuery, include_adult: "false" },
+      { signal, timeoutMs: TMDB_TIMEOUT_MS }
     );
-    if (!res.ok) return [];
-    const data = await res.json();
+    if (!data) return [];
     const results = Array.isArray(data?.results) ? data.results : [];
     return results
       .filter((r) => {

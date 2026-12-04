@@ -11,7 +11,7 @@
  */
 
 import { POSTER_MAP } from "../lib/trakt";
-import { API_BASE_URL, buildTmdbUrl, getAuthHeaders } from "./apiConfig";
+import { fetchTmdbJson } from "./tmdbService";
 
 const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 /** @migration → server Redis/CDN cache (hide TMDB key from client) */
@@ -134,25 +134,19 @@ export async function resolveMediaPoster(item) {
     const isTv = cat === "Shows";
     const endpoint = isTv ? "tv" : "movie";
 
-    const fetchOpts = API_BASE_URL ? { headers: getAuthHeaders() } : undefined;
-
     // Try direct ID lookup if tmdbId is present
-    const directUrl = item.tmdbId ? buildTmdbUrl(`/${endpoint}/${item.tmdbId}`) : null;
-    if (directUrl) {
+    if (item.tmdbId) {
       try {
-        const res = await fetch(directUrl, fetchOpts);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.poster_path) {
-            const result = {
-              poster: `${TMDB_IMAGE_BASE}/w342${data.poster_path}`,
-              backdrop: data.backdrop_path ? `${TMDB_IMAGE_BASE}/w1280${data.backdrop_path}` : null,
-              tmdbId: data.id,
-            };
-            memoryCache.set(cacheKey, result);
-            setStorageCache(cacheKey, result);
-            return result;
-          }
+        const data = await fetchTmdbJson(`/${endpoint}/${item.tmdbId}`);
+        if (data?.poster_path) {
+          const result = {
+            poster: `${TMDB_IMAGE_BASE}/w342${data.poster_path}`,
+            backdrop: data.backdrop_path ? `${TMDB_IMAGE_BASE}/w1280${data.backdrop_path}` : null,
+            tmdbId: data.id,
+          };
+          memoryCache.set(cacheKey, result);
+          setStorageCache(cacheKey, result);
+          return result;
         }
       } catch {
         // Fall through to title search
@@ -160,32 +154,28 @@ export async function resolveMediaPoster(item) {
     }
 
     // Search TMDB by title (+ optional year)
-    const searchUrl = buildTmdbUrl(`/search/${endpoint}`, {
-      query: item.title,
-      ...(item.year ? (isTv ? { first_air_date_year: item.year } : { year: item.year }) : {}),
-    });
-    if (searchUrl) {
-      try {
-        const res = await fetch(searchUrl, fetchOpts);
-        if (res.ok) {
-          const data = await res.json();
-          const hit =
-            (data.results && data.results.find((r) => r.poster_path)) ||
-            data.results?.[0];
-          if (hit?.poster_path) {
-            const result = {
-              poster: `${TMDB_IMAGE_BASE}/w342${hit.poster_path}`,
-              backdrop: hit.backdrop_path ? `${TMDB_IMAGE_BASE}/w1280${hit.backdrop_path}` : null,
-              tmdbId: hit.id,
-            };
-            memoryCache.set(cacheKey, result);
-            setStorageCache(cacheKey, result);
-            return result;
-          }
+    try {
+      const data = await fetchTmdbJson(`/search/${endpoint}`, {
+        query: item.title,
+        ...(item.year ? (isTv ? { first_air_date_year: item.year } : { year: item.year }) : {}),
+      });
+      if (data) {
+        const hit =
+          (data.results && data.results.find((r) => r.poster_path)) ||
+          data.results?.[0];
+        if (hit?.poster_path) {
+          const result = {
+            poster: `${TMDB_IMAGE_BASE}/w342${hit.poster_path}`,
+            backdrop: hit.backdrop_path ? `${TMDB_IMAGE_BASE}/w1280${hit.backdrop_path}` : null,
+            tmdbId: hit.id,
+          };
+          memoryCache.set(cacheKey, result);
+          setStorageCache(cacheKey, result);
+          return result;
         }
-      } catch {
-        // Failed TMDB search
       }
+    } catch {
+      // Failed TMDB search
     }
   }
 

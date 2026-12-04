@@ -192,6 +192,9 @@ export default function App() {
   const handleLogin = () => {
     setIsAuthenticated(true);
     sessionStorage.setItem("35mm-auth", "true");
+    if (typeof window !== "undefined" && window.location.pathname === "/login") {
+      syncBrowserUrl(activePage, {}, { replace: true });
+    }
     if (isRealSupabaseUser()) {
       setIsCheckingOnboarding(true);
       refreshOnboardingGate();
@@ -203,9 +206,12 @@ export default function App() {
     setOnboardingProfile(null);
     setIsCheckingOnboarding(false);
     sessionStorage.setItem("35mm-auth", "true");
+    if (typeof window !== "undefined" && window.location.pathname === "/login") {
+      syncBrowserUrl(activePage, {}, { replace: true });
+    }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = async (redirectPath = "/") => {
     await logout();
     setIsAuthenticated(false);
     setOnboardingProfile(null);
@@ -214,7 +220,7 @@ export default function App() {
     setWrapUserId(null);
     setActivePage("Home");
     if (typeof window !== "undefined") {
-      window.history.replaceState({}, "", "/");
+      window.history.replaceState({}, "", typeof redirectPath === "string" ? redirectPath : "/");
     }
   };
 

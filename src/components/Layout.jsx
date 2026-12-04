@@ -243,18 +243,18 @@ export default function Layout({
             />
           )}
 
-          <div className="relative pointer-events-none px-4 py-2.5 flex items-center justify-between gap-3 w-full md:px-8 lg:px-10 md:py-3 lg:py-4">
+          <div className="relative pointer-events-none px-4 py-2.5 flex items-center justify-between gap-[10px] w-full md:px-8 lg:px-10 md:py-3 lg:py-4">
             {/* 35MM Logo Wordmark on left */}
-            <div className="pointer-events-auto flex items-center justify-start shrink-0 min-w-0 overflow-visible py-0.5">
+            <div className="pointer-events-auto flex items-center justify-start shrink-0 overflow-visible py-0.5 pr-1">
               <BrandLogo
                 forceDark={isGalaxy}
-                sizeClass="text-[16px] md:text-[18px] lg:text-[20px]"
+                sizeClass="text-[14px] sm:text-[15px] md:text-[18px] lg:text-[20px]"
               />
             </div>
 
-            {/* Frosted-Glass Search Pill centered on desktop, 3-icon mobile rhythm (Search leftmost) */}
+            {/* Clean flex-1 search pill + right-side action buttons with zero overlap on mobile */}
             <div
-              className={`pointer-events-auto flex-1 min-w-0 justify-end items-center gap-2 md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md lg:max-w-[492px] md:w-full md:mx-auto md:justify-center ${
+              className={`pointer-events-auto flex-1 min-w-0 justify-end items-center gap-[10px] md:gap-2 md:absolute md:left-1/2 md:-translate-x-1/2 md:max-w-md lg:max-w-[492px] md:w-full md:mx-auto md:justify-center ${
                 hideMobileSearch ? "hidden md:flex" : "flex"
               }`}
             >
@@ -269,39 +269,41 @@ export default function Layout({
               />
 
               {(isMobileLibrary || isMobileOwnProfile) && (
-                <button
-                  type="button"
-                  onClick={() => onPageChange?.("Galaxy")}
-                  aria-label="Taste Galaxy"
-                  title="Explore in 3D Galaxy"
-                  className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
-                >
-                  <GalaxyIcon className="h-4 w-4" />
-                </button>
-              )}
+                <div className="flex md:hidden items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onPageChange?.("Galaxy")}
+                    aria-label="Taste Galaxy"
+                    title="Explore in 3D Galaxy"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+                  >
+                    <GalaxyIcon className="h-4 w-4" />
+                  </button>
 
-              {isMobileLibrary && (
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent("35mm:open-import-library"))}
-                  aria-label="Import library"
-                  title="Import from Letterboxd, Netflix, Goodreads or CSV"
-                  className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
-                >
-                  <FolderInput className="h-4 w-4 text-[#e11d48]" />
-                </button>
-              )}
+                  {isMobileLibrary && (
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent("35mm:open-import-library"))}
+                      aria-label="Import library"
+                      title="Import from Letterboxd, Netflix, Prime Video or CSV"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+                    >
+                      <FolderInput className="h-4 w-4 text-[#e11d48]" />
+                    </button>
+                  )}
 
-              {isMobileOwnProfile && (
-                <button
-                  type="button"
-                  onClick={handleOpenSettings}
-                  aria-label="Settings"
-                  title="Settings"
-                  className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
-                >
-                  <Settings className="h-4 w-4" />
-                </button>
+                  {isMobileOwnProfile && (
+                    <button
+                      type="button"
+                      onClick={handleOpenSettings}
+                      aria-label="Settings"
+                      title="Settings"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.09] text-[var(--mv-muted)] hover:text-[var(--mv-text)] transition-all active:scale-95 cursor-pointer outline-none focus-visible:outline-none"
+                    >
+                      <Settings className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               )}
 
               <button

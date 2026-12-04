@@ -57,9 +57,8 @@ export async function apiFetch(path, options = {}) {
 }
 
 /**
- * Builds a TMDB URL routed through the backend proxy if configured,
- * or directly against api.themoviedb.org/3 if running standalone with a local key.
- * Returns null when neither proxy nor key is available.
+ * Builds a TMDB URL routed through the `/api/tmdb` proxy in production
+ * (or custom backend proxy), falling back to `api.themoviedb.org/3` only in local dev.
  */
 export function buildTmdbUrl(path, queryParams = {}) {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
@@ -73,6 +72,11 @@ export function buildTmdbUrl(path, queryParams = {}) {
   if (API_BASE_URL) {
     const qs = params.toString();
     return `${API_BASE_URL}/api/tmdb${cleanPath}${qs ? `?${qs}` : ""}`;
+  }
+
+  if (!import.meta.env?.DEV) {
+    params.set("path", cleanPath);
+    return `/api/tmdb?${params.toString()}`;
   }
 
   if (!TMDB_API_KEY) return null;

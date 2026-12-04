@@ -14,7 +14,7 @@ import { getLibraryItem } from "./libraryStore";
 import { allMedia, featuredHighlight } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
 import { isInvalidPoster, resolveMediaPoster } from "./posterHydration";
-import { API_BASE_URL, TMDB_API_KEY, buildTmdbUrl, getAuthHeaders } from "./apiConfig";
+import { fetchTmdbJson } from "./tmdbService";
 import { searchBooks, searchMangaJikan } from "./mediaSearch";
 
 const readingMetaCache = new Map();
@@ -326,17 +326,12 @@ async function searchTmdbId(title, category = "Movies", year = null) {
     category === "show";
   const endpoint = isTv ? "tv" : "movie";
 
-  const url = buildTmdbUrl(`/search/${endpoint}`, {
-    query: title,
-    ...(year ? (isTv ? { first_air_date_year: year } : { primary_release_year: year }) : {}),
-  });
-  if (!url) return null;
-
   try {
-    const res = await fetch(url, API_BASE_URL ? { headers: getAuthHeaders() } : undefined);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.results?.[0]?.id || null;
+    const data = await fetchTmdbJson(`/search/${endpoint}`, {
+      query: title,
+      ...(year ? (isTv ? { first_air_date_year: year } : { primary_release_year: year }) : {}),
+    });
+    return data?.results?.[0]?.id || null;
   } catch {
     return null;
   }
@@ -373,24 +368,13 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
     }
   }
 
-  const url = buildTmdbUrl(`/${endpoint}/${tmdbId}`, { append_to_response: "videos,credits" });
-  if (!url) return null;
-  const fetchOpts = API_BASE_URL ? { headers: getAuthHeaders() } : undefined;
-
   try {
-    let data = null;
-    const res = await fetch(url, fetchOpts);
-    if (res.ok) {
-      data = await res.json();
-    } else {
+    let data = await fetchTmdbJson(`/${endpoint}/${tmdbId}`, { append_to_response: "videos,credits" });
+    if (!data) {
       // Fallback: direct credits endpoint
-      const creditsUrl = buildTmdbUrl(`/${endpoint}/${tmdbId}/credits`);
-      if (creditsUrl) {
-        const creditsRes = await fetch(creditsUrl, fetchOpts);
-        if (creditsRes.ok) {
-          const creditsData = await creditsRes.json();
-          data = { credits: creditsData };
-        }
+      const creditsData = await fetchTmdbJson(`/${endpoint}/${tmdbId}/credits`);
+      if (creditsData) {
+        data = { credits: creditsData };
       }
     }
 
@@ -405,13 +389,9 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
     let castList = data.credits?.cast || [];
     if (!castList.length) {
       try {
-        const creditsUrl = buildTmdbUrl(`/${endpoint}/${tmdbId}/credits`);
-        if (creditsUrl) {
-          const creditsRes = await fetch(creditsUrl, fetchOpts);
-          if (creditsRes.ok) {
-            const creditsData = await creditsRes.json();
-            castList = creditsData.cast || [];
-          }
+        const creditsData = await fetchTmdbJson(`/${endpoint}/${tmdbId}/credits`);
+        if (creditsData) {
+          castList = creditsData.cast || [];
         }
       } catch {
         // ignore
@@ -525,7 +505,7 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
         localEnriched?.tmdbId
       : null;
 
-  if (!isReading && !tmdbId && (category === "Movies" || category === "Shows") && (API_BASE_URL || TMDB_API_KEY)) {
+  if (!isReading && !tmdbId && (category === "Movies" || category === "Shows")) {
     tmdbId = await searchTmdbId(title, category, candidate.year);
   }
 
@@ -930,14 +910,11 @@ export async function getSeasonEpisodes(tmdbIdOrItem, seasonNumber = 1) {
     }
   }
 
-  // 1. If tmdbId exists and proxy or TMDB_API_KEY is available, fetch live TMDB
-  if (tmdbId && !isNaN(Number(tmdbId)) && (API_BASE_URL || TMDB_API_KEY)) {
-    const seasonUrl = buildTmdbUrl(`/tv/${tmdbId}/season/${sNum}`, { language: "en-US" });
-    if (seasonUrl) {
-      try {
-        const res = await fetch(seasonUrl, API_BASE_URL ? { headers: getAuthHeaders() } : undefined);
-      if (res.ok) {
-        const data = await res.json();
+  // 1. If tmdbId exists, fetch live TMDB via proxy/fallback
+  if (tmdbId && !isNaN(Number(tmdbId))) {
+    try {
+      const data = await fetchTmdbJson(`/tv/${tmdbId}/season/${sNum}`, { language: "en-US" });
+      if (data) {
         if (Array.isArray(data.episodes) && data.episodes.length > 0) {
           const formatted = data.episodes.map((ep) => ({
             id: ep.id,
@@ -962,7 +939,6 @@ export async function getSeasonEpisodes(tmdbIdOrItem, seasonNumber = 1) {
       }
     } catch (err) {
       console.warn("TMDB Season episodes fetch failed, falling back to local catalog:", err);
-    }
     }
   }
 

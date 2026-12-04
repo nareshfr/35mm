@@ -3,7 +3,7 @@
  * Powers dynamic poster & backdrop resolution using Trakt's ids.tmdb
  */
 
-import { API_BASE_URL, buildTmdbUrl, getAuthHeaders } from "../services/apiConfig";
+import { fetchTmdbJson } from "../services/tmdbService";
 
 export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 
@@ -51,16 +51,10 @@ export async function fetchTmdbMediaImages(tmdbId, type = "movie") {
     }
   }
 
-  const url = buildTmdbUrl(`/${endpoint}/${tmdbId}`);
-  if (!url) {
-    return null;
-  }
-
   try {
-    const res = await fetch(url, API_BASE_URL ? { headers: getAuthHeaders() } : undefined);
-    if (!res.ok) return null;
+    const data = await fetchTmdbJson(`/${endpoint}/${tmdbId}`);
+    if (!data) return null;
 
-    const data = await res.json();
     const result = {
       poster: data.poster_path ? getTmdbImageUrl(data.poster_path, "w500") : null,
       backdrop: data.backdrop_path ? getTmdbImageUrl(data.backdrop_path, "w1280") : null,

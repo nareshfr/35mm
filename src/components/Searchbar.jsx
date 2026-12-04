@@ -323,7 +323,11 @@ export default function Searchbar({
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
   }, [mobileCompact, value]);
 
   const handleInputChange = (nextValue) => {
@@ -603,16 +607,11 @@ export default function Searchbar({
     runCommandPreview();
   };
 
-  const isDropdownOpen =
-    (isPeopleMode && isFocused) ||
-    (!isCommandMode && !isPeopleMode && isFocused && value.trim().length >= 2) ||
-    (isCommandMode && dropdownMode !== "idle");
-
   return (
     <div
       ref={containerRef}
-      className={`relative ${
-        mobileCompact && !isMobileExpanded ? "w-auto md:w-full" : "w-full"
+      className={`relative min-w-0 ${
+        mobileCompact && !isMobileExpanded ? "w-auto shrink-0 md:flex-1 md:w-full" : "flex-1 w-full"
       } md:max-w-md ${className}`}
     >
       {mobileCompact && !isMobileExpanded && (
@@ -705,7 +704,7 @@ export default function Searchbar({
           onFocus={() => setIsFocused(true)}
           onKeyDown={handleKeyDown}
           onChange={(event) => handleInputChange(event.target.value)}
-          className="mv-search-input min-w-0 flex-1 border-0 bg-transparent text-[13px] text-[var(--mv-text)] outline-none placeholder:text-[var(--mv-muted)]"
+          className="mv-search-input w-full min-w-0 flex-1 border-0 bg-transparent text-[13px] text-[var(--mv-text)] outline-none placeholder:text-[var(--mv-muted)]"
         />
 
         {isPeopleMode && (
@@ -779,14 +778,6 @@ export default function Searchbar({
         }}
         onConfirm={handleConfirm}
       />
-
-      {/* Mobile Backdrop Dim */}
-      {isDropdownOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs md:hidden"
-          onPointerDown={() => setIsFocused(false)}
-        />
-      )}
 
       {/* @ People Search Dropdown */}
       {isPeopleMode && isFocused && (

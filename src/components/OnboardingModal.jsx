@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
-import { Check, AlertCircle, ArrowRight, LogOut } from "lucide-react";
+import { Check, AlertCircle, ArrowLeft, ArrowRight } from "lucide-react";
+import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { checkHandleRemoteAvailable, completeOnboarding } from "../services/authService";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import {
@@ -47,8 +48,29 @@ export default function OnboardingModal({ profile, onComplete, onLogout }) {
   const [ageError, setAgeError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isBackingOut, setIsBackingOut] = useState(false);
 
   const checkSeqRef = useRef(0);
+
+  const handleBackToLogin = async () => {
+    if (isBackingOut) return;
+    setIsBackingOut(true);
+    try {
+      if (isSupabaseConfigured && supabase?.auth?.signOut) {
+        await supabase.auth.signOut().catch(() => {});
+      }
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.removeItem("35mm-auth");
+        } catch {
+          // ignore storage errors
+        }
+      }
+      await onLogout?.("/login");
+    } finally {
+      setIsBackingOut(false);
+    }
+  };
 
   const handleUsernameChange = (rawVal) => {
     const clean = cleanHandleInput(rawVal);
@@ -181,6 +203,17 @@ export default function OnboardingModal({ profile, onComplete, onLogout }) {
 
       <div className="relative z-10 w-full max-w-md rounded-3xl border border-[var(--mv-border)] bg-[var(--mv-card)] p-6 shadow-2xl sm:p-8">
         <div className="mb-5 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleBackToLogin}
+            disabled={isSubmitting || isBackingOut}
+            aria-label="Back to login"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--mv-muted)] transition-colors hover:bg-[var(--mv-border)]/40 hover:text-[var(--mv-text)] disabled:opacity-50 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back</span>
+          </button>
+
           <span
             style={{
               fontFamily:
@@ -193,17 +226,6 @@ export default function OnboardingModal({ profile, onComplete, onLogout }) {
           >
             35mm
           </span>
-
-          {onLogout && (
-            <button
-              type="button"
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--mv-muted)] transition-colors hover:bg-[var(--mv-border)]/40 hover:text-[var(--mv-text)] cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign out</span>
-            </button>
-          )}
         </div>
 
         <h1 className="text-2xl font-bold tracking-tight text-[var(--mv-text)]">
@@ -373,7 +395,7 @@ export default function OnboardingModal({ profile, onComplete, onLogout }) {
                 setAge(e.target.value);
                 if (ageError) setAgeError("");
               }}
-              placeholder="18"
+              placeholder=""
               className={`w-full rounded-xl border bg-[var(--mv-bg)] px-3.5 py-2.5 text-sm text-[var(--mv-text)] placeholder-[var(--mv-muted)] outline-none transition-colors tabular-nums focus:ring-1 ${
                 ageError
                   ? "border-rose-500/70 focus:border-rose-500 focus:ring-rose-500/30"
