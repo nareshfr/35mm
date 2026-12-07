@@ -1,80 +1,114 @@
+<a href="https://35mm.social/">
+  <img src="./public/og-image.png" alt="35MM — Movies, shows, books, and manga" width="100%" />
+</a>
+
 # 35mm
 
-A full-stack multi-media archive for **Movies, TV Shows, Books, and Manga** — pairing an editorial cinema interface with 3D taste visualization, ML friend compatibility, exportable 9:16 stories, and an interactive AI companion.
+A personal archive for everything you watch and read. Track movies, shows, books, and manga, discover how your tastes connect, and find your next favorite with friends.
 
----
+**[Open the live app → 35mm.social](https://35mm.social/)**
 
-## Features
+Explore with **Continue as Guest**, or create an account to save your library and connect with your circle.
 
-- **Multi-Media Archive & Tracking**
-  - Organize **Movies**, **Shows**, **Books**, and **Manga** across Grouped Shelves (*In Progress*, *Planned*, *Completed*).
-  - Full **TV Season & Episode tracking** (`watched_episodes` per-season progress) and flexible completion dates (`Day`, `Month & Year`, or `Year`).
-  - Progressive global search across **TMDB**, **Jikan v4** (Manga), and **Google Books / Open Library**, plus `@handle` user search and `/` slash commands (`/watched`, `/watchlist`, `/rate`).
-  - Batch **CSV Import** for **Letterboxd**, **Netflix** (grouped shows with automatic TMDB season/episode matching and smart *In Progress* vs. *Completed* detection), **Goodreads**, and generic CSVs.
+## What you can do
 
-- **Taste Fusion & 3D Taste Galaxy**
-  - Python `scikit-learn` ML engine combining **TF-IDF genre weighting**, **mean-centered rating correlation**, **exponential recency decay**, and **joint-affinity ranking** (*Tonight's Pick*).
-  - Interactive **3D Taste Galaxy** (`ForceGraph3D` + Three.js + `KMeans` constellation clustering) paired with a **35mm Spectrum Strip** & Ranked Genre Ledger on user profiles.
+- **Build your archive.** Keep planned, in-progress, and completed titles together. Rate what you finish, track TV seasons and episodes, and record completion dates with the detail you remember.
+- **Bring your history along.** Import CSV exports from Netflix, Letterboxd, Goodreads, or a generic CSV. Netflix imports group episodes into shows and match them to season progress.
+- **Explore your Taste Galaxy.** Turn your library into an interactive 3D constellation of titles and genres. See the connections behind your taste, alongside a genre spectrum on your profile.
+- **Find something to enjoy together.** Taste Fusion compares two libraries, shows shared interests, and recommends a *Tonight’s Pick* based on both people’s tastes.
+- **Make your own Wrap.** Revisit a month or a year in your archive, choose a story template, and export a 1080 × 1920 image to share.
+- **Ask CinemaSprite.** The interactive companion helps you search, discover recommendations, update your library, and navigate the app through natural-language requests.
+- **Keep up with your circle.** Follow friends, discover titles through their activity, pin your top three favorites, and choose a public or private profile.
 
-- **Wrap Studio & Blend Stories**
-  - Monthly and yearly recaps rendered across editorial templates (*Archive*, *Dusk*, *Zine*).
-  - High-resolution **`1080×1920` Canvas PNG export** (supporting up to 3×3 poster grids and darkroom Blend stories) with native mobile Web Share API (`navigator.share`) and desktop download fallback.
+Search brings together TMDB, Trakt, Jikan, Google Books, and Open Library. You can also find people with `@handle` and use commands such as `/watched`, `/watchlist`, and `/rate`.
 
-- **35mm AI Companion (`CinemaSprite`)**
-  - Custom 60fps 3D satin-clay HTML5 Canvas mascot featuring live pointer eye-tracking, morphing mobile dock integration, screen-flight choreography, and optional Web Speech Voice Mic.
-  - Backed by a **Groq → Gemini → deterministic local parser** tool-calling pipeline that executes real library updates, navigation, theme toggles, and Taste-DNA-aware recommendations.
+## Built with
 
-- **Social & Privacy**
-  - Supabase **Google OAuth & Email/Handle Auth**, first-time onboarding, custom avatar/cover banner uploads, **Pinned Top 3** favourites, Private Account follow requests (`pending` / `accepted`), *From Your Circle* feeds, and *Watched By* friend badges enforced with Postgres **Row Level Security (RLS)**.
+| Area | Technology |
+| --- | --- |
+| Interface | React 19, Vite 8, Tailwind CSS 4, React Router, Lucide, Lenis |
+| Motion and graphics | GSAP, Three.js, React Force Graph, OGL, HTML Canvas |
+| Accounts and data | Supabase Auth, Postgres, Row Level Security, Storage |
+| Taste engine | Python, FastAPI, scikit-learn, NumPy |
+| Assistant | Groq, Gemini, and local command parsing |
+| Media metadata | TMDB, Trakt, Jikan, Google Books, Open Library |
 
----
+The taste engine combines genre weighting, rating correlation, and recency to compare libraries and rank shared recommendations. The 3D galaxy uses clustering to organize titles into constellations.
 
-## Tech Stack
+## Run locally
 
-- **Frontend:** React 19, Vite 8, Tailwind CSS v4, Lucide Icons, Lenis
-- **3D, Shaders & Export:** Three.js (`react-force-graph-3d`, `CSS2DRenderer`), OGL (`FlexCarousel`), custom WebGL2 shaders (`InfiniteMenu`), HTML5 2D Canvas (`1080×1920` exporters & `CinemaSprite`)
-- **Backend ML & AI Agent:** Python FastAPI, Uvicorn, `scikit-learn`, NumPy, Pydantic, `groq`, `google-genai`
-- **Database, Auth & Edge Proxy:** Supabase (Postgres + RLS + RPCs + `profile-media` Storage + Deno `media-proxy` Edge Function)
-- **External Media APIs:** TMDB v3, Trakt v2, Jikan v4, Google Books, Open Library
+You’ll need Node.js and npm. The optional Python backend also needs Python and pip.
 
----
-
-## Project Structure
-
-```text
-35mm/
-├── src/
-│   ├── pages/         # Route views (Home, Library, Friends, Galaxy, TasteFusion, Profile, WrapStudio, Login)
-│   ├── components/    # UI shell, CinemaSprite, WebGL/OGL carousels, drawers, modals, Searchbar
-│   ├── services/      # Supabase sync, auth, social graph, progressive search, Python ML/agent clients
-│   ├── utils/         # 1080×1920 Canvas exporters, Netflix/Letterboxd/Goodreads CSV parser, graph builder
-│   ├── lib/           # Supabase client, TMDB & Trakt helpers
-│   └── data/          # Guest demo seed data
-├── backend/
-│   ├── main.py        # FastAPI endpoints (/health, /api/fusion, /api/galaxy, /api/archetype, /api/assistant)
-│   ├── taste_engine.py# scikit-learn TF-IDF, cosine/Pearson fusion, KMeans galaxy clustering
-│   ├── agent.py       # Groq -> Gemini -> regex tool-calling companion agent
-│   └── test_engine.py # Taste engine & FastAPI hardening verification suite
-├── supabase/
-│   ├── migrations/    # Postgres tables, RLS policies, handle lookup & account deletion RPCs
-│   └── functions/     # Deno Edge proxy for server-side TMDB & Trakt API keys
-├── public/            # Static fonts, avatars, favicon, og-image.png (1200×630)
-├── index.html         # Typography links, Open Graph, Twitter Card & theme-color meta tags
-└── vercel.json        # SPA rewrite rules for client-side routes
-```
-
----
-
-## Local Development
+### Frontend
 
 ```bash
-# 1. Frontend
-npm install
-npm run dev
+git clone https://github.com/nareshfr/35mm.git
+cd 35mm
+npm ci
+cp .env.example .env
+```
 
-# 2. Python ML & Companion Backend (optional locally; frontend falls back cleanly if offline)
+Fill in the values for the services you want to use in `.env`.
+
+| Variable | Used for |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Your Supabase project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase authentication and library sync |
+| `VITE_TMDB_API_KEY` | Movie and TV metadata during local development |
+| `VITE_TRAKT_CLIENT_ID` | Trakt metadata during local development |
+| `VITE_PYTHON_API_URL` | Optional taste engine and assistant backend, such as `http://localhost:8000` |
+| `GROQ_API_KEY` | Backend assistant’s primary model provider |
+| `GEMINI_API_KEY` | Backend assistant’s fallback model provider |
+
+For your own account and social data, create a Supabase project, apply the SQL migrations in `supabase/migrations/` in order, and configure the authentication providers you plan to use.
+
+```bash
+npm run dev
+```
+
+Open the local URL printed by Vite. Guest mode lets you explore the interface with demo data. Connected search, account sync, and backend features depend on the corresponding service configuration.
+
+### Python backend
+
+In a second terminal, from the repository root:
+
+```bash
 cd backend
-python3 -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
+
+On Windows, activate the environment with `.venv\Scripts\activate`. Set `VITE_PYTHON_API_URL=http://localhost:8000` in the root `.env` and restart Vite to connect the frontend.
+
+The backend exposes taste comparison, galaxy clustering, archetype, and assistant endpoints. It loads environment variables from `backend/.env` and the root `.env`. Keep Groq and Gemini keys on the server, without a `VITE_` prefix.
+
+### Build and preview
+
+```bash
+npm run build
+npm run preview
+```
+
+## Project layout
+
+```text
+src/
+  pages/          Home, Library, Galaxy, Taste Fusion, profiles, and Wrap
+  components/     Interface, carousels, drawers, and CinemaSprite
+  services/       Search, library, social, authentication, and API clients
+  utils/          CSV imports, graph builders, and story exporters
+  data/           Guest demo data
+backend/          FastAPI taste engine and assistant
+api/              Deployment API handlers
+supabase/         Database migrations and media proxy Edge Function
+public/           Fonts, images, and brand assets
+tests/            Browser tests
+```
+
+## Feedback and contributions
+
+Found a bug or have an idea? [Open an issue](https://github.com/nareshfr/35mm/issues). Pull requests are welcome.
+
+Media metadata and artwork come from their respective providers and rights holders.
