@@ -1,5 +1,5 @@
 <a href="https://35mm.social/">
-  <img src="./public/og-image.png" alt="35MM — Movies, shows, books, and manga" width="50%" />
+  <img src="./public/og-image.png" alt="35MM — Movies, shows, books, and manga" width="100%" />
 </a>
 
 # 35mm
