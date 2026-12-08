@@ -22,6 +22,10 @@ Explore with **Continue as Guest**, or create an account to save your library an
 
 Search brings together TMDB, Trakt, Jikan, Google Books, and Open Library. You can also find people with `@handle` and use commands such as `/watched`, `/watchlist`, and `/rate`.
 
+## Architecture
+
+[![Architecture diagram of nareshfr/35mm](https://gitdiagram.com/nareshfr/35mm/diagram.png)](https://gitdiagram.com/nareshfr/35mm?utm_source=readme&utm_medium=picture)
+
 ## Built with
 
 | Area | Technology |
