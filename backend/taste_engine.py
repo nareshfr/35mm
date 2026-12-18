@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import math
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -681,6 +682,10 @@ def compute_galaxy_graph(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     filtered = [
         it for it in (items or [])
         if normalize_format(it) in ("Movies", "Shows")
+        and re.sub(r"[\s_-]+", "", str(it.get("status") or "").lower()) in {
+            "completed", "watched", "finished", "inprogress", "watching", "reading",
+            "currentlywatching", "currentlyreading",
+        }
     ]
 
     if not filtered:

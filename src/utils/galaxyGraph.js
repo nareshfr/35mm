@@ -1,3 +1,5 @@
+import { toDbStatus } from "./mediaStatus";
+
 /**
  * Taste Galaxy Graph Data Builder (3D Astronomical Constellations)
  *
@@ -93,12 +95,13 @@ function normalizeGenre(rawGenre) {
  * Filter library items to Movies & Shows only, arrange genres on a wide horizontal 3D ellipsoid,
  * scale delicate star sizes, and build sparse 3D constellation links.
  */
+export function isGalaxyItem(item) {
+  const medium = String(item.category || item.mediaType || "movie").toLowerCase();
+  return ["movies", "movie", "shows", "show", "tv"].includes(medium) && toDbStatus(item.status) !== "Planned";
+}
+
 export function buildGalaxyGraph(libraryItems = []) {
-  // 1. Filter to Movies & Shows only (exclude Books & Manga)
-  const filtered = libraryItems.filter((item) => {
-    const cat = item.category || (item.mediaType === "show" ? "Shows" : "Movies");
-    return cat === "Movies" || cat === "Shows";
-  });
+  const filtered = libraryItems.filter(isGalaxyItem);
 
   // 2. Count genre frequencies
   const genreCounts = new Map();
@@ -126,11 +129,7 @@ export function buildGalaxyGraph(libraryItems = []) {
     .slice(0, 7)
     .map(([g]) => g);
 
-  // Fallback defaults if library is new
-  const activeGenres =
-    sortedGenres.length >= 3
-      ? sortedGenres
-      : ["Sci-Fi", "Drama", "Mystery", "Crime", "Animation", "Thriller", "Action"];
+  const activeGenres = sortedGenres;
 
   // 3. Arrange Genre Gravity Anchors on a Wide Horizontal 3D Ellipsoid
   // radiusX = 220, radiusY = 95, radiusZ = 110

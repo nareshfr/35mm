@@ -440,12 +440,13 @@ def _fallback_parse(
         flags=re.IGNORECASE,
     )
     nav_target = (m_nav.group(1) if m_nav else clean).lower().strip()
+    nav_target = re.sub(r"^\d{4} wrap$", "wrap", nav_target)
     nav_map: List[tuple[tuple[str, ...], PageType, str]] = [
         (("3d galaxy", "taste galaxy", "galaxy"), "galaxy", "3D Galaxy"),
         (("taste fusion", "fusion", "blend"), "fusion", "Taste Fusion"),
         (("my library", "library", "watchlist", "shelf", "shelves"), "library", "Library"),
         (("friends", "circle", "community"), "friends", "Friends"),
-        (("2026 wrap", "wrap studio", "year in review", "wrap"), "wrap", "2026 Wrap"),
+        (("wrap studio", "year in review", "wrap"), "wrap", "Wrap Studio"),
         (("my profile", "profile"), "profile", "Profile"),
         (("home", "feed"), "home", "Home"),
     ]

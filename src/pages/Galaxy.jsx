@@ -67,6 +67,7 @@ function disposeNodeEntry(entry) {
 export default function Galaxy({ initialGenre = null, onNavigate }) {
   const fgRef = useRef();
   const containerRef = useRef();
+  const legendRef = useRef(null);
 
   // Memoize CSS2DRenderer so it is never recreated on re-renders
   const extraRenderers = useMemo(() => {
@@ -87,7 +88,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
   const mouseRef = useRef({ x: 0, y: 0 }); // normalized -1 to +1
   const smoothMouseRef = useRef({ x: 0, y: 0 });
   const starFieldRef = useRef(null);
-  const hasInitializedRef = useRef(false);
+  const [readyGraph, setReadyGraph] = useState(null);
 
   // Drag & click disambiguation refs
   const dragDistanceRef = useRef(0);
@@ -96,9 +97,10 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
   const lastReheatRef = useRef(0);
   const autoRotateBlockedRef = useRef(Boolean(initialGenre));
 
-  const [libraryItems, setLibraryItems] = useState([]);
   const [graphData, setGraphData] = useState({ nodes: [], links: [], genreClusters: [] });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [filterMedium, setFilterMedium] = useState("all"); // 'all' | 'movies' | 'shows'
   const [selectedGenre, setSelectedGenre] = useState(initialGenre);
   const [prevInitialGenre, setPrevInitialGenre] = useState(initialGenre);
@@ -113,6 +115,22 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
   if (initialGenre !== prevInitialGenre) {
     setPrevInitialGenre(initialGenre);
     setSelectedGenre(initialGenre);
+  }
+
+  const visibleNodes = useMemo(() => graphData.nodes.filter((node) =>
+    filterMedium === "all" || node.type + "s" === filterMedium
+  ), [graphData.nodes, filterMedium]);
+
+  const clusters = useMemo(() => {
+    const counts = new Map();
+    visibleNodes.forEach(({ primaryGenre }) => counts.set(primaryGenre, (counts.get(primaryGenre) || 0) + 1));
+    const colors = new Map(graphData.genreClusters.map((cluster) => [cluster.id, cluster.stroke]));
+    return [...counts].map(([id, count]) => ({ id, count, stroke: colors.get(id) || "#94a3b8" }))
+      .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  }, [visibleNodes, graphData.genreClusters]);
+
+  if (readyGraph === graphData && selectedGenre && !clusters.some((c) => c.id === selectedGenre)) {
+    setSelectedGenre(null);
   }
 
   const activeGenre = selectedGenre || hoveredLegendGenre;
@@ -141,53 +159,31 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
     return () => ro.disconnect();
   }, []);
 
-  // Fetch library items & subscribe to updates
+  // A graph is ready only after both the library and graph requests finish.
   useEffect(() => {
-    let isMounted = true;
-    getLibrary().then((items) => {
-      if (isMounted) {
-        setLibraryItems(items || []);
+    let request = 0;
+    async function load() {
+      const id = ++request;
+      try {
+        const items = await getLibrary({ requireLoaded: true });
+        if (id !== request) return;
+        const graph = await fetchGalaxyGraph(items);
+        if (id !== request) return;
+        setGraphData(graph);
+        setLoadError(false);
+      } catch {
+        if (id === request) setLoadError(true);
+      } finally {
+        if (id === request) setLoading(false);
       }
-    });
-
-    const unsubscribe = subscribeLibrary(async () => {
-      const updated = await getLibrary();
-      if (isMounted) {
-        setLibraryItems(updated || []);
-      }
-    });
-
+    }
+    load();
+    const unsubscribe = subscribeLibrary(load);
     return () => {
-      isMounted = false;
+      request++;
       unsubscribe();
     };
-  }, []);
-
-  // Strictly memoize movies and shows from libraryItems (excluding books/manga)
-  const moviesAndShows = useMemo(() => {
-    return (libraryItems || []).filter((item) => {
-      const cat = item.category || (item.mediaType === "show" ? "Shows" : "Movies");
-      return cat === "Movies" || cat === "Shows";
-    });
-  }, [libraryItems]);
-
-  // Build 3D constellation graph via Python scikit-learn engine with silent local fallback
-  useEffect(() => {
-    let active = true;
-    fetchGalaxyGraph(moviesAndShows)
-      .then((graph) => {
-        if (active && graph) {
-          setGraphData(graph);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [moviesAndShows]);
+  }, [retry]);
 
   // Compute connected neighbors for focus illumination
   const neighborNodeIds = useMemo(() => {
@@ -221,7 +217,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
     return () => window.removeEventListener("mousemove", onMouseMove);
   }, []);
 
-  const hasGraphNodes = !loading && graphData.nodes.length > 0;
+  const hasGraphNodes = !loading && !loadError && graphData.nodes.length > 0;
 
   // OrbitControls setup, canvas pointer-events guarantee, and background starfield dust
   useEffect(() => {
@@ -336,7 +332,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
     controls.autoRotate = !autoRotateBlockedRef.current && !isDraggingRef.current;
   }, [hoveredNode, selectedGenre]);
 
-  // 3D physics setup and default widescreen camera framing (guarded by hasInitializedRef)
+  // Configure forces for the current graph.
   useEffect(() => {
     if (!fgRef.current || graphData.nodes.length === 0) return;
     const fg = fgRef.current;
@@ -353,16 +349,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
     fg.d3Force("clusterY", forceY((node) => node.targetY || 0).strength(0.2));
     fg.d3Force("clusterZ", forceZ((node) => node.targetZ || 0).strength(0.2));
 
-    // Default widescreen camera position - framed ONCE on initial load
-    if (!hasInitializedRef.current) {
-      hasInitializedRef.current = true;
-      const timer = setTimeout(() => {
-        fg.cameraPosition({ x: 0, y: 15, z: 360 }, { x: 0, y: 0, z: 0 }, 1000);
-      }, 350);
-
-      return () => clearTimeout(timer);
-    }
-  }, [graphData.nodes.length]);
+  }, [graphData]);
 
   // 2-Layer Glowing 3D Star + Clean Title-Only Label via CSS2DObject
   // Referentially stable (empty deps []) so hovering NEVER destroys/rebuilds 3D nodes
@@ -448,7 +435,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
     el.style.pointerEvents = "none";
     el.style.userSelect = "none";
     el.style.transition =
-      "opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease";
+      "opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease";
 
     // Clean Title-Only Label (NO ratings, NO badges)
     const titleSpan = document.createElement("span");
@@ -518,15 +505,8 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
     nodeRefsMap.current.forEach(({ coreMat, glowMat, showRingMat, labelEl, group, node }) => {
       if (!coreMat || !glowMat || !labelEl || !group) return;
 
-      const isMatchMedium =
-        filterMedium === "all" ||
-        (filterMedium === "movies" && node.type === "movie") ||
-        (filterMedium === "shows" && node.type === "show");
-
-      const isMatchGenre =
-        !activeGenre ||
-        node.primaryGenre === activeGenre ||
-        (Array.isArray(node.genres) && node.genres.includes(activeGenre));
+      const isMatchMedium = filterMedium === "all" || node.type + "s" === filterMedium;
+      const isMatchGenre = !activeGenre || node.primaryGenre === activeGenre;
 
       const isHovered = hoveredNode?.id === node.id;
       const isNeighbor = neighborNodeIds.has(node.id);
@@ -536,7 +516,6 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
         glowMat.opacity = 0.08;
         if (showRingMat) showRingMat.opacity = 0.08;
         labelEl.style.opacity = "0.1";
-        labelEl.style.transform = "scale(0.85)";
         labelEl.style.borderColor = "transparent";
         group.scale.set(0.85, 0.85, 0.85);
       } else if (hoveredNode) {
@@ -550,7 +529,6 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
             showRingMat.opacity = 1.0;
           }
           labelEl.style.opacity = "1.0";
-          labelEl.style.transform = "scale(1.12)";
           labelEl.style.borderColor = "#f43f5e";
           labelEl.style.color = "#ffffff";
           labelEl.style.backgroundColor = "rgba(244, 63, 94, 0.32)";
@@ -566,7 +544,6 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
             showRingMat.opacity = 0.8;
           }
           labelEl.style.opacity = "0.95";
-          labelEl.style.transform = "scale(1.02)";
           labelEl.style.borderColor = node.color || "rgba(255, 255, 255, 0.4)";
           labelEl.style.color = "#f1f5f9";
           labelEl.style.backgroundColor = "rgba(9, 9, 14, 0.85)";
@@ -577,7 +554,6 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           glowMat.opacity = 0.15;
           if (showRingMat) showRingMat.opacity = 0.15;
           labelEl.style.opacity = "0.15";
-          labelEl.style.transform = "scale(0.9)";
           labelEl.style.borderColor = "transparent";
           labelEl.style.backgroundColor = "rgba(9, 9, 14, 0.4)";
           labelEl.style.boxShadow = "none";
@@ -593,7 +569,6 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           showRingMat.opacity = 0.7;
         }
         labelEl.style.opacity = "1.0";
-        labelEl.style.transform = "scale(1.0)";
         labelEl.style.borderColor = node.color || "rgba(255, 255, 255, 0.4)";
         labelEl.style.color = "#f1f5f9";
         labelEl.style.backgroundColor = "rgba(9, 9, 14, 0.72)";
@@ -609,7 +584,6 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           showRingMat.opacity = 0.5;
         }
         labelEl.style.opacity = "0.85";
-        labelEl.style.transform = "scale(1.0)";
         labelEl.style.borderColor = `${node.color || "#38bdf8"}44`;
         labelEl.style.color = "#f1f5f9";
         labelEl.style.backgroundColor = "rgba(9, 9, 14, 0.72)";
@@ -618,26 +592,19 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
       }
     });
 
-    // Imperatively tint links without triggering link recreation
-    graphData.links.forEach((l) => {
-      const lineObj = l.__lineObj || l.__threeObj;
-      if (!lineObj || !lineObj.material) return;
-      const sId = typeof l.source === "object" ? l.source.id : l.source;
-      const tId = typeof l.target === "object" ? l.target.id : l.target;
-      const isHighlighted = hoveredNode && (sId === hoveredNode.id || tId === hoveredNode.id);
+  }, [hoveredNode, neighborNodeIds, activeGenre, filterMedium, readyGraph]);
 
-      if (isHighlighted) {
-        lineObj.material.color?.set?.("#ffffff");
-        lineObj.material.opacity = 0.85;
-      } else if (hoveredNode || activeGenre) {
-        lineObj.material.color?.set?.("#94a3b8");
-        lineObj.material.opacity = 0.05;
-      } else {
-        lineObj.material.color?.set?.("#c8d7ff");
-        lineObj.material.opacity = 0.22;
-      }
-    });
-  }, [hoveredNode, neighborNodeIds, activeGenre, filterMedium, graphData.links]);
+  const highlightedIds = useMemo(() => new Set(visibleNodes
+    .filter((node) => !activeGenre || node.primaryGenre === activeGenre)
+    .map((node) => node.id)), [visibleNodes, activeGenre]);
+
+  const linkColor = useCallback(({ source, target }) => {
+    const from = source.id ?? source;
+    const to = target.id ?? target;
+    if (!highlightedIds.has(from) || !highlightedIds.has(to)) return "rgba(148,163,184,0.05)";
+    if (hoveredNode && (from === hoveredNode.id || to === hoveredNode.id)) return "rgba(255,255,255,0.85)";
+    return activeGenre ? "rgba(220,230,255,0.55)" : "rgba(200,215,255,0.22)";
+  }, [activeGenre, highlightedIds, hoveredNode]);
 
   // Elastic drag handlers with spring-pull reheat throttled to ~60ms
   const handleNodeDragStart = useCallback((node) => {
@@ -701,65 +668,57 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
     }
   }, []);
 
-  const handleRecenter = useCallback(() => {
-    if (!fgRef.current) return;
-    fgRef.current.cameraPosition(
-      { x: 0, y: 15, z: 360 },
-      { x: 0, y: 0, z: 0 },
-      1000
-    );
-  }, []);
+  const focusNodes = useCallback((genre) => {
+    const fg = fgRef.current;
+    if (!fg || readyGraph !== graphData) return;
+    const nodes = genre ? visibleNodes.filter((node) => node.primaryGenre === genre) : visibleNodes;
+    if (!nodes.length) return;
+    const bounds = new THREE.Box3().setFromPoints(nodes);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const camera = fg.camera();
+    const direction = camera.getWorldDirection(new THREE.Vector3()).negate();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    const { width, height } = dimensions;
+    const sideInset = width >= 768 ? (legendRef.current?.offsetWidth || 150) + 24 : 28;
+    const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const horizontal = tanHalfFov * Math.max(width * 0.4, width - sideInset * 2) / height;
+    const vertical = tanHalfFov * 0.76;
+    const offset = new THREE.Vector3();
+    let distance = 85;
+    for (const node of nodes) {
+      offset.copy(node).sub(center);
+      const margin = (node.starRadius || 5) + 10;
+      const fit = Math.max((Math.abs(offset.dot(right)) + margin) / horizontal,
+        (Math.abs(offset.dot(up)) + margin) / vertical);
+      distance = Math.max(distance, offset.dot(direction) + fit);
+    }
+    fg.controls().maxDistance = Math.max(900, distance * 1.5);
+    fg.cameraPosition(center.clone().addScaledVector(direction, distance), center, 650);
+  }, [visibleNodes, dimensions, graphData, readyGraph]);
 
-  const handleZoomIn = () => {
-    if (!fgRef.current) return;
-    const currentPos = fgRef.current.cameraPosition();
-    fgRef.current.cameraPosition(
-      {
-        x: currentPos.x * 0.75,
-        y: currentPos.y * 0.75,
-        z: currentPos.z * 0.75,
-      },
-      null,
-      400
-    );
-  };
+  useEffect(() => {
+    focusNodes(selectedGenre);
+  }, [selectedGenre, focusNodes]);
 
-  const handleZoomOut = () => {
-    if (!fgRef.current) return;
-    const currentPos = fgRef.current.cameraPosition();
-    fgRef.current.cameraPosition(
-      {
-        x: currentPos.x * 1.35,
-        y: currentPos.y * 1.35,
-        z: currentPos.z * 1.35,
-      },
-      null,
-      400
-    );
+  const zoomBy = (factor) => {
+    const fg = fgRef.current;
+    if (!fg) return;
+    const { target } = fg.controls();
+    const offset = fg.camera().position.clone().sub(target).multiplyScalar(factor);
+    offset.clampLength(fg.controls().minDistance, fg.controls().maxDistance);
+    fg.cameraPosition(offset.add(target), target.clone(), 300);
   };
 
   const handleSelectGenre = (genreId) => {
-    const next = selectedGenre === genreId ? null : genreId;
-    setSelectedGenre(next);
-
-    if (next && fgRef.current) {
-      const cluster = graphData.genreClusters.find((c) => c.id === next);
-      if (cluster) {
-        fgRef.current.cameraPosition(
-          {
-            x: cluster.x * 0.85,
-            y: cluster.y * 0.85 + 20,
-            z: cluster.z + 240,
-          },
-          { x: cluster.x, y: cluster.y, z: cluster.z },
-          1000
-        );
-      }
-    }
+    setSelectedGenre((prev) => prev === genreId ? null : genreId);
+    setHoveredLegendGenre(null);
+    setHoveredNode(null);
+    setMobileLegendOpen(false);
   };
 
   const totalTitles = graphData.nodes.length;
-  const totalClusters = graphData.genreClusters.length;
+  const totalClusters = new Set(graphData.nodes.map((node) => node.primaryGenre)).size;
   const totalLinks = graphData.links.length;
 
   return (
@@ -771,6 +730,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
         background: "radial-gradient(circle at 50% 50%, #07091a 0%, #03040b 100%)",
       }}
     >
+      {hasGraphNodes && <>
       {/* Top-Left Branding / Stat Badge */}
       <div className="pointer-events-none absolute left-4 sm:left-24 top-4 sm:top-20 z-20 flex flex-col gap-1">
         <div className="pointer-events-auto flex items-center gap-2.5">
@@ -806,6 +766,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
 
         {/* Legend Content Card (Always visible on md+, toggled on mobile) */}
         <div
+          ref={legendRef}
           className={`pointer-events-auto flex flex-col gap-1 rounded-2xl border border-white/10 bg-black/80 p-3 shadow-2xl backdrop-blur-xl min-w-[150px] max-h-[55vh] md:max-h-none overflow-y-auto no-scrollbar ${
             mobileLegendOpen ? "flex" : "hidden md:flex"
           }`}
@@ -827,7 +788,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
 
           {/* Genre list with glowing dot, label, tabular count, and inline × on active */}
           <div className="flex flex-col gap-0.5">
-            {graphData.genreClusters.map((cluster) => {
+            {clusters.map((cluster) => {
               const isSelected = selectedGenre === cluster.id;
               const isHovered = hoveredLegendGenre === cluster.id;
               const isDimmed = activeGenre && activeGenre !== cluster.id;
@@ -836,6 +797,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
                 <button
                   key={cluster.id}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => handleSelectGenre(cluster.id)}
                   onMouseEnter={() => setHoveredLegendGenre(cluster.id)}
                   onMouseLeave={() => setHoveredLegendGenre(null)}
@@ -878,7 +840,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
                         title="Clear filter"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedGenre(null);
+                          handleSelectGenre(cluster.id);
                         }}
                       >
                         ×
@@ -892,6 +854,8 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
         </div>
       </div>
 
+      </>}
+
       {/* Loading Overlay */}
       {loading && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
@@ -900,7 +864,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
       )}
 
       {/* ForceGraph3D Canvas with extraRenderers for razor-sharp HTML node labels */}
-      {!loading && graphData.nodes.length > 0 && (
+      {hasGraphNodes && (
         <ForceGraph3D
           ref={fgRef}
           width={dimensions.width}
@@ -916,10 +880,11 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           d3AlphaDecay={0.02}
           warmupTicks={60}
           cooldownTicks={120}
+          onEngineTick={() => { if (readyGraph !== graphData) setReadyGraph(graphData); }}
           onNodeDragStart={handleNodeDragStart}
           onNodeDrag={handleNodeDrag}
           onNodeDragEnd={handleNodeDragEnd}
-          onNodeHover={(node) => setHoveredNode(node || null)}
+          onNodeHover={(node) => setHoveredNode(node && highlightedIds.has(node.id) ? node : null)}
           onNodeClick={handleNodeClick}
           onBackgroundClick={() => {
             setHoveredNode(null);
@@ -928,14 +893,18 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           nodeThreeObjectExtend={false}
           nodeThreeObject={handleNodeThreeObject}
           linkCurvature={0.2}
-          linkOpacity={0.22}
-          linkColor="rgba(200, 215, 255, 0.22)"
+          linkOpacity={1}
+          linkColor={linkColor}
           linkWidth={0.8}
         />
       )}
 
       {/* 0-Title Empty State Overlay */}
-      {!loading && graphData.nodes.length === 0 && (
+      {loadError && !loading && <div role="alert" className="absolute inset-0 grid place-content-center gap-3 text-center text-white">
+        <p>Your galaxy couldn’t load.</p>
+        <button type="button" className="underline" onClick={() => { setLoading(true); setRetry((n) => n + 1); }}>Try again</button>
+      </div>}
+      {!loading && !loadError && graphData.nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center px-6">
           <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-4 rounded-3xl border border-white/10 bg-black/75 px-7 py-8 text-center shadow-2xl backdrop-blur-xl">
             <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#e11d48]/30 bg-[#e11d48]/15 shadow-[0_0_24px_rgba(225,29,72,0.28)]">
@@ -961,7 +930,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
       )}
 
       {/* Bottom-Center Floating HUD */}
-      <div className="pointer-events-none absolute bottom-24 md:bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 max-w-[calc(100vw-1.5rem)]">
+      {hasGraphNodes && <div className="pointer-events-none absolute bottom-24 md:bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 max-w-[calc(100vw-1.5rem)]">
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 rounded-2xl border border-white/10 bg-black/75 p-1 sm:p-1.5 shadow-2xl backdrop-blur-xl">
           {/* Medium Filter Toggle */}
           <div className="flex items-center rounded-xl bg-white/5 p-0.5 text-xs">
@@ -986,7 +955,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           {/* Observatory Controls */}
           <button
             type="button"
-            onClick={handleRecenter}
+            onClick={() => { setSelectedGenre(null); setHoveredLegendGenre(null); if (!selectedGenre) focusNodes(null); }}
             className="rounded-xl px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium text-white/60 hover:bg-white/10 hover:text-white transition-colors"
             title="Center and fit galaxy"
           >
@@ -999,7 +968,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
           <div className="flex items-center gap-0.5 sm:gap-1">
             <button
               type="button"
-              onClick={handleZoomOut}
+              onClick={() => zoomBy(1.35)}
               className="grid h-6 w-6 sm:h-7 sm:w-7 place-items-center rounded-lg text-sm font-semibold text-white/60 hover:bg-white/10 hover:text-white transition-colors"
               title="Zoom out"
             >
@@ -1007,7 +976,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
             </button>
             <button
               type="button"
-              onClick={handleZoomIn}
+              onClick={() => zoomBy(0.75)}
               className="grid h-6 w-6 sm:h-7 sm:w-7 place-items-center rounded-lg text-sm font-semibold text-white/60 hover:bg-white/10 hover:text-white transition-colors"
               title="Zoom in"
             >
@@ -1015,7 +984,7 @@ export default function Galaxy({ initialGenre = null, onNavigate }) {
             </button>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Floating HTML Glass Preview Card in Bottom-Left Corner */}
       {hoveredNode && (

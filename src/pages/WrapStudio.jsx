@@ -19,6 +19,8 @@ import {
   getWrapPrivacy,
   setWrapPrivacy,
 } from "../services/wrapService";
+import { subscribeLibrary } from "../services/libraryStore";
+import { MONTH_SHORT } from "../utils/completionDate";
 import { updateProfile, subscribeSocial } from "../services/socialService";
 import { exportWrapStory } from "../utils/exportWrapStory";
 import { openMediaDetail } from "../services/mediaDetails";
@@ -30,21 +32,6 @@ const TEMPLATES = [
   { id: "collage", label: "Collage" },
   { id: "dusk", label: "Dusk" },
   { id: "archive", label: "Archive" },
-];
-
-const MONTH_SHORT_UPPER = [
-  "JAN",
-  "FEB",
-  "MAR",
-  "APR",
-  "MAY",
-  "JUN",
-  "JUL",
-  "AUG",
-  "SEP",
-  "OCT",
-  "NOV",
-  "DEC",
 ];
 
 function getCollageColumns(count) {
@@ -94,12 +81,9 @@ function StoryPreviewCard({
   userHandle,
   className = "",
 }) {
-  const shortYear = String(periodYear || 2026).slice(-2);
-  const monthIdx = Math.max(0, Math.min(11, (Number(wrapData?.month) || Number(monthNum) || 11) - 1));
-  const collagePeriodText =
-    wrapData?.periodType === "monthly"
-      ? `${MONTH_SHORT_UPPER[monthIdx] || "NOV"} ${periodYear}`
-      : `${periodYear}`;
+  const shortYear = String(periodYear).slice(-2);
+  const monthly = wrapData.periodType === "monthly";
+  const collagePeriodText = monthly ? `${MONTH_SHORT[wrapData.month - 1].toUpperCase()} ${periodYear}` : String(periodYear);
   const isCollage = activeTheme === "collage";
   const collageItems = collagePosters.slice(0, 60);
   const collageCols = getCollageColumns(collageItems.length);
@@ -150,14 +134,14 @@ function StoryPreviewCard({
                 className="text-sm font-black italic tracking-tight text-[#F4F2EE]"
                 style={{ fontFamily: OBVIOUSLY_STACK }}
               >
-                2K26
+                {periodYear}
               </span>
             </div>
             <h3 className="font-bold text-lg tracking-tight uppercase text-[#F4F2EE] leading-tight mt-0.5">
-              {wrapData?.periodType === "monthly" ? "November Archive." : "Frames That Stayed."}
+              {wrapData?.periodType === "monthly" ? `${wrapData.monthName} Archive.` : "Frames That Stayed."}
             </h3>
             <div className="flex items-center justify-between text-[7.5px] font-space-mono tabular-nums text-[#F4F2EE]/60 mt-1.5 uppercase">
-              <span>2K26 · {monthNum}/{shortYear} · {userHandle}</span>
+              <span>{monthly ? `${monthNum}/${shortYear}` : periodYear} · {userHandle}</span>
               <span
                 className="text-[#E11D48] font-black italic tracking-[0.02em] text-[8.5px]"
                 style={{ fontFamily: OBVIOUSLY_STACK }}
@@ -230,7 +214,7 @@ function StoryPreviewCard({
                   fontFamily: wrapData?.periodType === "monthly" ? SANS_STACK : OBVIOUSLY_STACK,
                 }}
               >
-                {wrapData?.periodType === "monthly" ? "november" : periodYear}
+                {wrapData?.periodType === "monthly" ? wrapData.monthName.toLowerCase() : periodYear}
               </h3>
               <span className="font-bold text-xl tracking-tight text-[#F4F2EE]/80 leading-none lowercase block">
                 archive.
@@ -241,7 +225,7 @@ function StoryPreviewCard({
                 className="text-xs font-black italic text-[#F4F2EE]/90"
                 style={{ fontFamily: OBVIOUSLY_STACK }}
               >
-                2K26
+                {periodYear}
               </div>
               <div className="text-[7.5px] text-[#FB7185] mt-0.5 font-bold">
                 → 35MM
@@ -279,7 +263,7 @@ function StoryPreviewCard({
           {/* Footer */}
           <div className="relative z-10 pt-2 space-y-1">
             <div className="text-[8px] font-space-mono tabular-nums font-bold text-[#FB7185] uppercase">
-              {monthNum} / {periodYear}
+              {monthly ? `${monthNum} / ${periodYear}` : periodYear}
             </div>
             <p className="text-[9px] text-[#F4F2EE]/90 leading-snug line-clamp-2">
               “{wrapData?.totalLogged} stories watched & read, led by {wrapData?.topGenre?.toLowerCase()}.”
@@ -294,7 +278,7 @@ function StoryPreviewCard({
         </>
       )}
 
-      {/* TEMPLATE 3: FULL-ARCHIVE COLLAGE (Tight Dynamic Poster Wall + Signature 2026 Wrap Lockup) */}
+      {/* TEMPLATE 3: FULL-ARCHIVE COLLAGE (Tight Dynamic Poster Wall + Signature Wrap Lockup) */}
       {activeTheme === "collage" && (
         <>
           {/* Subtle fine 35mm grain sheen */}
@@ -339,7 +323,7 @@ function StoryPreviewCard({
             />
           </div>
 
-          {/* Lower ~26% — Signature 2026 Wrap Typography Lockup */}
+          {/* Lower ~26% — Signature Wrap Typography Lockup */}
           <div className="relative z-10 h-[26%] flex flex-col items-center justify-center text-center pt-1">
             <div className="inline-flex items-baseline justify-center leading-none">
               <span
@@ -379,11 +363,24 @@ export default function WrapStudio({
   onNavigate,
   onOpenFusion,
 }) {
-  const [periodType, setPeriodType] = useState("monthly"); // 'monthly' | 'yearly'
-  const [selectedMonth, setSelectedMonth] = useState(11); // 1-12
-  const [selectedYear, setSelectedYear] = useState(2026);
-  const [wrapData, setWrapData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [now] = useState(() => new Date());
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+  const [periodType, setPeriodType] = useState(() => new URLSearchParams(window.location.search).get("period") === "yearly" ? "yearly" : "monthly");
+  const [selectedYear, setSelectedYear] = useState(() => {
+    const year = Number(new URLSearchParams(window.location.search).get("year"));
+    return year >= 1000 && year <= currentYear && Number.isInteger(year) ? year : currentYear;
+  });
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const month = Number(new URLSearchParams(window.location.search).get("month"));
+    const limit = selectedYear === currentYear ? currentMonth : 12;
+    return month >= 1 && month <= limit && Number.isInteger(month) ? month : currentMonth;
+  });
+  const periodKey = JSON.stringify([userId, periodType, selectedYear, selectedMonth]);
+  const [result, setResult] = useState(null);
+  const wrapData = result?.key === periodKey ? result.data : null;
+  const loadFailed = result?.key === periodKey && result.error;
+  const [retry, setRetry] = useState(0);
 
   // Story Studio Customizer State
   const [activeTheme, setActiveTheme] = useState("collage"); // 'collage' | 'dusk' | 'archive'
@@ -437,10 +434,9 @@ export default function WrapStudio({
   // Load wrap data
   useEffect(() => {
     let active = true;
-    const periodKey = `${userId || "own"}-${periodType}-${selectedYear}-${selectedMonth}`;
-    const isPeriodChange = lastPeriodKeyRef.current !== periodKey;
-
-    const loadWrap = (resetSelection) => {
+    let request = 0;
+    const loadWrap = () => {
+      const id = ++request;
       getWrapData({
         userId,
         periodType,
@@ -448,36 +444,37 @@ export default function WrapStudio({
         month: selectedMonth,
       })
         .then((data) => {
-          if (active) {
-            setWrapData(data);
+          if (active && request === id) {
+            setResult({ key: periodKey, userId, data });
             if (data?.isOwn) {
               setIsPublic(Boolean(data.isPublic));
             }
             const topList = data.allTitles || data.topTitles || [];
-            if (resetSelection) {
+            if (lastPeriodKeyRef.current !== periodKey) {
               lastPeriodKeyRef.current = periodKey;
               setSelectedTitleIds(topList.slice(0, 9).map(getWrapItemKey));
               setExcludedIds(new Set());
             }
-            setLoading(false);
           }
         })
         .catch((err) => {
-          if (active) {
+          if (active && request === id) {
             console.warn("Failed to load wrap data:", err);
-            setLoading(false);
+            setResult({ key: periodKey, error: true });
           }
         });
     };
 
-    loadWrap(isPeriodChange);
-    const unsubSocial = subscribeSocial(() => loadWrap(false));
+    loadWrap();
+    const unsubSocial = subscribeSocial(loadWrap);
+    const unsubLibrary = subscribeLibrary(loadWrap);
 
     return () => {
       active = false;
       unsubSocial();
+      unsubLibrary();
     };
-  }, [userId, periodType, selectedYear, selectedMonth]);
+  }, [periodKey, userId, periodType, selectedYear, selectedMonth, retry]);
 
   const handleTogglePrivacy = (e) => {
     const nextVal = e.target.checked;
@@ -623,18 +620,18 @@ export default function WrapStudio({
       const url = slug
         ? `${window.location.origin}/wrap/${encodeURIComponent(slug)}`
         : `${window.location.origin}/wrap`;
-      navigator.clipboard?.writeText(url);
+      navigator.clipboard?.writeText(`${url}?period=${periodType}&year=${selectedYear}&month=${selectedMonth}`);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2200);
     }
   };
 
   const isOwnWrap = !userId || wrapData?.isOwn;
-  const isLockedWrap = Boolean(!isOwnWrap && wrapData && wrapData.isPublic === false);
+  const isLockedWrap = Boolean(!isOwnWrap && wrapData && (wrapData.isPublic === false || wrapData.isLockedPrivate || wrapData.isHiddenWrap));
   const isEmptyWrap = Boolean(wrapData && !isLockedWrap && Number(wrapData.totalLogged || 0) === 0);
   const canShareStory = Boolean(isOwnWrap && wrapData && !isEmptyWrap && !isLockedWrap);
-  const periodYear = wrapData?.year || selectedYear || 2026;
-  const monthNum = wrapData?.month ? String(wrapData.month).padStart(2, "0") : "11";
+  const periodYear = selectedYear;
+  const monthNum = String(selectedMonth).padStart(2, "0");
   const userHandle = wrapData?.user?.handle || "@curator";
 
   const backButton = (
@@ -725,6 +722,9 @@ export default function WrapStudio({
     </div>
   ) : null;
 
+  const years = [...new Set([currentYear, currentYear - 1, selectedYear,
+    ...(result?.userId === userId ? result?.data?.loggedYears || [] : []),
+  ])].filter((year) => year <= currentYear).sort((a, b) => b - a);
   const periodControls = (
     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
       <SegmentedTabs
@@ -740,25 +740,30 @@ export default function WrapStudio({
 
       {periodType === "monthly" ? (
         <select
-          value={selectedMonth}
-          onChange={(e) => setSelectedMonth(Number(e.target.value))}
+          value={`${selectedYear}-${selectedMonth}`}
+          onChange={(e) => {
+            const [year, month] = e.target.value.split("-").map(Number);
+            setSelectedYear(year);
+            setSelectedMonth(month);
+          }}
           aria-label="Select Month"
           className="rounded-full border border-black/10 dark:border-white/10 bg-transparent px-2.5 sm:px-3 py-1 text-xs font-semibold text-[var(--mv-text)] outline-none focus:outline-none cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
         >
-          <option value={11} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Nov 2026</option>
-          <option value={10} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Oct 2026</option>
-          <option value={9} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Sep 2026</option>
-          <option value={8} className="bg-[var(--mv-card)] text-[var(--mv-text)]">Aug 2026</option>
+          {years.flatMap((year) => MONTH_SHORT.slice(0, year === currentYear ? currentMonth : 12)
+            .map((label, i) => <option key={`${year}-${i + 1}`} value={`${year}-${i + 1}`}>{label} {year}</option>).reverse())}
         </select>
       ) : (
         <select
           value={selectedYear}
-          onChange={(e) => setSelectedYear(Number(e.target.value))}
+          onChange={(e) => {
+            const year = Number(e.target.value);
+            setSelectedYear(year);
+            if (year === currentYear) setSelectedMonth(Math.min(selectedMonth, currentMonth));
+          }}
           aria-label="Select Year"
           className="rounded-full border border-black/10 dark:border-white/10 bg-transparent px-2.5 sm:px-3 py-1 text-xs font-semibold text-[var(--mv-text)] outline-none focus:outline-none cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
         >
-          <option value={2026} className="bg-[var(--mv-card)] text-[var(--mv-text)]">2026</option>
-          <option value={2025} className="bg-[var(--mv-card)] text-[var(--mv-text)]">2025</option>
+          {years.map((year) => <option key={year} value={year}>{year}</option>)}
         </select>
       )}
     </div>
@@ -778,11 +783,9 @@ export default function WrapStudio({
       </label>
     ) : null;
 
-  const monthIdx = Math.max(0, Math.min(11, (Number(wrapData?.month) || Number(selectedMonth) || 11) - 1));
-  const archivedPeriodTitle =
-    periodType === "monthly"
-      ? `Archived in ${MONTH_SHORT_UPPER[monthIdx] || "NOV"} ${periodYear}`
-      : `Archived in ${periodYear}`;
+  const archivedPeriodTitle = periodType === "monthly"
+    ? `Archived in ${MONTH_SHORT[selectedMonth - 1].toUpperCase()} ${periodYear}`
+    : `Archived in ${periodYear}`;
 
   return (
     <div className="space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none px-1 sm:px-0 pb-32 md:pb-12 w-full max-w-full overflow-x-clip">
@@ -810,7 +813,12 @@ export default function WrapStudio({
       )}
 
       {/* Loading State */}
-      {loading && !wrapData && <CinemaLoader context="wrap" />}
+      {!loadFailed && !wrapData && <CinemaLoader context="wrap" />}
+
+      {loadFailed && <div role="alert" className="py-12 text-center">
+        <p>Wrap Studio couldn’t load this period.</p>
+        <button type="button" className="mt-3 underline" onClick={() => { setResult(null); setRetry((n) => n + 1); }}>Try again</button>
+      </div>}
 
       {/* 2. Locked Private Wrap State */}
       {wrapData && isLockedWrap && (
@@ -819,12 +827,12 @@ export default function WrapStudio({
             <Lock className="h-5 w-5 text-[var(--mv-text)]" />
           </div>
           <h2 className="mt-4 text-base font-bold text-[var(--mv-text)]">
-            {wrapData.isLockedPrivate ? "This account is private" : "This 2026 Wrap is private"}
+            {wrapData.isLockedPrivate ? "This account is private" : "This Wrap is private"}
           </h2>
           <p className="mx-auto mt-1 max-w-xs text-xs text-[var(--mv-muted)]">
             {wrapData.isLockedPrivate
-              ? `Follow ${userHandle} to view their 2026 Wrap and logged archive.`
-              : `${wrapData.user?.name || userHandle} has set their 2026 Wrap to private.`}
+              ? `Follow ${userHandle} to view their Wrap and logged archive.`
+              : `${wrapData.user?.name || userHandle} has set their Wrap to private.`}
           </p>
           <button
             type="button"
@@ -844,11 +852,11 @@ export default function WrapStudio({
             <Film className="h-5 w-5 text-[var(--mv-accent-deep)]" />
           </div>
           <h2 className="mt-4 text-base font-bold text-[var(--mv-text)]">
-            Log your first title to unlock your 2026 Wrap
+            No completed titles in this period
           </h2>
           <p className="mx-auto mt-1 max-w-sm text-xs text-[var(--mv-muted)]">
             {isOwnWrap
-              ? `No completed logs found for ${wrapData.periodLabel}. Complete or rate a movie, show, book, or manga to build your reel.`
+              ? `No completed logs found for ${wrapData.periodLabel}. Add a completion date to a finished title to include it here.`
               : `${wrapData.user?.name || userHandle} hasn't logged any titles for ${wrapData.periodLabel} yet.`}
           </p>
           {isOwnWrap && onNavigate && (

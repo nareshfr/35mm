@@ -234,8 +234,6 @@ async function syncSupabaseProfileRow(sbUser, explicitHandle = null) {
   }
 }
 
-let authListenerInitialized = false;
-
 function stripAuthUrlHash() {
   if (typeof window === "undefined") return;
   const { pathname, search, hash } = window.location;
@@ -281,70 +279,43 @@ function restorePendingOAuthRoute() {
  * Initializes Supabase auth state listener on app boot so signed-in users stay logged in
  * across refreshes while preserving Guest demo sessions in sessionStorage.
  */
-export function initAuthListener() {
+export function initAuthListener(onReady) {
   if (!isSupabaseConfigured || typeof window === "undefined") {
+    onReady?.();
     return () => {};
   }
 
-  let active = true;
-
-  // Hydrate initial Supabase session on mount
-  supabase.auth
-    .getSession()
-    .then(async ({ data }) => {
-      if (!active) return;
-      if (data?.session?.user) {
-        restorePendingOAuthRoute();
-        const profileRow = await syncSupabaseProfileRow(data.session.user);
-        if (!active) return;
-        setSession(mapSupabaseSession(data.session, profileRow));
-      } else {
+  let revision = 0;
+  // INITIAL_SESSION delivers the restored session as well as the signed-out case.
+  // Return from the auth callback before making authenticated profile queries.
+  const { data: { subscription } } = supabase.auth.onAuthStateChange((event, sbSession) => {
+    const id = ++revision;
+    async function applySession() {
+      if (id !== revision) return;
+      if (sbSession?.user) {
+        if (["SIGNED_IN", "INITIAL_SESSION", "TOKEN_REFRESHED"].includes(event)) restorePendingOAuthRoute();
+        const profile = ["SIGNED_IN", "USER_UPDATED", "INITIAL_SESSION"].includes(event)
+          ? await syncSupabaseProfileRow(sbSession.user)
+          : null;
+        if (id === revision) setSession(mapSupabaseSession(sbSession, profile));
+      } else if (event === "SIGNED_OUT") {
+        stripAuthUrlHash();
+        setSession(null);
+        window.dispatchEvent(new CustomEvent("35mm:logout"));
+      } else if (event === "INITIAL_SESSION") {
         stripAuthUrlHash();
         const current = getSession();
-        if (current && !current.user?.isGuest) {
-          setSession(null);
-        }
-      }
-    })
-    .catch(() => {});
-
-  if (authListenerInitialized) {
-    return () => {
-      active = false;
-    };
-  }
-  authListenerInitialized = true;
-
-  const { data: subscription } = supabase.auth.onAuthStateChange(async (event, sbSession) => {
-    if (!active) return;
-
-    if (sbSession?.user) {
-      if (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") {
-        restorePendingOAuthRoute();
-      }
-      let profileRow = null;
-      if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
-        profileRow = await syncSupabaseProfileRow(sbSession.user);
-      }
-      if (!active) return;
-      setSession(mapSupabaseSession(sbSession, profileRow));
-    } else if (event === "SIGNED_OUT") {
-      stripAuthUrlHash();
-      setSession(null);
-      window.dispatchEvent(new CustomEvent("35mm:logout"));
-    } else if (event === "INITIAL_SESSION") {
-      stripAuthUrlHash();
-      const current = getSession();
-      if (current && !current.user?.isGuest) {
-        setSession(null);
+        if (current && !current.user?.isGuest) setSession(null);
       }
     }
+    Promise.resolve().then(applySession).finally(() => {
+      if (id === revision) onReady?.();
+    });
   });
 
   return () => {
-    active = false;
-    subscription?.subscription?.unsubscribe();
-    authListenerInitialized = false;
+    revision++;
+    subscription.unsubscribe();
   };
 }
 

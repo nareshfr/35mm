@@ -653,6 +653,8 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
     );
   };
 
+  if (isLoading || !hasLoadedLibrary) return <CinemaLoader context="friends" />;
+
   return (
     <div className="space-y-6 w-full max-w-full pb-32 md:pb-12">
       {/* 1. Header & Controls */}
@@ -911,9 +913,6 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
       )}
 
       {/* 3. Sectioned Social Content */}
-      {isLoading ? (
-        <CinemaLoader context="friends" />
-      ) : (
       <div className="space-y-8">
         {/* Section 1: Following */}
         {(filterTab === "all" || filterTab === "following") &&
@@ -967,7 +966,6 @@ export default function Friends({ onViewFriend, onNavigate, onOpenFusion }) {
           </div>
         )}
       </div>
-      )}
 
       {/* 3. Taste Fusion Modal */}
       {activeFusion && (

@@ -162,7 +162,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
   const isFriendView = !isOwnProfile;
   const targetId = friendId || currentUser.id;
   const isLoadingProfile = loadedProfileKey !== targetId;
-  const isLoadingContent = isLoadingProfile || (isOwnProfile && isRealSupabaseUser() && !hasLoadedLibrary);
+  const isLoadingContent = isLoadingProfile || !hasLoadedLibrary;
   const emptyFriendSkeleton = {
     id: friendId || "",
     name: "Explorer",
@@ -601,6 +601,8 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
     );
   };
 
+  if (isLoadingContent) return <CinemaLoader context="profile" />;
+
   return (
     <div className="relative space-y-6 pt-0 sm:pt-2 md:pt-4">
       {/* 1. True Full-Viewport Edge-to-Edge Atmospheric Background Banner */}
@@ -771,7 +773,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
               {/* Mobile Action Row */}
               {isOwnProfile ? (
-                /* Own Profile: Signature 35mm Pink/Crimson 2026 Wrap button */
+                /* Own Profile: Signature 35mm Pink/Crimson Wrap Studio button */
                 <button
                   type="button"
                   onClick={() => (onOpenWrap ? onOpenWrap(undefined) : onNavigate?.("Wrap"))}
@@ -782,7 +784,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       <Film className="h-3.5 w-3.5" />
                     </div>
                     <span className="text-xs font-bold text-white tracking-tight">
-                      2026 Wrap
+                      Wrap Studio
                     </span>
                   </div>
                   <div className="flex items-center gap-1 text-xs font-semibold text-white/95 shrink-0">
@@ -791,7 +793,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                   </div>
                 </button>
               ) : (
-                /* Friend Profile: Horizontal 2-button row + compact 2026 Wrap strip */
+                /* Friend Profile: Horizontal 2-button row + compact Wrap Studio strip */
                 <div className="mt-3 space-y-2">
                   <div className={isNonFollowerOfPrivate ? "grid grid-cols-1" : "grid grid-cols-2 gap-2"}>
                     <button
@@ -870,7 +872,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                           <Film className="h-3.5 w-3.5" />
                         </div>
                         <span className="text-xs font-bold text-white tracking-tight">
-                          2026 Wrap
+                          Wrap Studio
                         </span>
                       </div>
                       <div className="flex items-center gap-1 text-xs font-semibold text-white/95 shrink-0">
@@ -1019,10 +1021,10 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
               </div>
             </div>
 
-            {/* Right: Anchored Actions / 2026 Wrap on Desktop */}
+            {/* Right: Anchored Actions / Wrap Studio on Desktop */}
             <div className="shrink-0 flex items-center gap-2.5 self-center">
               {isOwnProfile ? (
-                /* Own Profile Desktop: Customize trigger + Signature 35mm Pink/Crimson 2026 Wrap button */
+                /* Own Profile Desktop: Customize trigger + Signature 35mm Pink/Crimson Wrap Studio button */
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -1038,7 +1040,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                     className="group flex items-center gap-2 rounded-full bg-[#e11d48] text-white hover:bg-[#be123c] shadow-xs active:scale-95 transition-all px-4 py-2 text-xs font-semibold cursor-pointer outline-none whitespace-nowrap"
                   >
                     <Film className="h-3.5 w-3.5 shrink-0" />
-                    <span>2026 Wrap</span>
+                    <span>Wrap Studio</span>
                     <span className="text-white/40">·</span>
                     <span className="flex items-center gap-1 text-[11px] text-white/90 font-medium">
                       View reel
@@ -1120,7 +1122,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
                       className="group flex items-center gap-2 rounded-full bg-[#e11d48] text-white hover:bg-[#be123c] shadow-xs active:scale-95 transition-all px-3.5 py-1.5 text-xs font-semibold cursor-pointer outline-none whitespace-nowrap"
                     >
                       <Film className="h-3.5 w-3.5 shrink-0" />
-                      <span>2026 Wrap</span>
+                      <span>Wrap Studio</span>
                       <span className="flex items-center gap-1 text-[11px] text-white/90 font-medium">
                         View reel
                         <ArrowRight className="h-3 w-3 transition-transform duration-150 group-hover:translate-x-0.5" />
@@ -1165,9 +1167,7 @@ export default function Profile({ friendId, onBack, onNavigate, onViewUser, onOp
 
       {/* 2. Main Profile Content: Skeleton while loading; Locked Private State if private and non-follower; otherwise Taste DNA & Favourites */}
       <div className="relative z-10 space-y-6">
-        {isLoadingContent ? (
-          <CinemaLoader context="profile" fullPage={false} className="min-h-[340px]" />
-        ) : isNonFollowerOfPrivate ? (
+        {isNonFollowerOfPrivate ? (
           <section className="py-16 sm:py-20 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.04] backdrop-blur-md">
               <Lock className="h-5 w-5 text-zinc-700 dark:text-zinc-300" />

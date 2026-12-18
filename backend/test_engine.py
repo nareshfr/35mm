@@ -185,7 +185,10 @@ def test_cold_start_and_galaxy_safety() -> str:
         assert isinstance(arch["archetype"], str) and len(arch["archetype"]) > 0
 
         # Galaxy K-Means & edge reference check
-        galaxy = compute_galaxy_graph(items_a)
+        planned = dict(_build_mixed_items(1)[0], id="planned", status="Planned", genres=["Unwatched"])
+        galaxy = compute_galaxy_graph([*items_a, planned])
+        assert all(node["id"] != "planned" for node in galaxy["nodes"])
+        assert all(cluster["id"] != "Unwatched" for cluster in galaxy["genreClusters"])
         nodes = galaxy["nodes"]
         links = galaxy["links"]
         clusters = galaxy["genreClusters"]

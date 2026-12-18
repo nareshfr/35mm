@@ -46,6 +46,7 @@ import { openMediaDetail } from "../services/mediaDetails";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import GlobalTrendingModal from "../components/GlobalTrendingModal";
 import FadeScrollRail from "../components/FadeScrollRail";
+import { getWrapDate } from "../utils/completionDate";
 import CinemaLoader from "../components/CinemaLoader";
 
 const FALLBACK_POSTER =
@@ -70,11 +71,12 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   const [traktTrendingMovies, setTraktTrendingMovies] = useState([]);
   const [traktTrendingShows, setTraktTrendingShows] = useState([]);
   const [trendingTab, setTrendingTab] = useState("movies"); // 'movies' | 'shows'
-  const [trackingItems, setTrackingItems] = useState([]);
+  const [trackingItems, setTrackingItems] = useState(null);
   const [libraryItems, setLibraryItems] = useState([]);
   const [hasLoadedLibrary, setHasLoadedLibrary] = useState(false);
   const [toast, setToast] = useState(null);
   const [showTrendingModal, setShowTrendingModal] = useState(false);
+  const [socialReady, setSocialReady] = useState(false);
   const [socialDirectory, setSocialDirectory] = useState({ following: [], suggested: [], all: [] });
   const [activityNowMs, setActivityNowMs] = useState(() => Date.now());
   const [matchRevision, setMatchRevision] = useState(0);
@@ -97,6 +99,8 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
         }
       } catch (err) {
         console.warn("Failed to load social directory:", err);
+      } finally {
+        if (active) setSocialReady(true);
       }
     }
     loadSocial();
@@ -307,7 +311,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
   }, []);
 
   const visibleTrackingItems = useMemo(
-    () => trackingItems.slice(0, 4),
+    () => trackingItems?.slice(0, 4) || [],
     [trackingItems]
   );
 
@@ -445,11 +449,15 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     };
   }, []);
 
-  // @migration → `user_settings` table
+  const [today] = useState(() => new Date());
+  const wrapYear = today.getFullYear();
+  const bannerKey = `35mm_wrap_dismissed_${wrapYear}`;
+  const openYearlyWrap = () => onOpenWrap?.(null, "yearly");
+
   const [isWrapDismissed, setIsWrapDismissed] = useState(() => {
     if (typeof window === "undefined") return false;
     try {
-      return localStorage.getItem("35mm_wrap_dismissed_2026") === "true";
+      return localStorage.getItem(bannerKey) === "true";
     } catch {
       return false;
     }
@@ -459,32 +467,32 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
     e.stopPropagation();
     setIsWrapDismissed(true);
     try {
-      localStorage.setItem("35mm_wrap_dismissed_2026", "true");
+      localStorage.setItem(bannerKey, "true");
     } catch {
       // ignore
     }
   };
 
   const heroStats = useMemo(() => {
-    if (!isRealSupabaseUser()) return currentUser.stats;
-    return {
-      movies: libraryItems.filter((m) => m.category === "Movies").length,
-      shows: libraryItems.filter((m) => m.category === "Shows").length,
-      books: libraryItems.filter((m) => m.category === "Books").length,
-      manga: libraryItems.filter((m) => m.category === "Manga").length,
-    };
-  }, [libraryItems]);
+    const counts = { Movies: 0, Shows: 0, Books: 0, Manga: 0 };
+    for (const item of libraryItems) {
+      if (getWrapDate(item)?.year === wrapYear && Object.hasOwn(counts, item.category)) {
+        counts[item.category]++;
+      }
+    }
+    return counts;
+  }, [libraryItems, wrapYear]);
 
   return (
     <div className="space-y-4 md:space-y-10 pt-1 md:pt-0 pb-32 md:pb-12">
-      {/* Unboxed Cinema 2026 Wrap Hero */}
-      {!isWrapDismissed && (
+      {/* December Wrap banner */}
+      {today.getMonth() === 11 && !isWrapDismissed && (
         <div className="relative w-full pt-0 pb-0 md:pt-1 md:pb-2">
           {/* Subtle × Dismiss button in top-right */}
           <button
             type="button"
             onClick={handleDismissWrap}
-            aria-label="Dismiss 2026 Wrap"
+            aria-label={`Dismiss ${wrapYear} Wrap`}
             title="Dismiss Wrap"
             className="absolute top-0 right-0 p-1 text-[var(--mv-muted)] opacity-40 hover:opacity-100 transition-opacity duration-150 cursor-pointer outline-none z-20"
           >
@@ -494,17 +502,16 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           <div
             role="button"
             tabIndex={0}
-            onClick={() => (onOpenWrap ? onOpenWrap() : onNavigate?.("Wrap"))}
+            onClick={openYearlyWrap}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                if (onOpenWrap) onOpenWrap();
-                else onNavigate?.("Wrap");
+                openYearlyWrap();
               }
             }}
             className="group grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 md:flex md:items-center md:justify-between md:gap-6 cursor-pointer focus:outline-none"
           >
-            {/* Typography Collision: massive 2026 (Obviously Wide font) overlapped by calligraphic Wrap (Pinyon Script) */}
+            {/* Typography Collision: current year (Obviously Wide font) overlapped by calligraphic Wrap (Pinyon Script) */}
             <div className="flex items-baseline shrink-0">
               <span
                 className="font-black italic tracking-tight leading-none text-5xl sm:text-7xl text-[var(--mv-text)] select-none"
@@ -515,7 +522,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
                   textShadow: "0 0 24px rgba(225,29,72,0.18)",
                 }}
               >
-                2026
+                {wrapYear}
               </span>
               <span
                 className="font-['Pinyon_Script'] italic text-3xl sm:text-5xl text-[#e11d48] -ml-3 sm:-ml-5 -mt-1 sm:-mt-2 inline-block drop-shadow-sm select-none"
@@ -528,16 +535,16 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             {/* Watch Reel Pill Button with diagonal light sheen sweep animation (No arrow, text-only) */}
             <div className="shrink-0 flex items-center pr-7 md:pr-8 md:order-3">
               <span className="relative overflow-hidden inline-flex items-center justify-center bg-[#e11d48] hover:bg-[#be123c] text-white text-xs font-semibold px-3.5 py-1.5 md:px-4 md:py-2 rounded-full shadow-xs active:scale-95 transition-all duration-200 hover:shadow-[0_0_16px_rgba(225,29,72,0.35)] before:absolute before:inset-0 before:-translate-x-full hover:before:translate-x-full before:bg-gradient-to-r before:from-transparent before:via-white/30 before:to-transparent before:transition-transform before:duration-500">
-                <span>Watch Reel</span>
+                <span>Open yearly Wrap</span>
               </span>
             </div>
 
             {/* Tiny mono film-credit metadata */}
             <div className="col-span-2 md:order-2 md:flex-1 min-w-0 font-mono tabular-nums text-[10px] sm:text-[11px] tracking-wider text-[var(--mv-muted)]">
-              {isRealSupabaseUser() && !hasLoadedLibrary ? (
+              {!hasLoadedLibrary ? (
                 <span className="inline-block h-3 w-48 rounded bg-black/[0.08] dark:bg-white/[0.1] animate-pulse align-middle" />
               ) : (
-                `${heroStats.movies} MOVIES · ${heroStats.shows} SHOWS · ${heroStats.books} BOOKS · ${heroStats.manga} MANGA`
+                `${heroStats.Movies} MOVIES · ${heroStats.Shows} SHOWS · ${heroStats.Books} BOOKS · ${heroStats.Manga} MANGA`
               )}
             </div>
           </div>
@@ -569,7 +576,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               </button>
             </div>
 
-            {isRealSupabaseUser() && !hasLoadedLibrary ? (
+            {trackingItems === null ? (
               <CinemaLoader context="home" fullPage={false} className="min-h-[128px] py-4" />
             ) : visibleTrackingItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--mv-border)] bg-[var(--mv-card)]/50 p-8 text-center">
@@ -999,7 +1006,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
           )}
 
           {/* 3. From Your Circle */}
-          {circleItems.length > 0 && (
+          {socialReady && circleItems.length > 0 && (
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -1097,7 +1104,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
             </div>
 
             <div className="mt-3 space-y-1">
-              {friendsActivityFeed.length > 0 ? (
+              {!socialReady || !hasLoadedLibrary ? <CinemaLoader context="friends" fullPage={false} /> : friendsActivityFeed.length > 0 ? (
                 friendsActivityFeed.map((activity) => (
                   <div
                     key={activity.id}
@@ -1156,7 +1163,7 @@ export default function Home({ onNavigate, onViewFriend, onOpenFusion, onOpenWra
               <Flame className="h-4 w-4 fill-current" />
               <span>Taste Fusion</span>
             </div>
-            {topFusionFriend ? (
+            {!socialReady || !hasLoadedLibrary ? <CinemaLoader context="fusion" fullPage={false} /> : topFusionFriend ? (
               <>
                 <h4 className="mt-2 text-sm font-bold tracking-[-0.04em] leading-[0.95] text-[var(--mv-text)] sm:text-base">
                   Compare taste with {topFusionFriend.name}

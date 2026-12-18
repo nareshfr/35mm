@@ -90,7 +90,7 @@ function formatProfilePath(friendId) {
 
 function syncBrowserUrl(
   page,
-  { friendId = null, wrapUserId = null, fusionFriendId = null } = {},
+  { friendId = null, wrapUserId = null, fusionFriendId = null, wrapPeriod = null } = {},
   { replace = false } = {}
 ) {
   if (typeof window === "undefined" || isPendingOAuthCallback()) return;
@@ -100,6 +100,7 @@ function syncBrowserUrl(
     targetPath = friendId ? formatProfilePath(friendId) : "/profile";
   } else if (page === "Wrap") {
     targetPath = wrapUserId ? `/wrap/${encodeURIComponent(String(wrapUserId).replace(/^@/, ""))}` : "/wrap";
+    if (wrapPeriod === "yearly") targetPath += "?period=yearly";
   } else if (page === "Taste Fusion") {
     targetPath = fusionFriendId && fusionFriendId !== "f1"
       ? `/fusion/${encodeURIComponent(String(fusionFriendId).replace(/^@/, ""))}`
@@ -113,7 +114,7 @@ function syncBrowserUrl(
   }
 
   const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  if (window.location.pathname !== targetPath) {
+  if (window.location.pathname !== targetPath.split("?")[0]) {
     if (replace) {
       window.history.replaceState(null, "", targetPath);
     } else {
@@ -125,6 +126,7 @@ function syncBrowserUrl(
 }
 
 export default function App() {
+  const [authReady, setAuthReady] = useState(false);
   const [initialRoute] = useState(() => parseInitialRoute());
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     if (typeof window !== "undefined") {
@@ -288,7 +290,7 @@ export default function App() {
         });
     }
 
-    const cleanupSupabase = initAuthListener();
+    const cleanupSupabase = initAuthListener(() => setAuthReady(true));
     const unsubAuth = subscribeAuth((session) => {
       const hasSession = Boolean(session) || sessionStorage.getItem("35mm-auth") === "true";
       setIsAuthenticated(hasSession);
@@ -344,10 +346,10 @@ export default function App() {
     syncBrowserUrl("Taste Fusion", { fusionFriendId: target });
   };
 
-  const handleOpenWrap = (userId) => {
+  const handleOpenWrap = (userId, wrapPeriod) => {
     setWrapUserId(userId || null);
     setActivePage("Wrap");
-    syncBrowserUrl("Wrap", { wrapUserId: userId || null });
+    syncBrowserUrl("Wrap", { wrapUserId: userId || null, wrapPeriod });
   };
 
   const handlePageChange = (page, params = {}) => {
@@ -378,6 +380,8 @@ export default function App() {
       handlePageChange("My Library");
     }
   };
+
+  if (!authReady) return <CinemaLoader label="Checking account…" />;
 
   // Login Page
   if (!isAuthenticated) {
@@ -428,6 +432,7 @@ export default function App() {
     Galaxy: <Galaxy initialGenre={galaxyGenre} onNavigate={handlePageChange} />,
     Profile: (
       <Profile
+        key={viewedFriendId || "own"}
         friendId={viewedFriendId}
         onBack={() => {
           setViewedFriendId(null);
@@ -442,6 +447,7 @@ export default function App() {
     ),
     "Taste Fusion": (
       <TasteFusion
+        key={fusionFriendId}
         initialFriendId={fusionFriendId}
         onBack={() => setActivePage("Friends")}
         onNavigate={handlePageChange}
@@ -450,6 +456,7 @@ export default function App() {
     ),
     Wrap: (
       <WrapStudio
+        key={`${wrapUserId || "own"}:${window.location.search}`}
         userId={wrapUserId}
         onBack={() => {
           if (wrapUserId) {

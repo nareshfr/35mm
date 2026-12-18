@@ -58,10 +58,10 @@ const NAV_ROUTES = [
     label: "Friends",
   },
   {
-    patterns: ["2026 wrap", "wrap studio", "year in review", "wrap"],
+    patterns: ["wrap studio", "year in review", "wrap"],
     page: "Wrap",
     targetNavId: "profile",
-    label: "2026 Wrap",
+    label: "Wrap Studio",
   },
   {
     patterns: ["my profile", "profile"],
@@ -84,7 +84,7 @@ const PAGE_ID_TO_ROUTE = {
   galaxy: { page: "Galaxy", navId: "galaxy", label: "3D Galaxy" },
   fusion: { page: "Taste Fusion", navId: "fusion", label: "Taste Fusion" },
   profile: { page: "Profile", navId: "profile", label: "Profile" },
-  wrap: { page: "Wrap", navId: "profile", label: "2026 Wrap" },
+  wrap: { page: "Wrap", navId: "profile", label: "Wrap Studio" },
 };
 
 function normalizeCommandText(raw) {
@@ -707,7 +707,7 @@ function matchNavigationCommand(text) {
   const m = text.match(
     /^(?:open|go\s+to|show(?:\s+me)?|navigate\s+to|view|take\s+me\s+to)\s+(?:the\s+|my\s+)?(.+)$/i
   );
-  const candidate = (m ? m[1] : text).toLowerCase().trim();
+  const candidate = (m ? m[1] : text).toLowerCase().trim().replace(/^\d{4} wrap$/, "wrap");
 
   for (const route of NAV_ROUTES) {
     if (route.patterns.some((p) => candidate === p || (m && candidate.includes(p)))) {

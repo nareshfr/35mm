@@ -10,6 +10,7 @@
  * falls back to clean typographic cards so canvas.toDataURL() never throws.
  */
 
+import { MONTH_SHORT } from "./completionDate";
 import { canvasToPngBlob, shareStoryCanvas } from "./shareStoryCanvas";
 
 /**
@@ -125,20 +126,6 @@ function drawTypographicFallback(ctx, x, y, w, h, title, genre, accentColor, bgF
   ctx.restore();
 }
 
-const MONTH_SHORT_UPPER = [
-  "JAN",
-  "FEB",
-  "MAR",
-  "APR",
-  "MAY",
-  "JUN",
-  "JUL",
-  "AUG",
-  "SEP",
-  "OCT",
-  "NOV",
-  "DEC",
-];
 
 function getCollageColumns(count) {
   if (count <= 9) return 3;
@@ -227,9 +214,9 @@ export async function exportWrapStory({
     targetPosters.map((item) => loadCorsImage(item?.poster))
   );
 
-  const periodYear = wrapData.year || 2026;
+  const periodYear = wrapData.year;
   const shortYear = String(periodYear).slice(-2);
-  const monthNum = wrapData.month ? String(wrapData.month).padStart(2, "0") : "11";
+  const monthNum = String(wrapData.month).padStart(2, "0");
   const userHandle = wrapData.user?.handle || "@curator";
 
   // Grid coordinates calculator
@@ -273,9 +260,9 @@ export async function exportWrapStory({
     const amidstWidth = ctx.measureText("Amidst the ").width;
     ctx.fillStyle = "#F4F2EE";
     ctx.font = `italic 900 50px ${OBVIOUSLY_FONT}`;
-    ctx.fillText("2K26", MARGIN_X + amidstWidth + 8, TOP_Y);
+    ctx.fillText(String(periodYear), MARGIN_X + amidstWidth + 8, TOP_Y);
 
-    const line2 = wrapData.periodType === "monthly" ? "NOVEMBER ARCHIVE." : "FRAMES THAT STAYED.";
+    const line2 = wrapData.periodType === "monthly" ? `${wrapData.monthName.toUpperCase()} ARCHIVE.` : "FRAMES THAT STAYED.";
     ctx.fillStyle = "#F4F2EE";
     ctx.font = `700 72px ${SANS_FONT}`;
     ctx.fillText(line2, MARGIN_X, TOP_Y + 68);
@@ -283,7 +270,7 @@ export async function exportWrapStory({
     // Micro stamps row
     ctx.fillStyle = "rgba(244, 242, 238, 0.58)";
     ctx.font = `700 20px ${MONO_FONT}`;
-    ctx.fillText(`2K26 · ${monthNum}/${shortYear} · ${userHandle.toUpperCase()}`, MARGIN_X, TOP_Y + 162);
+    ctx.fillText(`${wrapData.periodType === "monthly" ? `${monthNum}/${shortYear}` : periodYear} · ${userHandle.toUpperCase()}`, MARGIN_X, TOP_Y + 162);
 
     ctx.textAlign = "right";
     ctx.font = `italic 900 26px ${OBVIOUSLY_FONT}`;
@@ -457,7 +444,7 @@ export async function exportWrapStory({
     ctx.textAlign = "right";
     ctx.fillStyle = "#F4F2EE";
     ctx.font = `italic 900 28px ${OBVIOUSLY_FONT}`;
-    ctx.fillText("2K26", 1080 - MARGIN_X, TOP_Y + 36);
+    ctx.fillText(String(periodYear), 1080 - MARGIN_X, TOP_Y + 36);
     ctx.fillStyle = "#FB7185";
     ctx.font = `700 18px ${MONO_FONT}`;
     ctx.fillText("→ 35MM", 1080 - MARGIN_X, TOP_Y + 76);
@@ -513,7 +500,7 @@ export async function exportWrapStory({
 
     ctx.fillStyle = "#FB7185";
     ctx.font = `700 20px ${MONO_FONT}`;
-    ctx.fillText(`${monthNum} / ${periodYear}`, MARGIN_X, footerY);
+    ctx.fillText(wrapData.periodType === "monthly" ? `${monthNum} / ${periodYear}` : String(periodYear), MARGIN_X, footerY);
 
     ctx.fillStyle = "#F4F2EE";
     ctx.font = `500 28px ${SANS_FONT}`;
@@ -532,7 +519,7 @@ export async function exportWrapStory({
   }
 
   // -------------------------------------------------------------
-  // TEMPLATE 3: FULL-ARCHIVE COLLAGE (Dynamic Poster Wall + 2026 Wrap Lockup)
+  // TEMPLATE 3: FULL-ARCHIVE COLLAGE (Dynamic Poster Wall + Wrap Lockup)
   // -------------------------------------------------------------
   else {
     ctx.fillStyle = "#08080A";
@@ -598,11 +585,11 @@ export async function exportWrapStory({
     ctx.fillStyle = bottomMelt;
     ctx.fillRect(0, fadeTop, 1080, WALL_BOTTOM + 24 - fadeTop);
 
-    // Lower ~26% Signature 2026 Wrap Lockup + Space Mono Micro-Credits
-    const monthIdx = Math.max(0, Math.min(11, (Number(wrapData.month) || 11) - 1));
+    // Lower ~26% Signature Wrap Lockup + Space Mono Micro-Credits
+    const monthIdx = wrapData.month - 1;
     const isMonthly = wrapData.periodType === "monthly";
     const lockupPeriod = isMonthly
-      ? `${MONTH_SHORT_UPPER[monthIdx] || "NOV"} ${periodYear}`
+      ? `${MONTH_SHORT[monthIdx].toUpperCase()} ${periodYear}`
       : String(periodYear);
 
     const yearPx = isMonthly ? 88 : 128;
@@ -657,7 +644,7 @@ export async function exportWrapStory({
   // TRIGGER NATIVE SHARE OR DIRECT DOWNLOAD
   // -------------------------------------------------------------
   try {
-    const safeTitle = (wrapData.periodLabel || "2026-wrap")
+    const safeTitle = (wrapData.periodLabel || "35mm-wrap")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-");
     const filename = `35mm-wrap-${safeTitle}-${template}.png`;

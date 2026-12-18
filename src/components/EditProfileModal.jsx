@@ -566,7 +566,7 @@ export default function EditProfileModal({ isOpen, user, onClose, onSave, onLogo
                 <div className="pr-3">
                   <div className="flex items-center gap-1.5 font-semibold text-[var(--mv-text)]">
                     <Film className="h-3.5 w-3.5 text-[var(--mv-muted)]" />
-                    <span>Public 2026 Wrap</span>
+                    <span>Public Wrap</span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-[var(--mv-muted)]">
                     Allow followers to view your yearly wrap reel and stats.

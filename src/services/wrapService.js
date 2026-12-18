@@ -7,9 +7,9 @@
 import { getLibrary } from "./libraryStore";
 import { getProfile } from "./socialService";
 import { isRealSupabaseUser, getSession } from "./authService";
-import { currentUser, friendsList, allMedia } from "../data/mockData";
+import { currentUser, friendsList } from "../data/mockData";
 import { resolveMediaPoster, isInvalidPoster } from "./posterHydration";
-import { parseDateParts } from "../utils/completionDate";
+import { getWrapDate } from "../utils/completionDate";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 
 /** @migration → `user_settings.wrap_public` column */
@@ -134,61 +134,6 @@ export function isFriendWrapPublic(friendOrId) {
 }
 
 /**
- * Deterministically distributes completed dates across 2026
- * Guarantees rich entries for November 2026 and throughout 2026.
- */
-function enrichWithDate(item, index) {
-  // Respect explicit "No date" cleared state when signed in or explicitly null
-  if (item.completedAt === null && item.completedPrecision === null && item.status === "Completed") {
-    return {
-      ...item,
-      completedAtDate: null,
-      completedYear: null,
-      completedMonth: null,
-      effectivePrecision: null,
-    };
-  }
-
-  if (item.completedAt) {
-    const parts = parseDateParts(item.completedAt);
-    if (parts) {
-      return {
-        ...item,
-        completedAtDate: new Date(parts.year, parts.month - 1, parts.day, 12, 0, 0),
-        completedYear: parts.year,
-        completedMonth: parts.month, // 1-12
-        effectivePrecision: item.completedPrecision || "day",
-        hasExplicitDate: true,
-      };
-    }
-  }
-
-  // Deterministic hash based on title + index (for legacy mock/un-dated items)
-  let hash = 0;
-  const str = (item.title || "") + String(index);
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  const abs = Math.abs(hash);
-
-  // Cluster: 45% in Nov 2026 (month index 10), rest distributed across Jan-Oct 2026
-  const isNov = abs % 10 < 5;
-  const month = isNov ? 10 : abs % 10;
-  const day = (abs % 27) + 1;
-  const date = new Date(2026, month, day, 12, 0, 0);
-
-  return {
-    ...item,
-    completedAtDate: date,
-    completedYear: 2026,
-    completedMonth: month + 1,
-    effectivePrecision: "day",
-    hasExplicitDate: false,
-  };
-}
-
-/**
  * Estimates consumption hours per medium
  */
 function estimateHours(item) {
@@ -216,8 +161,8 @@ const MONTH_NAMES = [
 export async function getWrapData({
   userId = null,
   periodType = "monthly",
-  year = 2026,
-  month = 11,
+  year = new Date().getFullYear(),
+  month = new Date().getMonth() + 1,
 } = {}) {
   const sessionUser = getSession()?.user;
   const realSupabase = isRealSupabaseUser();
@@ -243,33 +188,23 @@ export async function getWrapData({
   let isHiddenWrap = false;
 
   if (isOwn) {
-    try {
-      const [lib, ownProfile] = await Promise.all([
-        getLibrary(),
-        getProfile().catch(() => null),
-      ]);
-      rawItems = realSupabase
-        ? Array.isArray(lib)
-          ? lib
-          : []
-        : Array.isArray(lib) && lib.length > 0
-        ? lib
-        : allMedia;
-      if (ownProfile) {
-        ownProfileResolved = ownProfile;
-        targetUser = ownProfile;
-      } else if (sessionUser && !sessionUser.isGuest) {
-        targetUser = {
-          ...currentUser,
-          id: sessionUser.id,
-          name: sessionUser.name || sessionUser.username || "Curator",
-          handle: sessionUser.username ? `@${String(sessionUser.username).replace(/^@/, "")}` : undefined,
-          username: sessionUser.username ? `@${String(sessionUser.username).replace(/^@/, "")}` : undefined,
-          avatar: sessionUser.avatar || currentUser.avatar,
-        };
-      }
-    } catch {
-      rawItems = realSupabase ? [] : allMedia;
+    const [lib, ownProfile] = await Promise.all([
+      getLibrary({ requireLoaded: true }),
+      getProfile().catch(() => null),
+    ]);
+    rawItems = lib;
+    if (ownProfile) {
+      ownProfileResolved = ownProfile;
+      targetUser = ownProfile;
+    } else if (sessionUser && !sessionUser.isGuest) {
+      targetUser = {
+        ...currentUser,
+        id: sessionUser.id,
+        name: sessionUser.name || sessionUser.username || "Curator",
+        handle: sessionUser.username ? `@${String(sessionUser.username).replace(/^@/, "")}` : undefined,
+        username: sessionUser.username ? `@${String(sessionUser.username).replace(/^@/, "")}` : undefined,
+        avatar: sessionUser.avatar || currentUser.avatar,
+      };
     }
   } else {
     try {
@@ -283,14 +218,8 @@ export async function getWrapData({
         isHiddenWrap = found.wrapPublic === false || found.wrap_public === false;
         if (isLockedPrivate || isHiddenWrap) {
           rawItems = [];
-        } else if (found.isRealUser) {
-          rawItems = Array.isArray(found.library) ? found.library : [];
         } else {
-          rawItems = [
-            ...(Array.isArray(found.library) ? found.library : []),
-            ...(Array.isArray(found.favorites) ? found.favorites : []),
-            ...(Array.isArray(found.sharedFavorites) ? found.sharedFavorites : []),
-          ];
+          rawItems = found.library || (found.isRealUser ? [] : found.favorites || []);
         }
       } else if (realSupabase) {
         isHiddenWrap = true;
@@ -304,7 +233,8 @@ export async function getWrapData({
           isRealUser: true,
         };
       }
-    } catch {
+    } catch (error) {
+      if (realSupabase) throw error;
       const found = friendsList.find(
         (f) =>
           f.id === userId ||
@@ -318,71 +248,18 @@ export async function getWrapData({
         rawItems = isLockedPrivate || isHiddenWrap ? [] : (found.library || found.favorites || []);
       }
     }
-
-    if (
-      rawItems.length === 0 &&
-      !realSupabase &&
-      !targetUser?.isRealUser &&
-      !isLockedPrivate &&
-      !isHiddenWrap
-    ) {
-      rawItems = allMedia.slice(0, 8);
-    }
   }
 
-  // Enrich items with deterministic completed dates
-  const enriched = rawItems.map((item, idx) => enrichWithDate(item, idx));
-
-  // Filter by period respecting completion precision ('day' | 'month' | 'year')
-  const targetYear = Number(year) || 2026;
-  const targetMonthIndex = (Number(month) || 11) - 1; // 0-indexed
-  const targetMonth = targetMonthIndex + 1; // 1-indexed
-
-  let periodItems = [];
-  if (periodType === "monthly") {
-    // Monthly Wrap includes 'day' and 'month' items matching that month/year (excludes 'year'-only items)
-    periodItems = enriched.filter((item) => {
-      if (!item.completedAtDate || !item.effectivePrecision) return false;
-      if (item.effectivePrecision === "year") return false;
-      return item.completedYear === targetYear && item.completedMonth === targetMonth;
-    });
-
-    // Demo-only safeguard for mock guest mode (never inject 'year'-only items or out-of-period explicit dates)
-    if (!realSupabase && !targetUser?.isRealUser && periodItems.length < 9) {
-      const existingIds = new Set(periodItems.map((i) => i.id || i.title));
-      const needed = 12 - periodItems.length;
-      const additional = enriched
-        .filter(
-          (i) =>
-            !existingIds.has(i.id || i.title) &&
-            !i.hasExplicitDate &&
-            i.effectivePrecision !== "year" &&
-            i.completedAtDate !== null
-        )
-        .slice(0, needed);
-      periodItems = [...periodItems, ...additional];
-    }
-  } else {
-    // Yearly Wrap includes 'day', 'month', and 'year' items matching that year
-    periodItems = enriched.filter((item) => {
-      if (!item.completedAtDate || !item.effectivePrecision) return false;
-      return item.completedYear === targetYear;
-    });
-
-    if (!realSupabase && !targetUser?.isRealUser && periodItems.length < 9) {
-      const existingIds = new Set(periodItems.map((i) => i.id || i.title));
-      const needed = 12 - periodItems.length;
-      const additional = enriched
-        .filter(
-          (i) =>
-            !existingIds.has(i.id || i.title) &&
-            !i.hasExplicitDate &&
-            i.completedAtDate !== null
-        )
-        .slice(0, needed);
-      periodItems = [...periodItems, ...additional];
-    }
-  }
+  const targetYear = Number(year);
+  const targetMonth = Number(month);
+  const targetMonthIndex = targetMonth - 1;
+  const loggedYears = new Set();
+  const periodItems = rawItems.filter((item) => {
+    const date = getWrapDate(item);
+    if (!date) return false;
+    loggedYears.add(date.year);
+    return date.year === targetYear && (periodType === "yearly" || date.month === targetMonth);
+  });
 
   // 1. Overall volume & hours
   const totalLogged = periodItems.length;
@@ -395,8 +272,6 @@ export async function getWrapData({
   const avgRatingNum =
     ratedItems.length > 0
       ? ratedItems.reduce((acc, i) => acc + Number(i.rating), 0) / ratedItems.length
-      : totalLogged > 0
-      ? 4.7
       : 0;
   const avgRating = avgRatingNum.toFixed(1);
 
@@ -419,8 +294,8 @@ export async function getWrapData({
   });
 
   const sortedGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]);
-  const topGenre = sortedGenres[0]?.[0] || (totalLogged > 0 ? "Sci-Fi" : "Cinema");
-  const topGenreCount = sortedGenres[0]?.[1] || (totalLogged > 0 ? Math.max(1, Math.round(totalLogged * 0.4)) : 0);
+  const topGenre = sortedGenres[0]?.[0] || "Cinema";
+  const topGenreCount = sortedGenres[0]?.[1] || 0;
   const topGenrePct = totalLogged > 0 ? Math.round((topGenreCount / totalLogged) * 100) : 0;
 
   // 4. Format breakdown
@@ -444,9 +319,9 @@ export async function getWrapData({
 
   // 5. ALL archived titles for this period (sorted by completion date desc, then rating desc, real hydrated posters)
   const sortedTitles = [...periodItems].sort((a, b) => {
-    const dateA = a.completedAtDate ? new Date(a.completedAtDate).getTime() : 0;
-    const dateB = b.completedAtDate ? new Date(b.completedAtDate).getTime() : 0;
-    if (dateB !== dateA) return dateB - dateA;
+    const dateA = String(a.completedAt);
+    const dateB = String(b.completedAt);
+    if (dateB !== dateA) return dateB.localeCompare(dateA);
     const rA = Number(a.rating || 0);
     const rB = Number(b.rating || 0);
     return rB - rA;
@@ -469,12 +344,12 @@ export async function getWrapData({
   );
 
   // 6. Highlight note
-  const monthName = MONTH_NAMES[targetMonthIndex] || "November";
+  const monthName = MONTH_NAMES[targetMonthIndex];
   let highlightNote = "";
   if (periodType === "monthly") {
     highlightNote = `${topGenre} led ${topGenrePct}% of your ${monthName} logs across ${totalLogged} titles.`;
   } else {
-    highlightNote = `Peak season in Autumn · Logged an estimated ${estimatedHours}h of storytelling in ${targetYear}.`;
+    highlightNote = `Logged an estimated ${estimatedHours}h of storytelling in ${targetYear}.`;
   }
 
   const periodLabel =
@@ -499,6 +374,8 @@ export async function getWrapData({
       tasteMatch: targetUser.tasteMatch ?? null,
     },
     periodType,
+    loggedYears: [...loggedYears],
+    monthName,
     year: targetYear,
     month: targetMonthIndex + 1,
     periodLabel,

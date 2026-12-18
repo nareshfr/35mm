@@ -621,7 +621,7 @@ export default function Library({ searchQuery = "" }) {
   const [completedViewMode, setCompletedViewMode] = useState("reel");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [traktResults, setTraktResults] = useState([]);
+  const [searchResult, setSearchResult] = useState(null);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 768 : false
   );
@@ -691,8 +691,6 @@ export default function Library({ searchQuery = "" }) {
   const effectiveSearchQuery =
     searchQuery.startsWith("/") || searchQuery.startsWith("@") ? "" : searchQuery;
   const trimmedGlobalQuery = effectiveSearchQuery.trim();
-  const [settledSearchKey, setSettledSearchKey] = useState("");
-  const [isStreamingSearch, setIsStreamingSearch] = useState(false);
 
   const searchCategoryHint =
     category === "Movies"
@@ -722,22 +720,18 @@ export default function Library({ searchQuery = "" }) {
         signal: controller.signal,
         onUpdate: (partial) => {
           if (active && !controller.signal.aborted && Array.isArray(partial)) {
-            setTraktResults(partial);
-            setIsStreamingSearch(true);
+            setSearchResult({ key: targetKey, items: partial, complete: false });
           }
         },
       })
         .then((results) => {
           if (active && !controller.signal.aborted) {
-            setTraktResults(Array.isArray(results) ? results : []);
-            setSettledSearchKey(targetKey);
-            setIsStreamingSearch(false);
+            setSearchResult({ key: targetKey, items: results || [], complete: true });
           }
         })
         .catch(() => {
           if (active && !controller.signal.aborted) {
-            setSettledSearchKey(targetKey);
-            setIsStreamingSearch(false);
+            setSearchResult({ key: targetKey, items: [], complete: true });
           }
         });
     }, 180);
@@ -749,13 +743,9 @@ export default function Library({ searchQuery = "" }) {
     };
   }, [trimmedGlobalQuery, searchCategoryHint]);
 
-  const isGlobalPending =
-    Boolean(currentSearchKey) && settledSearchKey !== currentSearchKey;
-  const isGlobalSearching = isGlobalPending || (Boolean(currentSearchKey) && isStreamingSearch);
-  const activeTraktResults =
-    trimmedGlobalQuery.length >= 2 && (!isGlobalPending || isStreamingSearch)
-      ? traktResults
-      : [];
+  const currentResult = searchResult?.key === currentSearchKey ? searchResult : null;
+  const isGlobalSearching = Boolean(currentSearchKey) && !currentResult?.complete;
+  const activeTraktResults = currentResult?.items || [];
 
   const libraryKeys = useMemo(() => {
     const keys = new Set();
@@ -849,12 +839,12 @@ export default function Library({ searchQuery = "" }) {
             <span>Import</span>
           </button>
 
-          <span className="text-xs text-[var(--mv-muted)] tabular-nums select-none">
+          {!isLoadingLibrary && <span className="text-xs text-[var(--mv-muted)] tabular-nums select-none">
             <span className="tabular-nums font-semibold tracking-[-0.04em] text-[var(--mv-text)]">
               {itemsForFormat.length}
             </span>{" "}
             {itemsForFormat.length === 1 ? "title" : "titles"}
-          </span>
+          </span>}
         </div>
       </div>
 

@@ -3,6 +3,8 @@
  * Uses string-based YYYY-MM-DD parsing to prevent UTC-to-local off-by-one shifts.
  */
 
+import { toDbStatus } from "./mediaStatus";
+
 const MONTH_SHORT = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -64,6 +66,16 @@ export function parseDateParts(dateValue) {
     month: parsed.getMonth() + 1,
     day: parsed.getDate(),
   };
+}
+
+/** The calendar period a finished library entry can contribute to Wrap. */
+export function getWrapDate(item) {
+  if (toDbStatus(item.status) !== "Completed") return null;
+  const parts = parseDateParts(item.completedAt);
+  if (!parts) return null;
+  const yearOnly = item.completedPrecision === "year" ||
+    (!item.completedPrecision && /^\d{4}$/.test(String(item.completedAt)));
+  return { ...parts, month: yearOnly ? null : parts.month };
 }
 
 /**

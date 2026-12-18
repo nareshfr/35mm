@@ -21,6 +21,7 @@ import { openMediaDetail } from "../services/mediaDetails";
 import { resolveMediaPoster, isInvalidPoster } from "../services/posterHydration";
 import { sanitizeImageUrl } from "../utils/sanitizeUrl";
 import BlendStoryModal from "../components/BlendStoryModal";
+import { toDbStatus } from "../utils/mediaStatus";
 import CinemaLoader from "../components/CinemaLoader";
 
 const EMPTY_OBJ = {};
@@ -109,6 +110,7 @@ export default function TasteFusion({
   const [viewerProfile, setViewerProfile] = useState(currentUser);
   const [hasLoadedData, setHasLoadedData] = useState(false);
   const [isHydratingFriend, setIsHydratingFriend] = useState(false);
+  const [dataError, setDataError] = useState(false);
   const [fusionResult, setFusionResult] = useState(null);
   const [showStoryModal, setShowStoryModal] = useState(false);
   const [viewMode, setViewMode] = useState("shelves"); // 'shelves' | 'ledger'
@@ -131,7 +133,6 @@ export default function TasteFusion({
   const tabsContainerRef = useRef(null);
   const hydratedProfilesRef = useRef(new Map());
   const selectedFriendIdRef = useRef(selectedFriendId);
-  const lastCompletedFusionKeyRef = useRef("");
   const inFlightFusionRef = useRef({ key: "", promise: null });
   const [hydratedFriend, setHydratedFriend] = useState(null);
 
@@ -143,7 +144,9 @@ export default function TasteFusion({
   useEffect(() => {
     let active = true;
 
+    let request = 0;
     async function loadData() {
+      const id = ++request;
       try {
         const realMode = isRealSupabaseUser();
         const [dir, lib, prof] = await Promise.all([
@@ -151,7 +154,7 @@ export default function TasteFusion({
           getLibrary(),
           getProfile().catch(() => null),
         ]);
-        if (!active) return;
+        if (!active || id !== request) return;
 
         if (prof) {
           setViewerProfile(prof);
@@ -195,7 +198,7 @@ export default function TasteFusion({
 
           if (realMode && (!candidate || candidate.isRealUser)) {
             const detailed = await getProfile(targetId).catch(() => null);
-            if (!active) return;
+            if (!active || id !== request) return;
             if (detailed && !detailed.isOwnProfile) {
               nextHydrated = detailed;
               hydratedProfilesRef.current.set(targetId, detailed);
@@ -216,6 +219,7 @@ export default function TasteFusion({
           }
         }
 
+        setDataError(false);
         setAllFriends(pool);
         setSelectedFriendId(resolvedTargetId);
         setHydratedFriend(nextHydrated);
@@ -223,14 +227,15 @@ export default function TasteFusion({
 
         const existingWatchlist = new Set(
           (lib || [])
-            .filter((m) => m.status === "Plan to Watch" || m.status === "Watchlist" || m.status === "Planned")
+            .filter((m) => toDbStatus(m.status) === "Planned")
             .map((m) => (m.title || "").toLowerCase().trim())
         );
         setAddedWatchlistIds(existingWatchlist);
       } catch (err) {
+        if (active && id === request) setDataError(true);
         console.warn("[TasteFusion] loadData failed:", err);
       } finally {
-        if (active) {
+        if (active && id === request) {
           setHasLoadedData(true);
         }
       }
@@ -240,19 +245,16 @@ export default function TasteFusion({
 
     const handleSocialUpdated = () => {
       hydratedProfilesRef.current.clear();
-      lastCompletedFusionKeyRef.current = "";
       inFlightFusionRef.current = { key: "", promise: null };
       loadData();
     };
     const unsubSocial = subscribeSocial(handleSocialUpdated);
-    const unsub = subscribeLibrary((updatedLib) => {
-      setUserLibrary(updatedLib || []);
-      const existingWatchlist = new Set(
-        (updatedLib || [])
-          .filter((m) => m.status === "Plan to Watch" || m.status === "Watchlist" || m.status === "Planned")
-          .map((m) => (m.title || "").toLowerCase().trim())
-      );
-      setAddedWatchlistIds(existingWatchlist);
+    const unsub = subscribeLibrary(async () => {
+      const items = await getLibrary();
+      if (!active) return;
+      setUserLibrary(items);
+      setAddedWatchlistIds(new Set(items.filter((item) => toDbStatus(item.status) === "Planned")
+        .map((item) => (item.title || "").toLowerCase().trim())));
     });
 
     return () => {
@@ -292,7 +294,9 @@ export default function TasteFusion({
   }, [allFriends, currentFriend]);
 
   const handleSelectFriend = async (nextId) => {
+    selectedFriendIdRef.current = nextId;
     setSelectedFriendId(nextId);
+    setIsHydratingFriend(false);
     if (!nextId) {
       setHydratedFriend(null);
       return;
@@ -310,12 +314,12 @@ export default function TasteFusion({
         if (prof && !prof.isOwnProfile) {
           hydratedProfilesRef.current.set(nextId, prof);
           if (prof.id) hydratedProfilesRef.current.set(prof.id, prof);
-          setHydratedFriend(prof);
+          if (selectedFriendIdRef.current === nextId) setHydratedFriend(prof);
         }
       } catch {
         // keep found
       } finally {
-        setIsHydratingFriend(false);
+        if (selectedFriendIdRef.current === nextId) setIsHydratingFriend(false);
       }
     } else {
       setHydratedFriend(null);
@@ -329,22 +333,20 @@ export default function TasteFusion({
       currentFriend.followStatus !== "accepted"
   );
 
-  // Deduplicated Taste Fusion computation (fires strictly once per friend selection/data change)
-  useEffect(() => {
-    if (!hasLoadedData || isHydratingFriend || !currentFriend || isLockedPrivate) {
-      return undefined;
-    }
-
+  const fusionKey = useMemo(() => {
     const uKey = userLibrary
       .map((i) => `${i.id || i.title}:${i.rating ?? ""}:${i.status || ""}`)
       .join("|");
-    const fLib = Array.isArray(currentFriend.library) ? currentFriend.library : [];
+    const fLib = Array.isArray(currentFriend?.library) ? currentFriend.library : [];
     const fKey = fLib
       .map((i) => `${i.id || i.title}:${i.rating ?? ""}:${i.status || ""}`)
       .join("|");
-    const fusionKey = `${currentFriend.id || currentFriend.handle || "f"}::${uKey}::${fKey}`;
+    return `${currentFriend?.id || currentFriend?.handle || "f"}::${uKey}::${fKey}`;
+  }, [userLibrary, currentFriend]);
 
-    if (lastCompletedFusionKeyRef.current === fusionKey) {
+  // Deduplicated Taste Fusion computation (fires strictly once per friend selection/data change)
+  useEffect(() => {
+    if (!hasLoadedData || isHydratingFriend || !currentFriend || isLockedPrivate) {
       return undefined;
     }
 
@@ -359,9 +361,8 @@ export default function TasteFusion({
 
     promise
       .then((res) => {
-        lastCompletedFusionKeyRef.current = fusionKey;
         if (active) {
-          setFusionResult(res);
+          setFusionResult({ key: fusionKey, data: res });
           setTonightPickIdx(0);
         }
       })
@@ -369,16 +370,17 @@ export default function TasteFusion({
         if (inFlightFusionRef.current.key === fusionKey) {
           inFlightFusionRef.current = { key: "", promise: null };
         }
+        if (active) setFusionResult({ key: fusionKey, error: true });
         console.warn("[TasteFusion] computeTasteFusion failed:", err);
       });
 
     return () => {
       active = false;
     };
-  }, [hasLoadedData, isHydratingFriend, userLibrary, currentFriend, isLockedPrivate]);
+  }, [hasLoadedData, isHydratingFriend, userLibrary, currentFriend, isLockedPrivate, fusionKey]);
 
   const effectiveFusionResult =
-    !currentFriend || isLockedPrivate ? null : fusionResult;
+    !currentFriend || isLockedPrivate || fusionResult?.key !== fusionKey ? null : fusionResult.data;
   const friendFirstName = currentFriend?.name?.split(" ")[0] || "Friend";
   const friendHandle = String(
     currentFriend?.handle || currentFriend?.username || "user"
@@ -755,6 +757,13 @@ export default function TasteFusion({
     posterOverrides[tonightPickTitleKey] || tonightPick?.poster
   );
 
+  if (dataError || (fusionResult?.key === fusionKey && fusionResult.error && !isLockedPrivate)) {
+    return <p role="alert" className="py-12 text-center">Taste Fusion couldn’t load this comparison.</p>;
+  }
+  if (!hasLoadedData || isHydratingFriend || (currentFriend && !isLockedPrivate && !effectiveFusionResult && !isInsufficientData)) {
+    return <CinemaLoader context="fusion" />;
+  }
+
   return (
     <div className="max-w-6xl mx-auto px-4 md:px-8 overflow-x-clip w-full space-y-6 sm:space-y-8 font-sans text-[var(--mv-text)] select-none pb-32 md:pb-12">
       {/* Top Action Row */}
@@ -789,9 +798,6 @@ export default function TasteFusion({
           <span>Share Story</span>
         </button>
       </div>
-
-      {/* Loading State */}
-      {!hasLoadedData && <CinemaLoader context="fusion" />}
 
       {/* Empty State: Real user with 0 friends */}
       {hasLoadedData && !currentFriend && (

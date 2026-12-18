@@ -6,6 +6,7 @@
  * - Guest demo users: persisted locally under `35mm_library` in `localStorage`
  */
 
+import { toDbStatus } from "../utils/mediaStatus";
 import { allMedia } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
@@ -109,21 +110,6 @@ function extractRawId(mediaKey, mediaType) {
     return mediaKey.slice(prefix.length);
   }
   return String(mediaKey || "");
-}
-
-function toDbStatus(uiStatus) {
-  const s = String(uiStatus || "").toLowerCase().replace(/[\s_-]+/g, "");
-  if (s === "completed" || s === "watched" || s === "finished") return "Completed";
-  if (
-    s === "currentlywatching" ||
-    s === "currentlyreading" ||
-    s === "inprogress" ||
-    s === "watching" ||
-    s === "reading"
-  ) {
-    return "In Progress";
-  }
-  return "Planned";
 }
 
 function toUiStatus(dbStatus, mediaType) {
@@ -611,17 +597,18 @@ export function mapDbRowToUiItem(row) {
 // Supabase Fetch & Optimistic Sync Wrappers
 // ---------------------------------------------------------------------------
 
-async function fetchSupabaseLibrary(userId, force = false) {
+async function fetchSupabaseLibrary(userId) {
   if (!userId || !supabase) return [];
-  if (!force && sbCache.userId === userId && Array.isArray(sbCache.items)) {
+  if (sbCache.userId === userId && Array.isArray(sbCache.items)) {
     return sbCache.items;
   }
-  if (!force && sbCache.userId === userId && sbCache.promise) {
+  if (sbCache.userId === userId && sbCache.promise) {
     return sbCache.promise;
   }
 
+  if (sbCache.userId !== userId) resetSupabaseCache();
   sbCache.userId = userId;
-  sbCache.promise = (async () => {
+  const pending = (async () => {
     try {
       const { data, error } = await supabase
         .from("library_items")
@@ -632,29 +619,31 @@ async function fetchSupabaseLibrary(userId, force = false) {
       if (error) {
         console.error("[libraryStore] Supabase fetch error:", error);
         emitToast("Could not load cloud library", error.message || "Check connection");
-        return Array.isArray(sbCache.items) ? sbCache.items : [];
+        return null;
       }
 
       const mapped = (data || []).map(mapDbRowToUiItem);
-      sbCache.items = mapped;
+      if (sbCache.promise === pending) sbCache.items = mapped;
       return mapped;
     } catch (err) {
       console.error("[libraryStore] Unexpected Supabase fetch error:", err);
       emitToast("Could not load cloud library", err?.message || "Unexpected error");
-      return Array.isArray(sbCache.items) ? sbCache.items : [];
-    } finally {
-      sbCache.promise = null;
+      return null;
     }
   })();
-
-  return sbCache.promise;
+  sbCache.promise = pending;
+  try {
+    return await pending;
+  } finally {
+    if (sbCache.promise === pending) sbCache.promise = null;
+  }
 }
 
 async function ensureSupabaseItems(userId) {
   if (sbCache.userId === userId && Array.isArray(sbCache.items)) {
     return sbCache.items;
   }
-  return fetchSupabaseLibrary(userId);
+  return (await fetchSupabaseLibrary(userId)) || [];
 }
 
 function syncUpsertToSupabase(userId, itemsToUpsert) {
@@ -921,10 +910,14 @@ export async function hydrateLibraryPosters() {
  * Fetch all items from the user's library.
  * @returns {Promise<Array>}
  */
-export async function getLibrary() {
+export async function getLibrary({ requireLoaded = false } = {}) {
   const uid = getActiveUserId();
   if (uid) {
     const items = await fetchSupabaseLibrary(uid);
+    if (items === null) {
+      if (requireLoaded) throw new Error("Could not load cloud library");
+      return [];
+    }
     hydrateLibraryPosters().catch(() => {});
     return items;
   }

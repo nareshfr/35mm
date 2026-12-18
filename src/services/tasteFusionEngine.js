@@ -16,7 +16,7 @@ import {
   setCachedCanonicalMatch,
 } from "./tasteMatchService";
 import { TRAKT_CATALOG } from "../lib/trakt";
-import { buildGalaxyGraph } from "../utils/galaxyGraph";
+import { buildGalaxyGraph, isGalaxyItem } from "../utils/galaxyGraph";
 
 export const PYTHON_API_URL = (
   import.meta.env?.VITE_PYTHON_API_URL || ""
@@ -574,7 +574,7 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
  * falling back silently to deterministic local `buildGalaxyGraph`.
  */
 export async function fetchGalaxyGraph(items = []) {
-  const list = Array.isArray(items) ? items : [];
+  const list = Array.isArray(items) ? items.filter(isGalaxyItem) : [];
   if (list.length === 0) {
     return { nodes: [], links: [], genreClusters: [] };
   }
