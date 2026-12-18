@@ -10,6 +10,7 @@
  * Backend-ready: TODO: Replace with REST GET /api/media/:type/:id
  */
 
+import { rememberTitle } from "./tasteMetadata";
 import { getLibraryItem } from "./libraryStore";
 import { allMedia, featuredHighlight } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
@@ -369,7 +370,7 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
   }
 
   try {
-    let data = await fetchTmdbJson(`/${endpoint}/${tmdbId}`, { append_to_response: "videos,credits" });
+    let data = await fetchTmdbJson(`/${endpoint}/${tmdbId}`, { append_to_response: "videos,credits,keywords" });
     if (!data) {
       // Fallback: direct credits endpoint
       const creditsData = await fetchTmdbJson(`/${endpoint}/${tmdbId}/credits`);
@@ -421,6 +422,7 @@ async function fetchTmdbTrailerAndCredits(tmdbId, category = "Movies") {
     }
 
     const result = {
+      ...rememberTitle(`/${endpoint}/${tmdbId}`, data),
       trailerId: trailerVideo?.key || null,
       runtime: data.runtime
         ? `${Math.floor(data.runtime / 60)}h ${data.runtime % 60}m`
@@ -632,6 +634,7 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
 
   const creators = isReading
     ? resolvedAuthors
+    : liveTmdb?.creators?.length ? liveTmdb.creators
     : localEnriched?.creators ||
       liveTmdb?.directors ||
       localEnriched?.directors ||
@@ -655,6 +658,9 @@ export async function getMediaDetails(idOrCandidate, typeHint = null) {
     ...candidate,
     id: userItem?.id || candidate.id || `title-${Date.now()}`,
     tmdbId: tmdbId || null,
+    originalLanguage: liveTmdb?.originalLanguage || candidate.originalLanguage || userItem?.originalLanguage,
+    originCountries: liveTmdb?.originCountries || candidate.originCountries || userItem?.originCountries,
+    keywords: liveTmdb?.keywords || candidate.keywords || userItem?.keywords,
     title,
     category,
     year: candidate.year || userItem?.year || liveReading?.year || new Date().getFullYear(),

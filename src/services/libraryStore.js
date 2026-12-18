@@ -6,6 +6,7 @@
  * - Guest demo users: persisted locally under `35mm_library` in `localStorage`
  */
 
+import { tmdbIdOf } from "../utils/tasteComparison.js";
 import { toDbStatus } from "../utils/mediaStatus";
 import { allMedia } from "../data/mockData";
 import { POSTER_MAP } from "../lib/trakt";
@@ -442,6 +443,17 @@ function formatProgressDisplay(mediaType, dbStatus, cur, total, watchedEpisodes 
   return { progress, progressPct: pct };
 }
 
+// Keep public catalog attributes separate from user ratings and notes.
+function tasteMetadata(item) {
+  return {
+    tmdbId: tmdbIdOf(item) || null,
+    originalLanguage: item.originalLanguage || item.original_language || null,
+    originCountries: item.originCountries || item.origin_country || [],
+    creators: item.creators?.length ? item.creators : item.authors || item.directors || [],
+    keywords: item.keywords || [],
+  };
+}
+
 function mapUiItemToDbRow(userId, item) {
   const media_type = normalizeMediaType(item.category, item.mediaType);
   const media_key = computeMediaKey({ ...item, category: media_type });
@@ -482,6 +494,7 @@ function mapUiItemToDbRow(userId, item) {
     user_id: userId,
     media_key,
     media_type,
+    taste_metadata: tasteMetadata(item),
     title: item.title || "Untitled",
     year,
     poster_url: item.poster || item.poster_url || null,
@@ -506,8 +519,9 @@ export function mapDbRowToUiItem(row) {
   // Enrich auxiliary metadata (tmdbId, slug, backdrop, description) if known in local catalog
   const base = allMedia.find(
     (m) =>
-      m.id === id ||
-      (m.title && row.title && m.title.toLowerCase() === row.title.toLowerCase())
+      m.category === mediaType && (m.id === id ||
+      (m.title && row.title && m.title.toLowerCase() === row.title.toLowerCase() &&
+        (!m.year || !row.year || Number(m.year) === Number(row.year))))
   );
 
   const cur = typeof row.progress_current === "number" ? row.progress_current : 0;
@@ -551,7 +565,8 @@ export function mapDbRowToUiItem(row) {
     id,
     mediaKey: row.media_key,
     traktId: base?.traktId ?? null,
-    tmdbId: base?.tmdbId ?? null,
+    ...tasteMetadata(row.taste_metadata || {}),
+    tmdbId: Number(tmdbIdOf(row) || row.taste_metadata?.tmdbId || base?.tmdbId) || null,
     slug: base?.slug ?? null,
     title: row.title,
     category: mediaType,
@@ -646,19 +661,31 @@ async function ensureSupabaseItems(userId) {
   return (await fetchSupabaseLibrary(userId)) || [];
 }
 
+let hasTasteMetadataColumn = true;
+async function upsertLibraryRows(rows, select = false) {
+  const save = batch => {
+    const query = supabase.from("library_items").upsert(batch, { onConflict: "user_id,media_key" });
+    return select ? query.select() : query;
+  };
+  const legacyRows = () => rows.map(({ taste_metadata: _metadata, ...row }) => row);
+  if (!hasTasteMetadataColumn) return save(legacyRows());
+  const result = await save(rows);
+  if (result.error?.message?.includes("taste_metadata") && ["42703", "PGRST204"].includes(result.error.code)) {
+    hasTasteMetadataColumn = false;
+    return save(legacyRows());
+  }
+  return result;
+}
+
 function syncUpsertToSupabase(userId, itemsToUpsert) {
   if (!userId || !supabase || !itemsToUpsert?.length) return;
   const rows = itemsToUpsert.map((item) => mapUiItemToDbRow(userId, item));
 
-  supabase
-    .from("library_items")
-    .upsert(rows, { onConflict: "user_id,media_key" })
+  upsertLibraryRows(rows)
     .then(async ({ error }) => {
       if (error && (error.code === "42703" || String(error.message || "").includes("completed_precision"))) {
         const stripped = rows.map(({ completed_precision: _ignored, ...rest }) => rest);
-        const { error: retryErr } = await supabase
-          .from("library_items")
-          .upsert(stripped, { onConflict: "user_id,media_key" });
+        const { error: retryErr } = await upsertLibraryRows(stripped);
         if (retryErr) {
           console.error("[libraryStore] Supabase upsert error:", retryErr);
           emitToast("Sync error", retryErr.message || "Failed to save change to cloud");
@@ -816,12 +843,13 @@ function normalizeToLibraryItem(input, status) {
     id,
     mediaKey: computeMediaKey({ ...input, id, category }),
     traktId: input.traktId ?? null,
+    ...tasteMetadata(input),
     tmdbId: input.tmdbId ?? null,
     slug: input.slug ?? null,
     title: input.title,
     category,
     mediaType: input.mediaType || (category === "Shows" ? "show" : "movie"),
-    year: input.year || new Date().getFullYear(),
+    year: input.year || null,
     rating: resolvedRating,
     ratingDisplay: input.ratingDisplay || input.ratingRaw || null,
     status,
@@ -938,10 +966,7 @@ export async function seedSampleLibrary() {
   }
 
   const rows = allMedia.map((item) => mapUiItemToDbRow(uid, item));
-  const { data, error } = await supabase
-    .from("library_items")
-    .upsert(rows, { onConflict: "user_id,media_key" })
-    .select();
+  const { data, error } = await upsertLibraryRows(rows, true);
 
   if (error) {
     console.error("[libraryStore] Seed sample titles failed:", error);
@@ -1031,7 +1056,7 @@ export async function addWatchlistItems(items = []) {
 
   for (const rawItem of items) {
     const idx = findMatchingIndex(updated, rawItem);
-    const normalized = normalizeToLibraryItem(rawItem, "Planned");
+    const normalized = normalizeToLibraryItem({ ...rawItem, rating: null, favorite: false }, "Planned");
 
     let saved;
     if (idx >= 0) {

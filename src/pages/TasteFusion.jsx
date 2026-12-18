@@ -86,6 +86,44 @@ function PosterThumbnail({ src, alt, title, item, className = "" }) {
   );
 }
 
+function languageNames(codes) {
+  const names = new Intl.DisplayNames(["en"], { type: "language" });
+  return codes.map(code => {
+    try { return names.of(code) || code; } catch { return code; }
+  }).join(", ");
+}
+
+function MatchEvidence({ evidence, friendName }) {
+  const { sharedTitleCount, sharedRatingCount, sharedFavoriteCount, avgRatingDelta,
+    titleCounts, topLanguages, languageCounts, confidence, signals } = evidence;
+  return (
+    <details className="max-w-md text-xs leading-relaxed text-[var(--mv-muted)]">
+      <summary className="cursor-pointer w-fit py-1 hover:text-[var(--mv-text)]">
+        Why this match? · {confidence} confidence
+      </summary>
+      <div className="space-y-1 py-2">
+        <p>Compared {titleCounts[0]} of your titles with {titleCounts[1]} of {friendName}’s. Watchlists are excluded.</p>
+        <p>{sharedTitleCount
+          ? `${sharedTitleCount} in common · ${sharedFavoriteCount} shared favorites · ${sharedRatingCount} rated by both`
+          : "No shared titles yet. The estimate comes from patterns across your libraries."}
+          {sharedRatingCount > 0 && ` · ${avgRatingDelta} average gap`}</p>
+        {signals.languages != null ? (
+          <>
+            {signals.languages === 0 && signals.genres > 0 && (
+              <p>You share some genres, but none of the known original languages overlap.</p>
+            )}
+            <p className="font-medium text-[var(--mv-text)]">Top original languages</p>
+            <p>You · {languageNames(topLanguages[0])} ({languageCounts[0]} titles)<br />
+              {friendName} · {languageNames(topLanguages[1])} ({languageCounts[1]} titles)</p>
+          </>
+        ) : <p>Too little language data to compare.</p>}
+        <p>Shared ratings and favorites carry the most weight when available. We also compare genre combinations,
+          languages, countries, themes, creators, formats and release decades.</p>
+      </div>
+    </details>
+  );
+}
+
 export default function TasteFusion({
   initialFriendId = "f1",
   onBack,
@@ -334,14 +372,10 @@ export default function TasteFusion({
   );
 
   const fusionKey = useMemo(() => {
-    const uKey = userLibrary
-      .map((i) => `${i.id || i.title}:${i.rating ?? ""}:${i.status || ""}`)
-      .join("|");
-    const fLib = Array.isArray(currentFriend?.library) ? currentFriend.library : [];
-    const fKey = fLib
-      .map((i) => `${i.id || i.title}:${i.rating ?? ""}:${i.status || ""}`)
-      .join("|");
-    return `${currentFriend?.id || currentFriend?.handle || "f"}::${uKey}::${fKey}`;
+    const fields = i => [i.mediaKey, i.id, i.title, i.year, i.category, i.status, i.rating, i.favorite,
+      i.genres, i.originalLanguage, i.originCountries, i.keywords, i.creators, i.tmdbId];
+    return JSON.stringify([currentFriend?.id, userLibrary.map(fields),
+      (currentFriend?.library || currentFriend?.favorites || []).map(fields)]);
   }, [userLibrary, currentFriend]);
 
   // Deduplicated Taste Fusion computation (fires strictly once per friend selection/data change)
@@ -473,26 +507,20 @@ export default function TasteFusion({
   }, [mutualFavorites, biggestDisagreements, posterOverrides]);
 
   const sharedCount = Number(explainability?.sharedTitleCount ?? sharedItemsPool.length ?? 0);
-  const topSharedTitle = sharedItemsPool[0]?.title || "";
+  const topSharedTitle = mutualFavorites[0]?.title || "";
 
   const formatStatsOnly = useMemo(() => {
     const parts = [];
-    if (formatMatches.Movies) parts.push(`MOV ${formatMatches.Movies}%`);
-    if (formatMatches.Shows) parts.push(`TV ${formatMatches.Shows}%`);
-    if (formatMatches.Books) parts.push(`BKS ${formatMatches.Books}%`);
-    if (formatMatches.Manga) parts.push(`MNG ${formatMatches.Manga}%`);
+    if (formatMatches.Movies != null) parts.push(`MOV ${formatMatches.Movies}%`);
+    if (formatMatches.Shows != null) parts.push(`TV ${formatMatches.Shows}%`);
+    if (formatMatches.Books != null) parts.push(`BKS ${formatMatches.Books}%`);
+    if (formatMatches.Manga != null) parts.push(`MNG ${formatMatches.Manga}%`);
     return parts.join(" · ");
   }, [formatMatches]);
 
-  const activeFormatStatLine = useMemo(() => {
-    const parts = [];
-    if (formatMatches.Movies) parts.push(`MOV ${formatMatches.Movies}%`);
-    if (formatMatches.Shows) parts.push(`TV ${formatMatches.Shows}%`);
-    if (formatMatches.Books) parts.push(`BKS ${formatMatches.Books}%`);
-    if (formatMatches.Manga) parts.push(`MNG ${formatMatches.Manga}%`);
-    if (sharedCount > 0) parts.push(`${sharedCount} SHARED`);
-    return parts.join(" · ");
-  }, [formatMatches, sharedCount]);
+  const activeFormatStatLine = [
+    formatStatsOnly, sharedCount > 0 && `${sharedCount} SHARED`,
+  ].filter(Boolean).join(" · ");
 
   const storySharedStills = useMemo(() => {
     if (sharedItemsPool.length > 0) {
@@ -666,7 +694,7 @@ export default function TasteFusion({
         list.push({
           ...item,
           mixType: "watchTogether",
-          vibe: `${item.fusionFitPct || 89}% Taste Overlap`,
+          vibe: `${item.fusionFitPct ?? 0}% Taste Overlap`,
           userRatingVal: null,
           friendRatingVal: null,
         });
@@ -972,6 +1000,9 @@ export default function TasteFusion({
               </p>
             )}
 
+            {explainability.confidence && (
+              <MatchEvidence evidence={explainability} friendName={friendFirstName} />
+            )}
             {activeFormatStatLine && (
               <div className="font-space-mono text-[11px] uppercase tracking-wider tabular-nums text-[var(--mv-muted)] opacity-80">
                 {activeFormatStatLine}
@@ -1028,7 +1059,7 @@ export default function TasteFusion({
 
                     <div className="mt-2">
                       <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-[var(--mv-accent)]/15 text-[var(--mv-accent-deep)] tabular-nums">
-                        {tonightPick.fusionFitPct || 89}% fit
+                        {tonightPick.fusionFitPct ?? 0}% fit
                       </span>
                     </div>
                   </div>
@@ -1078,7 +1109,7 @@ export default function TasteFusion({
           <p className="text-sm text-[var(--mv-muted)] max-w-md mx-auto leading-relaxed">
             {userHasZeroTitles
               ? `Log at least 1 title in your archive to unlock Taste Fusion with @${friendHandle}.`
-              : `@${friendHandle} hasn't logged any titles yet — nothing to compare yet.`}
+              : "Both people need a completed or in-progress title. Watchlist entries don’t count."}
           </p>
           {userHasZeroTitles && (
             <button
@@ -1213,7 +1244,7 @@ export default function TasteFusion({
                             {item.title}
                           </h4>
                           <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] tabular-nums text-[var(--mv-accent-deep)] font-medium">
-                            {item.fusionFitPct || 89}% fit
+                            {item.fusionFitPct ?? 0}% fit
                           </p>
                         </div>
                       </div>

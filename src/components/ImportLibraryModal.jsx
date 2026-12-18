@@ -170,6 +170,7 @@ async function resolveNetflixShowEntry(item, signal) {
   return {
     ...(best || {}),
     ...item,
+    rating: item.rating ?? null,
     tmdbId: details?.tmdbId || best?.tmdbId || item.tmdbId || null,
     year: item.year || details?.year || best?.year || null,
     poster: details?.poster || best?.poster || best?.poster_url || item.poster || "",

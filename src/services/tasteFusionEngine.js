@@ -1,11 +1,5 @@
-/**
- * Taste Fusion Engine for 35mm
- *
- * Clean, deterministic calculation of taste compatibility between two media profiles.
- * Backed by normalized genre vector cosine similarity, per-format weighting,
- * and automated recommendation scoring.
- */
-
+import { compareTaste, formatOf, formats, tasteItems, tmdbIdOf } from "../utils/tasteComparison.js";
+import { enrichComparison, withTasteMetadata } from "./tasteMetadata";
 import { allMedia } from "../data/mockData";
 import { getLibrary } from "./libraryStore";
 import {
@@ -54,6 +48,12 @@ function serializeItemForEngine(item) {
   return {
     id: item.id ?? item.mediaKey ?? item.slug ?? item.title,
     title: item.title || "",
+    mediaKey: item.mediaKey || item.media_key,
+    tmdbId: tmdbIdOf(item) || null,
+    originalLanguage: item.originalLanguage || item.original_language,
+    originCountries: item.originCountries || item.origin_country || item.originCountry,
+    keywords: item.keywords,
+    creators: item.creators?.length ? item.creators : item.directors || item.authors || item.author,
     category: item.category || null,
     mediaType: item.mediaType || null,
     genres: Array.isArray(item.genres) ? item.genres : [],
@@ -88,7 +88,7 @@ function extractGenreWeights(items = []) {
       ? item.genres
       : item.genre
         ? [item.genre]
-        : ["Cinema"];
+        : [];
 
     rawGenres.forEach((g) => {
       const canonical = normalizeGenre(g);
@@ -111,27 +111,6 @@ function blendTasteDNA(baseWeights, tasteDNA = []) {
     });
   }
   return blended;
-}
-
-/**
- * Compute Cosine Similarity between two sparse genre vectors.
- * Returns value between 0.0 and 1.0.
- */
-function computeCosineSimilarity(vecA, vecB, genres) {
-  let dotProduct = 0;
-  let normA = 0;
-  let normB = 0;
-
-  genres.forEach((g) => {
-    const a = vecA[g] || 0;
-    const b = vecB[g] || 0;
-    dotProduct += a * b;
-    normA += a * a;
-    normB += b * b;
-  });
-
-  if (normA === 0 || normB === 0) return 0.5;
-  return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
 /**
@@ -167,27 +146,6 @@ function generateFusionArchetype(genre1, genre2) {
 }
 
 /**
- * Generate concise 1-line contrast insight
- */
-function generateContrastingInsight(friendName, genre, userWeight, friendWeight, userAvg, friendAvg) {
-  const firstName = friendName?.split(" ")[0] || "Friend";
-  const diff = (friendAvg - userAvg).toFixed(1);
-  if (Math.abs(diff) >= 0.3) {
-    if (diff > 0) {
-      return `${firstName} rates ${genre} +${diff}★ higher than you on average.`;
-    }
-    return `You rate ${genre} +${Math.abs(diff)}★ higher than ${firstName}.`;
-  }
-  if (friendWeight > userWeight * 1.5) {
-    return `${firstName} logs significantly more ${genre} titles than you.`;
-  }
-  if (userWeight > friendWeight * 1.5) {
-    return `You have deep logged affinity for ${genre} where ${firstName} is selective.`;
-  }
-  return `${genre} represents your most notable aesthetic divergence.`;
-}
-
-/**
  * Main calculation entrypoint: Compute Taste Fusion
  *
  * @param {Array} userLibrary - Current user's tracked library items
@@ -197,7 +155,7 @@ function generateContrastingInsight(friendName, genre, userWeight, friendWeight,
  */
 export async function computeTasteFusion(userLibrary = null, friendProfile = null, catalogPool = null) {
   // Resolve inputs
-  const resolvedUserLib = Array.isArray(userLibrary)
+  const rawUserLib = Array.isArray(userLibrary)
     ? userLibrary
     : await getLibrary();
 
@@ -221,17 +179,19 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   const viewerId = getTasteMatchViewerId();
 
   // Resolve friend's library items (real DB users strictly use their fetched `library_items`)
-  const friendItems = getFriendLibraryItems(friend);
+  const rawFriendLib = getFriendLibraryItems(friend);
+  const mine = tasteItems(rawUserLib);
+  const theirs = tasteItems(rawFriendLib);
+  if (mine.length && theirs.length) await enrichComparison(mine, theirs);
+  const resolvedUserLib = mine.map(withTasteMetadata);
+  const friendItems = theirs.map(withTasteMetadata);
 
   if (resolvedUserLib.length === 0 || friendItems.length === 0) {
     if (friend?.id) {
       setCachedCanonicalMatch({
         currentUserId: viewerId,
         otherUserId: friend.id,
-        myCount: resolvedUserLib.length,
-        otherCount: friendItems.length,
         score: null,
-        source: "local",
       });
     }
     return {
@@ -241,7 +201,7 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
       insufficientData: true,
       formatMatches: { Movies: null, Shows: null, Books: null, Manga: null },
       fusionArchetype: "Archive Pending",
-      plainLanguageSummary: "Log at least 1 title in both archives to compare taste.",
+      plainLanguageSummary: "Both people need a completed or in-progress title to compare taste.",
       radarData: [],
       alignmentBreakdown: {
         topSharedGenres: [],
@@ -256,39 +216,37 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
       },
       explainability: {
         sharedTitleCount: 0,
-        topSharedGenre: "Cinema",
-        avgRatingDelta: "0.0★",
-        formulaDescription:
-          "Calculated from your shared rating history, genre affinity vectors, and media formats.",
+        topSharedGenre: null,
+        avgRatingDelta: null,
       },
     };
   }
 
-  // Try Python scikit-learn engine first (1800ms timeout, silent fallback to local JS)
+  const canonicalMatch = computeCanonicalMatch(resolvedUserLib, friendItems);
+  const overallMatchPct = canonicalMatch.score;
+  const formatMatches = Object.fromEntries(formats.map(fmt => [
+    fmt, compareTaste(resolvedUserLib.filter(i => formatOf(i) === fmt),
+                      friendItems.filter(i => formatOf(i) === fmt)).score,
+  ]));
+  const evidence = canonicalMatch.evidence;
+  const plainLanguageSummary = evidence.sharedTitleCount
+    ? `${evidence.sharedTitleCount} titles in common, ${evidence.sharedRatingCount} rated by both.`
+    : "No shared titles yet. This estimate uses patterns across both libraries.";
+  setCachedCanonicalMatch({ currentUserId: viewerId, otherUserId: friend.id, score: overallMatchPct });
+
+  // Keep the displayed score independent of Python availability or deployment version.
   const remoteFusion = await postPythonEngine("/api/fusion", {
-    user_a_items: resolvedUserLib.map(serializeItemForEngine),
-    user_b_items: friendItems.map(serializeItemForEngine),
+    user_a_items: rawUserLib.map(withTasteMetadata).map(serializeItemForEngine),
+    user_b_items: rawFriendLib.map(withTasteMetadata).map(serializeItemForEngine),
     catalog_pool: resolvedCatalog.slice(0, 180).map(serializeItemForEngine),
     user_a_name: "You",
     user_b_name: friendName,
   });
 
-  if (remoteFusion && typeof remoteFusion.overallMatchPct === "number") {
-    if (friend?.id) {
-      setCachedCanonicalMatch({
-        currentUserId: viewerId,
-        otherUserId: friend.id,
-        myCount: resolvedUserLib.length,
-        otherCount: friendItems.length,
-        score: remoteFusion.insufficientData ? null : remoteFusion.overallMatchPct,
-        source: "python",
-      });
-    }
+  if (remoteFusion?.explainability?.signals && !remoteFusion.insufficientData) {
     return {
-      ...remoteFusion,
-      matchPct: remoteFusion.matchPct ?? remoteFusion.overallMatchPct,
-      insufficientData: Boolean(remoteFusion.insufficientData),
-      friend,
+      ...remoteFusion, friend, overallMatchPct, matchPct: overallMatchPct, formatMatches,
+      plainLanguageSummary, explainability: { ...remoteFusion.explainability, ...evidence },
     };
   }
 
@@ -323,8 +281,8 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   const maxF = Math.max(...top6List.map((i) => i.f), 1);
 
   const radarData = top6List.map(({ genre, u, f }) => {
-    const userScore = Math.min(100, Math.max(24, Math.round((u / maxU) * 98)));
-    const friendScore = Math.min(100, Math.max(22, Math.round((f / maxF) * 98)));
+    const userScore = Math.min(100, Math.max(0, Math.round((u / maxU) * 98)));
+    const friendScore = Math.min(100, Math.max(0, Math.round((f / maxF) * 98)));
     const delta = Math.abs(userScore - friendScore);
     return {
       genre,
@@ -334,33 +292,6 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     };
   });
 
-  // Canonical overall match score (zero artificial floors; matches Home / Friends / Profile)
-  const canonicalMatch = computeCanonicalMatch(resolvedUserLib, friendItems);
-  const overallMatchPct = canonicalMatch.score ?? 0;
-
-  // 2. Per-Format Compatibility (Movies, Shows, Books, Manga)
-  const formats = ["Movies", "Shows", "Books", "Manga"];
-  const formatMatches = {};
-
-  formats.forEach((fmt) => {
-    const uItems = resolvedUserLib.filter(
-      (m) => (m.category || "").toLowerCase() === fmt.toLowerCase()
-    );
-    const fItems = friendItems.filter(
-      (m) => (m.category || "").toLowerCase() === fmt.toLowerCase()
-    );
-
-    if (uItems.length === 0 || fItems.length === 0) {
-      formatMatches[fmt] = null; // UI displays "—"
-    } else {
-      const uFmtWeights = extractGenreWeights(uItems);
-      const fFmtWeights = extractGenreWeights(fItems);
-      const fmtGenres = Array.from(new Set([...Object.keys(uFmtWeights), ...Object.keys(fFmtWeights)]));
-      const fmtCosine = computeCosineSimilarity(uFmtWeights, fFmtWeights, fmtGenres);
-      formatMatches[fmt] = Math.min(98, Math.max(56, Math.round(fmtCosine * 96)));
-    }
-  });
-
   // 3. Joint Fusion Archetype
   const topGenre1 = top6Names[0] || "Cinema";
   const topGenre2 = top6Names[1] || "Drama";
@@ -368,14 +299,14 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
 
   // 4. Genre Alignment Breakdown
   // Strongest shared: lowest delta with high mutual scores
-  const sortedShared = [...radarData].sort((a, b) => {
+  const sortedShared = radarData.filter(g => g.userScore && g.friendScore).sort((a, b) => {
     const mutualA = (a.userScore + a.friendScore) - a.delta * 0.8;
     const mutualB = (b.userScore + b.friendScore) - b.delta * 0.8;
     return mutualB - mutualA;
   });
   const topSharedGenres = sortedShared.slice(0, 3).map((item) => ({
     ...item,
-    matchPct: Math.min(99, Math.round(100 - item.delta * 0.65)),
+    matchPct: 100 - item.delta,
   }));
 
   // Most divergent genre (strictly different from top shared genre)
@@ -384,31 +315,14 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     .filter((item) => (item.genre || "").toLowerCase() !== (primarySharedGenre || "").toLowerCase())
     .sort((a, b) => b.delta - a.delta);
 
-  const divergentCandidate =
-    divergentCandidates[0] ||
-    [...radarData].find((item) => (item.genre || "").toLowerCase() !== (primarySharedGenre || "").toLowerCase()) ||
-    { genre: "niche formats", userScore: 50, friendScore: 50, delta: 20 };
-
-  const userAvgForDivergent = 4.2;
-  const friendAvgForDivergent = divergentCandidate.friendScore > divergentCandidate.userScore ? 4.9 : 3.5;
-  const divergenceInsight = generateContrastingInsight(
-    friendName,
-    divergentCandidate.genre,
-    divergentCandidate.userScore,
-    divergentCandidate.friendScore,
-    userAvgForDivergent,
-    friendAvgForDivergent
-  );
-
-  const topDivergentGenre = {
-    ...divergentCandidate,
-    divergencePct: Math.max(38, Math.min(88, Math.round(50 + divergentCandidate.delta * 0.6))),
-    insight: divergenceInsight,
-  };
+  const divergentCandidate = divergentCandidates.find(g => g.delta > 0);
+  const topDivergentGenre = divergentCandidate ? {
+    ...divergentCandidate, divergencePct: divergentCandidate.delta,
+  } : null;
 
   // 5. Actionable Lists
-  const userLoggedTitles = new Set(resolvedUserLib.map((m) => (m.title || "").toLowerCase().trim()));
-  const friendLoggedTitles = new Set(friendItems.map((m) => (m.title || "").toLowerCase().trim()));
+  const userLoggedTitles = new Set(rawUserLib.map((m) => (m.title || "").toLowerCase().trim()));
+  const friendLoggedTitles = new Set(rawFriendLib.map((m) => (m.title || "").toLowerCase().trim()));
 
   // A. Watch Together: Unwatched by both, scored by combined genre affinity
   const watchTogetherCandidates = resolvedCatalog.filter((item) => {
@@ -417,32 +331,32 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   });
 
   const scoredWatchTogether = watchTogetherCandidates.map((item) => {
-    const itemGenres = (item.genres || [item.genre]).map(normalizeGenre);
+    const itemGenres = (item.genres || [item.genre]).filter(Boolean).map(normalizeGenre);
     let affinitySum = 0;
     itemGenres.forEach((g) => {
       const u = (userGenreWeights[g] || 0) / maxU;
       const f = (friendGenreWeights[g] || 0) / maxF;
-      affinitySum += (u + f) / 2;
+      affinitySum += Math.min(u, f);
     });
-    const avgAffinity = itemGenres.length > 0 ? affinitySum / itemGenres.length : 0.6;
-    const fusionFitPct = Math.min(99, Math.max(78, Math.round(76 + avgAffinity * 22)));
+    const avgAffinity = itemGenres.length > 0 ? affinitySum / itemGenres.length : 0;
+    const fusionFitPct = Math.min(100, Math.round(avgAffinity * 100));
     return {
       ...item,
       fusionFitPct,
     };
   });
   scoredWatchTogether.sort((a, b) => b.fusionFitPct - a.fusionFitPct);
-  const watchTogether = scoredWatchTogether.slice(0, 12);
+  const watchTogether = scoredWatchTogether.filter(item => item.fusionFitPct > 0).slice(0, 12);
 
   // B. Steal from Friend: High-rated items in friend's catalog user hasn't seen
   const stealCandidates = friendItems.filter((item) => {
     const t = (item.title || "").toLowerCase().trim();
-    return !userLoggedTitles.has(t);
+    return !userLoggedTitles.has(t) && item.rating > 0;
   });
   stealCandidates.sort((a, b) => (b.rating || 4.5) - (a.rating || 4.5));
   const stealFromFriend = stealCandidates.slice(0, 12).map((item) => ({
     ...item,
-    friendRating: (item.rating || 4.8).toFixed(1),
+    friendRating: Number(item.rating).toFixed(1),
   }));
 
   // C. You Love, Friend Hasn't Seen: High-rated items in user's library friend hasn't seen
@@ -457,41 +371,12 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
   }));
 
   // D. Shared DNA & Debates: Titles both users have logged
-  const mutualLogged = [];
-  resolvedUserLib.forEach((uItem) => {
-    const t = (uItem.title || "").toLowerCase().trim();
-    const fMatch = friendItems.find((f) => (f.title || "").toLowerCase().trim() === t);
-    if (fMatch) {
-      const userRating = Number((uItem.rating || 4.5).toFixed(1));
-      const friendRating = Number((fMatch.rating || 4.6).toFixed(1));
-      const delta = Math.abs(userRating - friendRating);
-      mutualLogged.push({
-        ...uItem,
-        userRating,
-        friendRating,
-        delta: Number(delta.toFixed(1)),
-      });
-    }
-  });
-
-  // If mock overlap is small, supply realistic sample items from friend's shared favorites (Guest/mock only)
-  if (!friend.isRealUser && mutualLogged.length < 3 && Array.isArray(friend.sharedFavorites)) {
-    friend.sharedFavorites.forEach((fav) => {
-      const t = (fav.title || "").toLowerCase().trim();
-      if (!mutualLogged.some((m) => (m.title || "").toLowerCase().trim() === t)) {
-        mutualLogged.push({
-          id: `fav-${t.replace(/\s+/g, "-")}`,
-          title: fav.title,
-          category: fav.category || "Movies",
-          year: fav.year || 2022,
-          poster: fav.poster,
-          userRating: 4.8,
-          friendRating: fav.rating || 4.9,
-          delta: 0.1,
-        });
-      }
-    });
-  }
+  const mutualLogged = canonicalMatch.pairs
+    .filter(([a,b]) => a.rating > 0 && b.rating > 0)
+    .map(([a,b]) => ({
+      ...a, userRating: Number(a.rating), friendRating: Number(b.rating),
+      delta: Number(Math.abs(a.rating - b.rating).toFixed(1)),
+    }));
 
   // Split into Mutual Favorites (both high, delta low) vs Debates (strictly delta >= 0.5)
   const mutualFavorites = mutualLogged
@@ -513,37 +398,7 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     .sort((a, b) => b.delta - a.delta)
     .slice(0, 12);
 
-  // 6. Explainability Payload
-  const avgRatingDelta = mutualLogged.length > 0
-    ? (mutualLogged.reduce((acc, m) => acc + m.delta, 0) / mutualLogged.length).toFixed(1)
-    : "0.3";
-
-  // 6. Plain-language human summary (zero jargon, guaranteed distinct genres)
-  const sharedGenreStr = (topSharedGenres[0]?.genre || "cinema").toLowerCase();
-  let divergentGenreStr = (topDivergentGenre?.genre || "contrasting themes").toLowerCase();
-  if (divergentGenreStr === sharedGenreStr) {
-    divergentGenreStr = (sortedShared[1]?.genre || "contrasting formats").toLowerCase();
-  }
-  const plainLanguageSummary = `You both love ${sharedGenreStr}. You differ on ${divergentGenreStr}.`;
-
-  const explainability = {
-    sharedTitleCount: mutualLogged.length,
-    topSharedGenre: topGenre1,
-    avgRatingDelta: `${avgRatingDelta}★`,
-    formulaDescription:
-      "Calculated from your shared rating history, genre affinity vectors, and media formats.",
-  };
-
-  if (friend?.id) {
-    setCachedCanonicalMatch({
-      currentUserId: viewerId,
-      otherUserId: friend.id,
-      myCount: resolvedUserLib.length,
-      otherCount: friendItems.length,
-      score: canonicalMatch.score,
-      source: "local",
-    });
-  }
+  const explainability = { ...evidence, topSharedGenre: primarySharedGenre || null };
 
   return {
     friend,

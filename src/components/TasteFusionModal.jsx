@@ -34,7 +34,7 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
   const sharedGenres = fusion?.alignmentBreakdown?.topSharedGenres || [];
   const divergent = fusion?.alignmentBreakdown?.topDivergentGenre;
   const mutualList =
-    fusion?.shelves?.mutualFavorites?.length > 0
+    fusion?.shelves?.mutualFavorites
       ? fusion.shelves.mutualFavorites
       : friend.sharedFavorites || [];
 
@@ -67,11 +67,11 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
           <TasteMatchBar
             score={matchScore}
             size="lg"
-            affinity="Normalized Cosine Similarity Vector"
+            affinity={fusion?.explainability?.confidence ? `${fusion.explainability.confidence} confidence` : ""}
           />
           <p className="mt-2 text-xs text-[var(--mv-muted)]">
             {fusion?.plainLanguageSummary ||
-              "Calculated across 4 media categories using rating frequency and genre enjoyment scores."}
+              "Comparing your libraries…"}
           </p>
         </div>
 
@@ -91,7 +91,7 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
                   <div className="flex justify-between text-xs font-semibold">
                     <span className="text-[var(--mv-text)]">{g.genre}</span>
                     <span className="font-bold text-[var(--mv-accent-deep)]">
-                      {g.matchPct}% Mutual Love (High Alignment)
+                      {g.matchPct}% genre overlap
                     </span>
                   </div>
                   <div className="mt-1.5 h-2 w-full rounded-full bg-[var(--mv-border)]">
@@ -104,7 +104,7 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
               ))
             ) : (
               <div className="rounded-xl border border-[var(--mv-border)] bg-[var(--mv-bg)] p-3 text-xs text-[var(--mv-muted)]">
-                Log titles in both archives to compare genre overlap.
+                No shared genres to show yet.
               </div>
             )}
 

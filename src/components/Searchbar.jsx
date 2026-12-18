@@ -443,10 +443,7 @@ export default function Searchbar({
       const payloadItems = matchedRows.map((row) => ({
         ...row.selectedMatch,
         season: row.parsed.season,
-        rating:
-          row.parsed.rating !== null
-            ? row.parsed.rating
-            : row.selectedMatch.rating,
+        rating: row.parsed.rating ?? null,
         ratingDisplay: row.parsed.ratingRaw || null,
       }));
 
@@ -489,7 +486,7 @@ export default function Searchbar({
             toCreateAndRate.push({
               ...match,
               season: row.parsed.season,
-              rating: row.parsed.rating ?? match.rating,
+              rating: row.parsed.rating ?? null,
               ratingDisplay: row.parsed.ratingRaw || null,
             });
           }

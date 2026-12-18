@@ -415,7 +415,7 @@ export default function MediaDetailDrawer({ initialMedia, onClose, onToast }) {
     const payload = {
       ...details,
       status: nextStatus,
-      rating: nextRating > 0 ? nextRating : details.rating,
+      rating: nextRating > 0 ? nextRating : null,
       ...(isShow
         ? {
             watchedEpisodes:

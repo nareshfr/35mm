@@ -162,6 +162,7 @@ async function performAddToLibrary(title, { mediaType = null, status = "Planned"
     await addWatchedItems([
       {
         ...match,
+        rating: null,
         completedAt: getTodayDateString(),
         completedPrecision: "day",
       },
@@ -260,6 +261,7 @@ async function performMarkCompleted(title, { mediaType = null } = {}) {
   await addWatchedItems([
     {
       ...target,
+      rating: null,
       completedAt: getTodayDateString(),
       completedPrecision: "day",
     },

@@ -37,7 +37,11 @@ Search brings together TMDB, Trakt, Jikan, Google Books, and Open Library. You c
 | Assistant | Groq, Gemini, and local command parsing |
 | Media metadata | TMDB, Trakt, Jikan, Google Books, Open Library |
 
-The taste engine combines genre weighting, rating correlation, and recency to compare libraries and rank shared recommendations. The 3D galaxy uses clustering to organize titles into constellations.
+Taste Match compares completed and in-progress titles. It weighs shared titles, favorites and rating agreement alongside genre combinations, original languages, countries of origin, release decades, formats, keywords and creators. Missing metadata earns no points. Small samples reduce the score. The percentage is a heuristic, not a calibrated probability.
+
+Apply `supabase/migrations/005_taste_metadata.sql` to retain catalog metadata across devices. Older schemas still accept library saves. Taste Fusion can look up a limited sample of older titles with TMDB IDs and cache the results in the browser session. Run `backend/.venv/bin/python backend/test_taste_comparison.py` to check the browser and Python scores against the same fixtures.
+
+The 3D galaxy uses clustering to organize titles into constellations.
 
 ## Run locally
 

@@ -130,6 +130,8 @@ function StarterEmptyState({ category, totalLibraryCount, onQuickLog, onOpenImpo
         await addWatchedItems([
           {
             ...enriched,
+            rating: null,
+            favorite: false,
             status: "Completed",
             completedAt: getTodayDateString(),
             completedPrecision: "day",

@@ -16,6 +16,11 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+if __package__:
+    from .taste_comparison import compare_taste, format_of, taste_items
+else:
+    from taste_comparison import compare_taste, format_of, taste_items
+
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -144,7 +149,7 @@ def normalize_format(item: Dict[str, Any]) -> str:
     return "Movies"
 
 
-def _extract_genres(item: Dict[str, Any]) -> List[str]:
+def _extract_genres(item: Dict[str, Any], *, fallback: bool = True) -> List[str]:
     raw_genres = item.get("genres")
     tokens: List[str] = []
     if isinstance(raw_genres, list) and len(raw_genres) > 0:
@@ -153,7 +158,7 @@ def _extract_genres(item: Dict[str, Any]) -> List[str]:
         tokens = [g.strip() for g in item["genre"].replace("/", ",").split(",") if g.strip()]
 
     if not tokens:
-        tokens = ["Drama"]
+        tokens = ["Drama"] if fallback else []
 
     # Deduplicate while preserving order
     seen = set()
@@ -205,6 +210,7 @@ def _build_weighted_user_vector(
     items: List[Dict[str, Any]],
     vectorizer: TfidfVectorizer,
     now: Optional[datetime] = None,
+    fallback: bool = True,
 ) -> Tuple[np.ndarray, Dict[str, float], float]:
     """
     Computes an L2-normalized TF-IDF user taste vector weighted by:
@@ -221,7 +227,7 @@ def _build_weighted_user_vector(
     rated = [r for r in (_get_numeric_rating(it) for it in items) if r is not None]
     user_mean = float(np.mean(rated)) if rated else 4.0
 
-    docs = [_extract_genres(it) for it in items]
+    docs = [_extract_genres(it, fallback=fallback) for it in items]
     mat = vectorizer.transform(docs).toarray()
 
     weights = np.zeros(len(items), dtype=np.float64)
@@ -268,27 +274,6 @@ def _generate_fusion_archetype(genre1: str, genre2: str) -> str:
     return f"{genre1 or 'Auteur'} & {genre2 or 'Visionary'} Curators"
 
 
-def _generate_contrasting_insight(
-    friend_name: str,
-    genre: str,
-    user_weight: float,
-    friend_weight: float,
-    user_avg: float,
-    friend_avg: float,
-) -> str:
-    first_name = (friend_name or "Friend").split(" ")[0]
-    diff = round(friend_avg - user_avg, 1)
-    if abs(diff) >= 0.3:
-        if diff > 0:
-            return f"{first_name} rates {genre} +{diff:.1f}★ higher than you on average."
-        return f"You rate {genre} +{abs(diff):.1f}★ higher than {first_name}."
-    if friend_weight > user_weight * 1.4:
-        return f"{first_name} logs significantly more {genre} titles than you."
-    if user_weight > friend_weight * 1.4:
-        return f"You have deep TF-IDF affinity for {genre} where {first_name} is selective."
-    return f"{genre} represents your sharpest aesthetic contrast."
-
-
 def compute_taste_fusion(
     user_a_items: List[Dict[str, Any]],
     user_b_items: List[Dict[str, Any]],
@@ -301,8 +286,8 @@ def compute_taste_fusion(
     and hot-take rating gaps using TF-IDF + mean-centered ratings + recency decay.
     """
     now = datetime.now(timezone.utc)
-    items_a = list(user_a_items or [])
-    items_b = list(user_b_items or [])
+    items_a = taste_items(user_a_items or [])
+    items_b = taste_items(user_b_items or [])
     catalog = list(catalog_pool or [])
 
     if len(items_a) == 0 or len(items_b) == 0:
@@ -312,7 +297,7 @@ def compute_taste_fusion(
             "insufficientData": True,
             "formatMatches": {fmt: None for fmt in FORMATS},
             "fusionArchetype": "Archive Pending",
-            "plainLanguageSummary": "Log at least 1 title in both archives to compare taste.",
+            "plainLanguageSummary": "Both people need a completed or in-progress title to compare taste.",
             "radarData": [],
             "alignmentBreakdown": {
                 "topSharedGenres": [],
@@ -327,12 +312,9 @@ def compute_taste_fusion(
             },
             "explainability": {
                 "sharedTitleCount": 0,
-                "topSharedGenre": "Cinema",
-                "avgRatingDelta": "0.0★",
-                "formulaDescription": (
-                    "TF-IDF genre cosine similarity (60%), mean-centered rating correlation (25%), "
-                    "and 4-format balance (15%) with exponential recency decay."
-                ),
+                "topSharedGenre": None,
+                "avgRatingDelta": None,
+                "formulaDescription": "Planned titles are excluded.",
             },
             "engine": "python-sklearn",
         }
@@ -345,9 +327,9 @@ def compute_taste_fusion(
             dedupe_catalog[t_key] = item
     clean_catalog = list(dedupe_catalog.values())
 
-    corpus_docs = [_extract_genres(it) for it in (items_a + items_b + clean_catalog)]
-    if not corpus_docs:
-        corpus_docs = [["Drama", "Sci-Fi", "Thriller"]]
+    corpus_docs = [_extract_genres(it, fallback=False) for it in (items_a + items_b + clean_catalog)]
+    if not any(corpus_docs):
+        corpus_docs = [["__empty__"]]
 
     vectorizer = TfidfVectorizer(
         analyzer=_identity_analyzer,
@@ -357,100 +339,24 @@ def compute_taste_fusion(
     )
     vectorizer.fit(corpus_docs)
 
-    vec_a, weights_a, mean_a = _build_weighted_user_vector(items_a, vectorizer, now=now)
-    vec_b, weights_b, mean_b = _build_weighted_user_vector(items_b, vectorizer, now=now)
+    vec_a, weights_a, _ = _build_weighted_user_vector(items_a, vectorizer, now=now, fallback=False)
+    vec_b, weights_b, _ = _build_weighted_user_vector(items_b, vectorizer, now=now, fallback=False)
 
-    # 1. TF-IDF Genre Cosine Similarity (60%)
-    if items_a and items_b and float(np.linalg.norm(vec_a)) > 0 and float(np.linalg.norm(vec_b)) > 0:
-        genre_sim = float(np.clip(cosine_similarity(vec_a, vec_b)[0, 0], 0.0, 1.0))
-    else:
-        genre_sim = 0.5
-
-    # 2. Adjusted / Mean-Centered Rating Correlation on shared titles (25%)
-    b_by_title: Dict[str, Dict[str, Any]] = {}
-    for it in items_b:
-        t = str(it.get("title") or "").lower().strip()
-        if t and t not in b_by_title:
-            b_by_title[t] = it
-
-    shared_pairs: List[Tuple[float, float]] = []
-    mutual_logged: List[Dict[str, Any]] = []
-    for u_item in items_a:
-        t = str(u_item.get("title") or "").lower().strip()
-        if not t or t not in b_by_title:
-            continue
-        f_item = b_by_title[t]
-
-        raw_ur = _get_numeric_rating(u_item)
-        raw_fr = _get_numeric_rating(f_item)
-        if raw_ur is not None and raw_fr is not None:
-            shared_pairs.append((raw_ur - mean_a, raw_fr - mean_b))
-
-        ui_ur = round(raw_ur if raw_ur is not None else 4.5, 1)
-        ui_fr = round(raw_fr if raw_fr is not None else 4.5, 1)
-        delta = round(abs(ui_ur - ui_fr), 1)
-        mutual_logged.append({
-            **u_item,
-            "userRating": ui_ur,
-            "friendRating": ui_fr,
-            "delta": delta,
-        })
-
-    has_corr = len(shared_pairs) >= 2
-    corr_sim = 0.5
-    if has_corr:
-        arr_a = np.array([p[0] for p in shared_pairs], dtype=np.float64)
-        arr_b = np.array([p[1] for p in shared_pairs], dtype=np.float64)
-        if float(np.std(arr_a)) > 1e-9 and float(np.std(arr_b)) > 1e-9:
-            r = float(np.corrcoef(arr_a, arr_b)[0, 1])
-            if math.isnan(r):
-                r = 0.0
-            corr_sim = float(np.clip((r + 1.0) / 2.0, 0.0, 1.0))
-        else:
-            corr_sim = max(0.0, 1.0 - float(np.mean(np.abs(arr_a - arr_b))) / 4.0)
-
-    # 3. 4-Format Balance Cosine Similarity (15%)
-    fmt_counts_a = np.array(
-        [sum(1 for it in items_a if normalize_format(it) == fmt) for fmt in FORMATS],
-        dtype=np.float64,
-    ).reshape(1, -1)
-    fmt_counts_b = np.array(
-        [sum(1 for it in items_b if normalize_format(it) == fmt) for fmt in FORMATS],
-        dtype=np.float64,
-    ).reshape(1, -1)
-
-    if float(np.linalg.norm(fmt_counts_a)) > 0 and float(np.linalg.norm(fmt_counts_b)) > 0:
-        fmt_sim = float(np.clip(cosine_similarity(fmt_counts_a, fmt_counts_b)[0, 0], 0.0, 1.0))
-    else:
-        fmt_sim = 0.5
-
-    if has_corr:
-        blended = 0.60 * genre_sim + 0.25 * corr_sim + 0.15 * fmt_sim
-    else:
-        # Graceful re-weighting when < 2 shared rated titles exist
-        blended = (0.60 / 0.75) * genre_sim + (0.15 / 0.75) * fmt_sim
-    overall_match_pct = int(round(max(28, min(99, blended * 100.0))))
-
-    # 4. Per-Format Compatibility
-    format_matches: Dict[str, Optional[int]] = {}
-    for fmt in FORMATS:
-        fmt_a = [it for it in items_a if normalize_format(it) == fmt]
-        fmt_b = [it for it in items_b if normalize_format(it) == fmt]
-        if not fmt_a or not fmt_b:
-            format_matches[fmt] = None
-        else:
-            va, _, _ = _build_weighted_user_vector(fmt_a, vectorizer, now=now)
-            vb, _, _ = _build_weighted_user_vector(fmt_b, vectorizer, now=now)
-            if float(np.linalg.norm(va)) > 0 and float(np.linalg.norm(vb)) > 0:
-                f_cos = float(np.clip(cosine_similarity(va, vb)[0, 0], 0.0, 1.0))
-            else:
-                f_cos = 0.5
-            format_matches[fmt] = int(round(max(40, min(98, f_cos * 98.0))))
+    overall_match_pct, pairs, evidence = compare_taste(items_a, items_b)
+    format_matches = {
+        fmt: compare_taste([i for i in items_a if format_of(i) == fmt],
+                           [i for i in items_b if format_of(i) == fmt])[0]
+        for fmt in FORMATS
+    }
+    mutual_logged = []
+    for u_item, f_item in pairs:
+        ur, fr = _get_numeric_rating(u_item), _get_numeric_rating(f_item)
+        if ur is not None and fr is not None:
+            mutual_logged.append({**u_item, "userRating": ur, "friendRating": fr,
+                                  "delta": round(abs(ur - fr), 1)})
 
     # 5. Radar Chart & Top Shared vs. Divergent Genres
     all_genres = sorted(set(weights_a.keys()) | set(weights_b.keys()))
-    if not all_genres:
-        all_genres = ["Drama", "Sci-Fi", "Thriller"]
 
     scored_genres = []
     for g in all_genres:
@@ -470,8 +376,8 @@ def compute_taste_fusion(
 
     radar_data = []
     for x in top6:
-        u_score = int(min(100, max(22, round((x["u"] / max_u) * 98.0))))
-        f_score = int(min(100, max(22, round((x["f"] / max_f) * 98.0))))
+        u_score = int(min(100, max(0, round((x["u"] / max_u) * 98.0))))
+        f_score = int(min(100, max(0, round((x["f"] / max_f) * 98.0))))
         radar_data.append({
             "genre": x["genre"],
             "userScore": u_score,
@@ -480,12 +386,12 @@ def compute_taste_fusion(
         })
 
     sorted_shared = sorted(
-        radar_data,
+        [g for g in radar_data if g["userScore"] and g["friendScore"]],
         key=lambda x: (x["userScore"] + x["friendScore"]) - x["delta"] * 0.8,
         reverse=True,
     )
     top_shared_genres = [
-        {**item, "matchPct": int(min(99, max(45, round(100.0 - item["delta"] * 0.65))))}
+        {**item, "matchPct": 100 - item["delta"]}
         for item in sorted_shared[:3]
     ]
 
@@ -502,52 +408,21 @@ def compute_taste_fusion(
         ]
     divergent_candidates.sort(key=lambda x: x["delta"], reverse=True)
 
-    div_item = (
-        divergent_candidates[0]
-        if divergent_candidates
-        else {"genre": "Niche Formats", "userScore": 50, "friendScore": 50, "delta": 20}
-    )
-
-    # Compute true per-genre average rating from each user's items when available
-    def _genre_avg(items_list: List[Dict[str, Any]], target_g: str, fallback: float) -> float:
-        tg_lower = target_g.lower()
-        vals = [
-            _get_numeric_rating(it)
-            for it in items_list
-            if any(g.lower() == tg_lower for g in _extract_genres(it))
-        ]
-        clean_vals = [v for v in vals if v is not None]
-        return float(np.mean(clean_vals)) if clean_vals else fallback
-
-    u_div_avg = _genre_avg(items_a, div_item["genre"], mean_a)
-    f_div_avg = _genre_avg(items_b, div_item["genre"], mean_b)
-
-    top_divergent_genre = {
-        **div_item,
-        "divergencePct": int(max(32, min(92, round(45.0 + div_item["delta"] * 0.65)))),
-        "insight": _generate_contrasting_insight(
-            user_b_name,
-            div_item["genre"],
-            float(weights_a.get(div_item["genre"], 0.0)),
-            float(weights_b.get(div_item["genre"], 0.0)),
-            u_div_avg,
-            f_div_avg,
-        ),
-    }
+    top_divergent_genre = None
+    if divergent_candidates and divergent_candidates[0]["delta"]:
+        div_item = divergent_candidates[0]
+        top_divergent_genre = {**div_item, "divergencePct": div_item["delta"]}
 
     top_g1 = top_shared_genres[0]["genre"] if len(top_shared_genres) > 0 else "Cinema"
     top_g2 = top_shared_genres[1]["genre"] if len(top_shared_genres) > 1 else "Drama"
     fusion_archetype = _generate_fusion_archetype(top_g1, top_g2)
 
-    shared_str = top_g1.lower()
-    divergent_str = top_divergent_genre["genre"].lower()
-    if divergent_str == shared_str:
-        divergent_str = "contrasting formats"
-    plain_summary = f"You both love {shared_str}. You differ on {divergent_str}."
+    plain_summary = (f"{len(pairs)} titles in common, {evidence['sharedRatingCount']} rated by both."
+                     if pairs else "No shared titles yet. This estimate uses patterns across both libraries.")
 
     # 6. Actionable Shelves & Balanced Joint Recommendations
-    titles_a = {str(it.get("title") or "").lower().strip() for it in items_a}
-    titles_b = {str(it.get("title") or "").lower().strip() for it in items_b}
+    titles_a = {str(it.get("title") or "").lower().strip() for it in user_a_items}
+    titles_b = {str(it.get("title") or "").lower().strip() for it in user_b_items}
 
     unwatched_candidates = [
         item for item in clean_catalog
@@ -557,31 +432,33 @@ def compute_taste_fusion(
 
     watch_together: List[Dict[str, Any]] = []
     if unwatched_candidates:
-        cand_mat = vectorizer.transform([_extract_genres(it) for it in unwatched_candidates])
+        cand_mat = vectorizer.transform([_extract_genres(it, fallback=False) for it in unwatched_candidates])
         has_a = float(np.linalg.norm(vec_a)) > 0
         has_b = float(np.linalg.norm(vec_b)) > 0
         aff_a_arr = (
             cosine_similarity(cand_mat, vec_a).ravel()
             if has_a
-            else np.full(len(unwatched_candidates), 0.5)
+            else np.zeros(len(unwatched_candidates))
         )
         aff_b_arr = (
             cosine_similarity(cand_mat, vec_b).ravel()
             if has_b
-            else np.full(len(unwatched_candidates), 0.5)
+            else np.zeros(len(unwatched_candidates))
         )
         joint_scores = 0.5 * aff_a_arr + 0.5 * aff_b_arr - 0.5 * np.abs(aff_a_arr - aff_b_arr)
         order = np.argsort(-joint_scores)
         for idx in order[:12]:
             score = float(joint_scores[idx])
+            if score <= 0:
+                break
             item = unwatched_candidates[int(idx)]
-            fit_pct = int(min(99, max(62, round(62.0 + max(0.0, score) * 37.0))))
+            fit_pct = int(round(100 * min(1.0, max(0.0, score))))
             watch_together.append({**item, "fusionFitPct": fit_pct})
 
     # Steal from Friend
     steal_candidates = [
         it for it in items_b
-        if str(it.get("title") or "").lower().strip() not in titles_a
+        if str(it.get("title") or "").lower().strip() not in titles_a and _get_numeric_rating(it)
     ]
     steal_candidates.sort(
         key=lambda it: (
@@ -591,7 +468,7 @@ def compute_taste_fusion(
         reverse=True,
     )
     steal_from_friend = [
-        {**it, "friendRating": f"{(_get_numeric_rating(it) or 4.7):.1f}"}
+        {**it, "friendRating": f"{_get_numeric_rating(it):.1f}"}
         for it in steal_candidates[:12]
     ]
 
@@ -626,12 +503,6 @@ def compute_taste_fusion(
     hot_takes.sort(key=lambda m: m["delta"], reverse=True)
     hot_takes = hot_takes[:12]
 
-    avg_delta = (
-        f"{(sum(m['delta'] for m in mutual_logged) / len(mutual_logged)):.1f}"
-        if mutual_logged
-        else "0.0"
-    )
-
     return {
         "overallMatchPct": overall_match_pct,
         "matchPct": overall_match_pct,
@@ -652,13 +523,9 @@ def compute_taste_fusion(
             "biggestDisagreements": hot_takes,
         },
         "explainability": {
-            "sharedTitleCount": len(mutual_logged),
-            "topSharedGenre": top_g1,
-            "avgRatingDelta": f"{avg_delta}★",
-            "formulaDescription": (
-                "TF-IDF genre cosine similarity (60%), mean-centered rating correlation (25%), "
-                "and 4-format balance (15%) with exponential recency decay."
-            ),
+            **evidence,
+            "topSharedGenre": top_g1 if top_shared_genres else None,
+            "formulaDescription": "Shared titles, ratings and favorites plus genre combinations, original languages, countries, themes, creators, release decades and formats.",
         },
         "engine": "python-sklearn",
     }

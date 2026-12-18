@@ -870,7 +870,7 @@ export default function CinemaSprite({
     const key = rec.id || rec.title;
     if (!key || addedWatchlistKeys[key]) return;
     setAddedWatchlistKeys((prev) => ({ ...prev, [key]: true }));
-    await saveLibraryItem({ ...rec, status: "Planned" }).catch(() => {});
+    await saveLibraryItem({ ...rec, rating: null, favorite: false, status: "Planned" }).catch(() => {});
     window.dispatchEvent(
       new CustomEvent("35mm:toast", {
         detail: { title: `Added ${rec.title}`, subtitle: "Saved to Planned watchlist" },

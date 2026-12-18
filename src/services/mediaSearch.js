@@ -603,6 +603,8 @@ async function searchTmdbMoviesAndShows(cleanQuery, type, signal = null) {
           media_type: mediaType === "show" ? "Shows" : "Movies",
           traktId: null,
           tmdbId: r.id,
+          originalLanguage: r.original_language || null,
+          originCountries: r.origin_country || [],
           slug: null,
           title,
           year,
