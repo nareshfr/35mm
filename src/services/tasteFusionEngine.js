@@ -1,6 +1,6 @@
 import { compareTaste, formatOf, formats, tasteItems, tmdbIdOf } from "../utils/tasteComparison.js";
 import { enrichComparison, withTasteMetadata } from "./tasteMetadata";
-import { allMedia } from "../data/mockData";
+import { discoverFusion } from "./fusionDiscovery";
 import { getLibrary } from "./libraryStore";
 import {
   computeCanonicalMatch,
@@ -9,7 +9,7 @@ import {
   normalizeGenre as canonicalNormalizeGenre,
   setCachedCanonicalMatch,
 } from "./tasteMatchService";
-import { TRAKT_CATALOG } from "../lib/trakt";
+import { rankFusion } from "../utils/fusionRecommendations.js";
 import { buildGalaxyGraph, isGalaxyItem } from "../utils/galaxyGraph";
 
 export const PYTHON_API_URL = (
@@ -159,20 +159,6 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     ? userLibrary
     : await getLibrary();
 
-  const rawCatalog = [
-    ...(Array.isArray(catalogPool) && catalogPool.length > 0 ? catalogPool : allMedia),
-    ...(TRAKT_CATALOG?.movies || []),
-    ...(TRAKT_CATALOG?.shows || []),
-  ];
-  const catalogDedupe = new Map();
-  rawCatalog.forEach((item) => {
-    const k = (item.title || "").toLowerCase().trim();
-    if (k && !catalogDedupe.has(k)) {
-      catalogDedupe.set(k, item);
-    }
-  });
-  const resolvedCatalog = Array.from(catalogDedupe.values());
-
   const friend = friendProfile || {};
   const friendName = friend.name || "Friend";
 
@@ -234,21 +220,19 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     : "No shared titles yet. This estimate uses patterns across both libraries.";
   setCachedCanonicalMatch({ currentUserId: viewerId, otherUserId: friend.id, score: overallMatchPct });
 
-  // Keep the displayed score independent of Python availability or deployment version.
-  const remoteFusion = await postPythonEngine("/api/fusion", {
-    user_a_items: rawUserLib.map(withTasteMetadata).map(serializeItemForEngine),
-    user_b_items: rawFriendLib.map(withTasteMetadata).map(serializeItemForEngine),
-    catalog_pool: resolvedCatalog.slice(0, 180).map(serializeItemForEngine),
-    user_a_name: "You",
-    user_b_name: friendName,
-  });
-
-  if (remoteFusion?.explainability?.signals && !remoteFusion.insufficientData) {
-    return {
-      ...remoteFusion, friend, overallMatchPct, matchPct: overallMatchPct, formatMatches,
-      plainLanguageSummary, explainability: { ...remoteFusion.explainability, ...evidence },
-    };
-  }
+  // Run live discovery alongside optional Python analytics. Rank once here so
+  // timeouts and older backend versions cannot replace a pair's recommendations.
+  const [discovery, remoteFusion] = await Promise.all([
+    Array.isArray(catalogPool) ? { items: catalogPool } : discoverFusion(resolvedUserLib, friendItems),
+    postPythonEngine("/api/fusion", {
+      user_a_items: resolvedUserLib.map(serializeItemForEngine),
+      user_b_items: friendItems.map(serializeItemForEngine),
+      catalog_pool: [],
+      user_a_name: "You",
+      user_b_name: friendName,
+    }),
+  ]);
+  const picks = rankFusion(resolvedUserLib, friendItems, discovery.items, rawUserLib, rawFriendLib);
 
   // 1. Build genre vectors (local JS fallback)
   const userGenreWeights = extractGenreWeights(resolvedUserLib);
@@ -320,56 +304,6 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     ...divergentCandidate, divergencePct: divergentCandidate.delta,
   } : null;
 
-  // 5. Actionable Lists
-  const userLoggedTitles = new Set(rawUserLib.map((m) => (m.title || "").toLowerCase().trim()));
-  const friendLoggedTitles = new Set(rawFriendLib.map((m) => (m.title || "").toLowerCase().trim()));
-
-  // A. Watch Together: Unwatched by both, scored by combined genre affinity
-  const watchTogetherCandidates = resolvedCatalog.filter((item) => {
-    const t = (item.title || "").toLowerCase().trim();
-    return !userLoggedTitles.has(t) && !friendLoggedTitles.has(t);
-  });
-
-  const scoredWatchTogether = watchTogetherCandidates.map((item) => {
-    const itemGenres = (item.genres || [item.genre]).filter(Boolean).map(normalizeGenre);
-    let affinitySum = 0;
-    itemGenres.forEach((g) => {
-      const u = (userGenreWeights[g] || 0) / maxU;
-      const f = (friendGenreWeights[g] || 0) / maxF;
-      affinitySum += Math.min(u, f);
-    });
-    const avgAffinity = itemGenres.length > 0 ? affinitySum / itemGenres.length : 0;
-    const fusionFitPct = Math.min(100, Math.round(avgAffinity * 100));
-    return {
-      ...item,
-      fusionFitPct,
-    };
-  });
-  scoredWatchTogether.sort((a, b) => b.fusionFitPct - a.fusionFitPct);
-  const watchTogether = scoredWatchTogether.filter(item => item.fusionFitPct > 0).slice(0, 12);
-
-  // B. Steal from Friend: High-rated items in friend's catalog user hasn't seen
-  const stealCandidates = friendItems.filter((item) => {
-    const t = (item.title || "").toLowerCase().trim();
-    return !userLoggedTitles.has(t) && item.rating > 0;
-  });
-  stealCandidates.sort((a, b) => (b.rating || 4.5) - (a.rating || 4.5));
-  const stealFromFriend = stealCandidates.slice(0, 12).map((item) => ({
-    ...item,
-    friendRating: Number(item.rating).toFixed(1),
-  }));
-
-  // C. You Love, Friend Hasn't Seen: High-rated items in user's library friend hasn't seen
-  const youLoveCandidates = resolvedUserLib.filter((item) => {
-    const t = (item.title || "").toLowerCase().trim();
-    return !friendLoggedTitles.has(t) && (item.rating || 0) >= 4.0;
-  });
-  youLoveCandidates.sort((a, b) => (b.rating || 4.5) - (a.rating || 4.5));
-  const youLoveFriendHasntSeen = youLoveCandidates.slice(0, 12).map((item) => ({
-    ...item,
-    userRating: Number((item.rating || 4.5).toFixed(1)),
-  }));
-
   // D. Shared DNA & Debates: Titles both users have logged
   const mutualLogged = canonicalMatch.pairs
     .filter(([a,b]) => a.rating > 0 && b.rating > 0)
@@ -384,17 +318,8 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     .sort((a, b) => (b.userRating + b.friendRating) - (a.userRating + a.friendRating))
     .slice(0, 12);
 
-  const mutualFavTitleSet = new Set(
-    mutualFavorites.map((m) => (m.title || "").toLowerCase().trim())
-  );
-
-  // Disagreements: strictly delta >= 0.5 and exclude titles already in mutualFavorites
   const biggestDisagreements = mutualLogged
-    .filter(
-      (m) =>
-        m.delta >= 0.5 &&
-        !mutualFavTitleSet.has((m.title || "").toLowerCase().trim())
-    )
+    .filter(m => m.delta >= 0.5 && !(m.userRating >= 4 && m.friendRating >= 4 && m.delta <= 0.6))
     .sort((a, b) => b.delta - a.delta)
     .slice(0, 12);
 
@@ -406,17 +331,16 @@ export async function computeTasteFusion(userLibrary = null, friendProfile = nul
     matchPct: overallMatchPct,
     insufficientData: false,
     formatMatches,
-    fusionArchetype,
+    fusionArchetype: remoteFusion?.fusionArchetype || fusionArchetype,
     plainLanguageSummary,
-    radarData,
-    alignmentBreakdown: {
+    radarData: remoteFusion?.radarData || radarData,
+    alignmentBreakdown: remoteFusion?.alignmentBreakdown || {
       topSharedGenres,
       topDivergentGenre,
     },
+    discoveryUnavailable: Boolean(discovery.unavailable),
     shelves: {
-      watchTogether,
-      stealFromFriend,
-      youLoveFriendHasntSeen,
+      ...picks,
       mutualFavorites,
       biggestDisagreements,
     },

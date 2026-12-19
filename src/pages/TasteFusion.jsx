@@ -12,7 +12,8 @@ import {
   Lock,
   UserPlus,
 } from "lucide-react";
-import { currentUser, friendsList, allMedia } from "../data/mockData";
+import { mediaIdentity } from "../utils/fusionRecommendations";
+import { currentUser, friendsList } from "../data/mockData";
 import { getSocialDirectory, getProfile, subscribeSocial } from "../services/socialService";
 import { getLibrary, addWatchlistItems, subscribeLibrary } from "../services/libraryStore";
 import { isRealSupabaseUser } from "../services/authService";
@@ -155,21 +156,13 @@ export default function TasteFusion({
   const [searchQuery, setSearchQuery] = useState("");
   const [tonightPickIdx, setTonightPickIdx] = useState(0);
   const [addedWatchlistIds, setAddedWatchlistIds] = useState(new Set());
-  const [posterOverrides, setPosterOverrides] = useState({
-    "fargo": "https://image.tmdb.org/t/p/w500/rtGARcEBb1m76ZfR7y6ZgqQh2lH.jpg",
-    "better call saul": "https://image.tmdb.org/t/p/w500/fC2HDm5t0kHapG9FEdp2MD8zi02.jpg",
-    "arcane": "https://image.tmdb.org/t/p/w500/fqldf2t8ztc9aiwn397FQ3jjYZ9.jpg",
-    "arrival": "https://image.tmdb.org/t/p/w500/x2FJsf1ElAgr63Y3PNPtJrcmpoe.jpg",
-    "blade runner 2049": "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg",
-    "interstellar": "https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg",
-    "dune: part two": "https://image.tmdb.org/t/p/w500/8b8R8l88Qje9dn9OE8PY05Nxl1X.jpg",
-  });
-  const [tableSortKey, setTableSortKey] = useState("title");
+  const [posterOverrides, setPosterOverrides] = useState({});
+  const [retry, setRetry] = useState(0);
+  const [tableSortKey, setTableSortKey] = useState(null);
   const [tableSortAsc, setTableSortAsc] = useState(true);
   const [tabIndicatorStyle, setTabIndicatorStyle] = useState({ left: 0, width: 0 });
   const tabRefs = useRef({});
   const tabsContainerRef = useRef(null);
-  const hydratedProfilesRef = useRef(new Map());
   const selectedFriendIdRef = useRef(selectedFriendId);
   const inFlightFusionRef = useRef({ key: "", promise: null });
   const [hydratedFriend, setHydratedFriend] = useState(null);
@@ -239,8 +232,6 @@ export default function TasteFusion({
             if (!active || id !== request) return;
             if (detailed && !detailed.isOwnProfile) {
               nextHydrated = detailed;
-              hydratedProfilesRef.current.set(targetId, detailed);
-              if (detailed.id) hydratedProfilesRef.current.set(detailed.id, detailed);
               resolvedTargetId = detailed.id || targetId;
             } else if (candidate) {
               nextHydrated = candidate;
@@ -266,7 +257,7 @@ export default function TasteFusion({
         const existingWatchlist = new Set(
           (lib || [])
             .filter((m) => toDbStatus(m.status) === "Planned")
-            .map((m) => (m.title || "").toLowerCase().trim())
+            .map(mediaIdentity)
         );
         setAddedWatchlistIds(existingWatchlist);
       } catch (err) {
@@ -282,7 +273,6 @@ export default function TasteFusion({
     loadData();
 
     const handleSocialUpdated = () => {
-      hydratedProfilesRef.current.clear();
       inFlightFusionRef.current = { key: "", promise: null };
       loadData();
     };
@@ -292,7 +282,7 @@ export default function TasteFusion({
       if (!active) return;
       setUserLibrary(items);
       setAddedWatchlistIds(new Set(items.filter((item) => toDbStatus(item.status) === "Planned")
-        .map((item) => (item.title || "").toLowerCase().trim())));
+        .map(mediaIdentity)));
     });
 
     return () => {
@@ -303,7 +293,7 @@ export default function TasteFusion({
   }, [initialFriendId]);
 
   const userLibraryTitles = useMemo(() => {
-    return new Set(userLibrary.map((m) => (m.title || "").toLowerCase().trim()));
+    return new Set(userLibrary.map(mediaIdentity));
   }, [userLibrary]);
 
   const currentFriend = useMemo(() => {
@@ -334,14 +324,11 @@ export default function TasteFusion({
   const handleSelectFriend = async (nextId) => {
     selectedFriendIdRef.current = nextId;
     setSelectedFriendId(nextId);
+    setTableSortKey(null);
+    setSearchQuery("");
     setIsHydratingFriend(false);
     if (!nextId) {
       setHydratedFriend(null);
-      return;
-    }
-    const cached = hydratedProfilesRef.current.get(nextId);
-    if (cached) {
-      setHydratedFriend(cached);
       return;
     }
     const found = allFriends.find((f) => f.id === nextId);
@@ -350,8 +337,6 @@ export default function TasteFusion({
       try {
         const prof = await getProfile(nextId);
         if (prof && !prof.isOwnProfile) {
-          hydratedProfilesRef.current.set(nextId, prof);
-          if (prof.id) hydratedProfilesRef.current.set(prof.id, prof);
           if (selectedFriendIdRef.current === nextId) setHydratedFriend(prof);
         }
       } catch {
@@ -374,9 +359,9 @@ export default function TasteFusion({
   const fusionKey = useMemo(() => {
     const fields = i => [i.mediaKey, i.id, i.title, i.year, i.category, i.status, i.rating, i.favorite,
       i.genres, i.originalLanguage, i.originCountries, i.keywords, i.creators, i.tmdbId];
-    return JSON.stringify([currentFriend?.id, userLibrary.map(fields),
+    return JSON.stringify([retry, currentFriend?.id, userLibrary.map(fields),
       (currentFriend?.library || currentFriend?.favorites || []).map(fields)]);
-  }, [userLibrary, currentFriend]);
+  }, [userLibrary, currentFriend, retry]);
 
   // Deduplicated Taste Fusion computation (fires strictly once per friend selection/data change)
   useEffect(() => {
@@ -389,7 +374,7 @@ export default function TasteFusion({
     if (inFlightFusionRef.current.key === fusionKey && inFlightFusionRef.current.promise) {
       promise = inFlightFusionRef.current.promise;
     } else {
-      promise = computeTasteFusion(userLibrary, currentFriend, allMedia);
+      promise = computeTasteFusion(userLibrary, currentFriend);
       inFlightFusionRef.current = { key: fusionKey, promise };
     }
 
@@ -480,6 +465,7 @@ export default function TasteFusion({
 
   const {
     watchTogether = EMPTY_ARR,
+    recommendations = EMPTY_ARR,
     stealFromFriend = EMPTY_ARR,
     youLoveFriendHasntSeen = EMPTY_ARR,
     mutualFavorites = EMPTY_ARR,
@@ -491,16 +477,13 @@ export default function TasteFusion({
     const seen = new Set();
     const out = [];
     for (const item of merged) {
-      const key = (item?.title || "").toLowerCase().trim();
+      const key = mediaIdentity(item);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      const catalogMatch = allMedia.find(
-        (m) => (m.title || "").toLowerCase().trim() === key
-      );
       out.push({
         ...item,
-        poster: posterOverrides[key] || item.poster || catalogMatch?.poster,
-        backdrop: item.backdrop || catalogMatch?.backdrop || posterOverrides[key] || item.poster,
+        poster: posterOverrides[key] || item.poster,
+        backdrop: item.backdrop || posterOverrides[key] || item.poster,
       });
     }
     return out;
@@ -532,18 +515,13 @@ export default function TasteFusion({
     }
     const fallbackPool = [...watchTogether, ...stealFromFriend];
     return fallbackPool.slice(0, 4).map((item) => {
-      const key = (item?.title || "").toLowerCase().trim();
-      const catalogMatch = allMedia.find(
-        (m) => (m.title || "").toLowerCase().trim() === key
-      );
-      const safePoster = sanitizeImageUrl(
-        posterOverrides[key] || item.poster || catalogMatch?.poster
-      );
+      const key = mediaIdentity(item);
+      const safePoster = sanitizeImageUrl(posterOverrides[key] || item.poster);
       return {
         ...item,
         poster: safePoster,
         backdrop:
-          sanitizeImageUrl(item.backdrop || catalogMatch?.backdrop) || safePoster,
+          sanitizeImageUrl(item.backdrop) || safePoster,
       };
     });
   }, [sharedItemsPool, watchTogether, stealFromFriend, posterOverrides]);
@@ -561,7 +539,7 @@ export default function TasteFusion({
     ];
 
     allItems.forEach(async (item) => {
-      const key = (item.title || "").toLowerCase().trim();
+      const key = mediaIdentity(item);
       if (!key) return;
       if (!item.poster || isInvalidPoster(item.poster)) {
         try {
@@ -586,7 +564,7 @@ export default function TasteFusion({
 
   const handleAddWatchlist = async (e, item) => {
     e.stopPropagation();
-    const titleKey = (item.title || "").toLowerCase().trim();
+    const titleKey = mediaIdentity(item);
     if (addedWatchlistIds.has(titleKey)) return;
 
     try {
@@ -602,107 +580,34 @@ export default function TasteFusion({
     }
   };
 
-  // Tonight's Pick candidate pool (never computed for locked private or missing friend)
-  const tonightCandidates = useMemo(() => {
-    if (!currentFriend || isLockedPrivate || !effectiveFusionResult) return [];
-    if (watchTogether.length >= 4) return watchTogether;
-    return [...watchTogether, ...stealFromFriend];
-  }, [currentFriend, isLockedPrivate, effectiveFusionResult, watchTogether, stealFromFriend]);
-
+  const tonightCandidates = watchTogether;
   const tonightPick =
     tonightCandidates.length > 0
       ? tonightCandidates[tonightPickIdx % tonightCandidates.length]
       : null;
-  const tonightPickTitleKey = (tonightPick?.title || "").toLowerCase().trim();
+  const tonightPickTitleKey = tonightPick ? mediaIdentity(tonightPick) : "";
   const isTonightPickInWatchlist =
     userLibraryTitles.has(tonightPickTitleKey) || addedWatchlistIds.has(tonightPickTitleKey);
 
   // Remaining unwatched candidates (for the Watch Together shelf, omitting the hero pick)
-  const otherWatchTogether = useMemo(() => {
-    if (watchTogether.length <= 1) return [];
-    const currentHeroTitle = (tonightPick?.title || "").toLowerCase().trim();
-    return watchTogether.filter(
-      (item) => (item.title || "").toLowerCase().trim() !== currentHeroTitle
-    );
-  }, [watchTogether, tonightPick]);
+  const otherWatchTogether = watchTogether.filter(item => item !== tonightPick);
 
-  // Unified Media Tracklist for Ledger View
+  // Keep discovery order unless the viewer explicitly sorts the table.
   const allMixItems = useMemo(() => {
-    const list = [];
-    const seenTitles = new Set();
-
-    mutualFavorites.forEach((item) => {
-      const key = (item.title || "").toLowerCase().trim();
-      if (!seenTitles.has(key)) {
-        seenTitles.add(key);
-        list.push({
-          ...item,
-          mixType: "mutual",
-          vibe: "Mutual Favorite",
-          userRatingVal: Number(item.userRating || 4.5),
-          friendRatingVal: Number(item.friendRating || 4.5),
-        });
+    const rows = new Map();
+    function append(items, describe) {
+      for (const item of items) {
+        const key = mediaIdentity(item);
+        if (!rows.has(key)) rows.set(key, { ...item, vibe: describe(item) });
       }
-    });
-
-    biggestDisagreements.forEach((item) => {
-      const key = (item.title || "").toLowerCase().trim();
-      if (!seenTitles.has(key)) {
-        seenTitles.add(key);
-        list.push({
-          ...item,
-          mixType: "debates",
-          vibe: `Rating Debate (${Math.abs(Number(item.userRating || 4) - Number(item.friendRating || 4)).toFixed(1)}★ gap)`,
-          userRatingVal: Number(item.userRating || 4.5),
-          friendRatingVal: Number(item.friendRating || 3.5),
-        });
-      }
-    });
-
-    stealFromFriend.forEach((item) => {
-      const key = (item.title || "").toLowerCase().trim();
-      if (!seenTitles.has(key)) {
-        seenTitles.add(key);
-        list.push({
-          ...item,
-          mixType: "steal",
-          vibe: `${friendFirstName}'s Pick`,
-          userRatingVal: null,
-          friendRatingVal: Number(item.friendRating || 4.5),
-        });
-      }
-    });
-
-    youLoveFriendHasntSeen.forEach((item) => {
-      const key = (item.title || "").toLowerCase().trim();
-      if (!seenTitles.has(key)) {
-        seenTitles.add(key);
-        list.push({
-          ...item,
-          mixType: "youRecommend",
-          vibe: "You Recommend",
-          userRatingVal: Number(item.userRating || 4.5),
-          friendRatingVal: null,
-        });
-      }
-    });
-
-    watchTogether.forEach((item) => {
-      const key = (item.title || "").toLowerCase().trim();
-      if (!seenTitles.has(key)) {
-        seenTitles.add(key);
-        list.push({
-          ...item,
-          mixType: "watchTogether",
-          vibe: `${item.fusionFitPct ?? 0}% Taste Overlap`,
-          userRatingVal: null,
-          friendRatingVal: null,
-        });
-      }
-    });
-
-    return list;
-  }, [mutualFavorites, biggestDisagreements, stealFromFriend, youLoveFriendHasntSeen, watchTogether, friendFirstName]);
+    }
+    append(recommendations, item => `${item.fusionFitPct}% fit for both`);
+    append(stealFromFriend, () => `${friendFirstName}’s pick`);
+    append(youLoveFriendHasntSeen, () => "Your pick");
+    append(mutualFavorites, () => "Both loved");
+    append(biggestDisagreements, item => `${item.delta.toFixed(1)}★ rating gap`);
+    return [...rows.values()];
+  }, [recommendations, mutualFavorites, biggestDisagreements, stealFromFriend, youLoveFriendHasntSeen, friendFirstName]);
 
   // Filtered and sorted ledger items
   const filteredLedgerItems = useMemo(() => {
@@ -718,18 +623,13 @@ export default function TasteFusion({
       );
     }
 
+    if (!tableSortKey) return result;
     const sorted = [...result];
     sorted.sort((a, b) => {
       let valA = a[tableSortKey];
       let valB = b[tableSortKey];
 
-      if (tableSortKey === "userRating") {
-        valA = a.userRatingVal ?? -1;
-        valB = b.userRatingVal ?? -1;
-      } else if (tableSortKey === "friendRating") {
-        valA = a.friendRatingVal ?? -1;
-        valB = b.friendRatingVal ?? -1;
-      } else if (typeof valA === "string") {
+      if (typeof valA === "string") {
         valA = valA.toLowerCase();
         valB = (valB || "").toLowerCase();
       }
@@ -1013,6 +913,13 @@ export default function TasteFusion({
 
         {/* Right Column (lg:col-span-5) — Compact Aligned Tonight's Pick Card */}
         <div className="lg:col-span-5 min-w-0 flex justify-center lg:justify-end w-full">
+          {!tonightPick && !isInsufficientData && (
+            <div className="w-full max-w-md text-sm text-[var(--mv-muted)]">
+              {effectiveFusionResult?.discoveryUnavailable ? (
+                <p>Couldn’t load new picks. <button type="button" className="underline" onClick={() => setRetry(n => n + 1)}>Try again</button></p>
+              ) : <p>No new movie or show fits both libraries yet. Rate more titles to help us find a pick.</p>}
+            </div>
+          )}
           {tonightPick && (
             <div className="relative w-full max-w-md lg:ml-auto rounded-2xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] p-4 sm:p-5 shadow-xs">
               {/* Subtle blurred atmospheric tint pulled from active pick poster */}
@@ -1054,13 +961,18 @@ export default function TasteFusion({
                     </h2>
 
                     <p className="mt-1 text-xs text-[var(--mv-muted)] truncate tabular-nums">
-                      {tonightPick.year} · {tonightPick.category || "Cinema"} · {tonightPick.genres?.slice(0, 2).join(", ") || "Drama"}
+                      {[tonightPick.year, tonightPick.category, tonightPick.genres?.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}
                     </p>
 
                     <div className="mt-2">
                       <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold bg-[var(--mv-accent)]/15 text-[var(--mv-accent-deep)] tabular-nums">
-                        {tonightPick.fusionFitPct ?? 0}% fit
+                        {tonightPick.fusionFitPct}% fit
                       </span>
+                      <p className="mt-1 text-xs leading-snug text-[var(--mv-muted)] line-clamp-2">
+                        {tonightPick.reasons[0] === tonightPick.reasons[1]
+                          ? `Based on ${tonightPick.reasons[0]} in both libraries`
+                          : `Based on ${tonightPick.reasons[0]} (you) and ${tonightPick.reasons[1]} (${friendFirstName})`}
+                      </p>
                     </div>
                   </div>
 
@@ -1087,14 +999,14 @@ export default function TasteFusion({
                       )}
                     </button>
 
-                    <button
+                    {tonightCandidates.length > 1 && <button
                       type="button"
                       onClick={() => setTonightPickIdx((prev) => prev + 1)}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 dark:border-white/10 px-2.5 py-1.5 text-xs font-semibold text-[var(--mv-muted)] hover:text-[var(--mv-text)] hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 active:scale-[0.98] outline-none focus:outline-none focus:ring-0 focus-visible:outline-none cursor-pointer"
                     >
                       <RotateCw className="h-3 w-3" />
                       <span>Next</span>
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </div>
@@ -1198,17 +1110,17 @@ export default function TasteFusion({
         {viewMode === "shelves" && (
           <div className="space-y-8 sm:space-y-10">
             {/* Shelf 1: Watch together */}
-            {(otherWatchTogether.length > 0 ? otherWatchTogether : watchTogether).length > 0 && (
+            {otherWatchTogether.length > 0 && (
               <section className="space-y-3">
                 <div className="flex items-baseline justify-between">
                   <h3 className="text-sm font-semibold tracking-tight text-[var(--mv-text)]">
-                    Watch together <span className="font-normal text-xs text-[var(--mv-muted)] tabular-nums">({(otherWatchTogether.length > 0 ? otherWatchTogether : watchTogether).length})</span>
+                    Watch together <span className="font-normal text-xs text-[var(--mv-muted)] tabular-nums">({otherWatchTogether.length})</span>
                   </h3>
                 </div>
 
                 <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
-                  {(otherWatchTogether.length > 0 ? otherWatchTogether : watchTogether).map((item) => {
-                    const titleKey = (item.title || "").toLowerCase().trim();
+                  {otherWatchTogether.map((item) => {
+                    const titleKey = mediaIdentity(item);
                     const inWatchlist = userLibraryTitles.has(titleKey) || addedWatchlistIds.has(titleKey);
                     const posterSrc = posterOverrides[titleKey] || item.poster;
 
@@ -1265,7 +1177,7 @@ export default function TasteFusion({
 
                 <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
                   {mutualFavorites.map((item) => {
-                    const titleKey = (item.title || "").toLowerCase().trim();
+                    const titleKey = mediaIdentity(item);
                     const posterSrc = posterOverrides[titleKey] || item.poster;
 
                     return (
@@ -1311,7 +1223,7 @@ export default function TasteFusion({
 
                 <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
                   {stealFromFriend.map((item) => {
-                    const titleKey = (item.title || "").toLowerCase().trim();
+                    const titleKey = mediaIdentity(item);
                     const inWatchlist = userLibraryTitles.has(titleKey) || addedWatchlistIds.has(titleKey);
                     const posterSrc = posterOverrides[titleKey] || item.poster;
 
@@ -1347,7 +1259,7 @@ export default function TasteFusion({
                             {item.title}
                           </h4>
                           <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-[11px] tabular-nums text-cyan-600 dark:text-cyan-400 font-medium">
-                            {friendFirstName} ★ {Number(item.friendRating).toFixed(1)}
+                            {friendFirstName} {item.friendRating ? `★ ${Number(item.friendRating).toFixed(1)}` : "· Favorite"}
                           </p>
                         </div>
                       </div>
@@ -1368,7 +1280,7 @@ export default function TasteFusion({
 
                 <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(135px,155px))] gap-2 sm:gap-4">
                   {biggestDisagreements.map((item) => {
-                    const titleKey = (item.title || "").toLowerCase().trim();
+                    const titleKey = mediaIdentity(item);
                     const posterSrc = posterOverrides[titleKey] || item.poster;
                     const gap = item.delta !== undefined
                       ? item.delta
@@ -1442,7 +1354,7 @@ export default function TasteFusion({
                   </thead>
                   <tbody>
                     {filteredLedgerItems.map((item, index) => {
-                      const titleKey = (item.title || "").toLowerCase().trim();
+                      const titleKey = mediaIdentity(item);
                       const isInLibrary = userLibraryTitles.has(titleKey) || addedWatchlistIds.has(titleKey);
                       const posterSrc = posterOverrides[titleKey] || item.poster;
 
@@ -1470,8 +1382,9 @@ export default function TasteFusion({
                                   {item.title}
                                 </h4>
                                 <p className="mt-0.5 text-xs text-[var(--mv-muted)] truncate tabular-nums">
-                                  {item.year} · {item.category || "Cinema"} · {item.genres?.slice(0, 2).join(", ") || "Drama"}
+                                  {[item.year, item.category, item.genres?.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}
                                 </p>
+                                <p className="mt-1 text-[11px] text-[var(--mv-accent-deep)] md:hidden">{item.vibe}</p>
                               </div>
                             </div>
                           </td>
@@ -1515,10 +1428,10 @@ export default function TasteFusion({
               <div className="py-16 text-center">
                 <SlidersHorizontal className="mx-auto h-8 w-8 text-[var(--mv-muted)]/40 mb-2" />
                 <p className="text-sm font-semibold text-[var(--mv-text)]">
-                  No titles match the search filter.
+                  {searchQuery ? "No titles match the search filter." : "No picks to show yet."}
                 </p>
                 <p className="text-xs text-[var(--mv-muted)] mt-1">
-                  Try clearing your search query.
+                  {searchQuery && "Try clearing your search query."}
                 </p>
               </div>
             )}

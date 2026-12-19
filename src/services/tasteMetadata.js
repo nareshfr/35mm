@@ -1,4 +1,4 @@
-import { fetchTmdbJson } from "./tmdbService";
+import { fetchTmdbJson } from "./tmdbService.js";
 import { formatOf, tmdbIdOf } from "../utils/tasteComparison.js";
 
 // Cache public title metadata only, never user IDs, ratings or library records.

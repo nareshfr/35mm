@@ -19,7 +19,7 @@ export function tmdbIdOf(item) {
   return /^\d+$/.test(id) ? String(id) : "";
 }
 
-function providerKey(item) {
+export function providerKey(item) {
   const id = tmdbIdOf(item);
   if (id) return "tmdb:" + id;
   const key = clean(item.mediaKey || item.media_key);
@@ -86,7 +86,7 @@ export function sharedPairs(a, b) {
 const aliases = new Map([["sci fi","sci-fi"], ["scifi","sci-fi"], ["science fiction","sci-fi"],
   ["hard science fiction","hard sci-fi"], ["historical","historical drama"]]);
 
-function features(i) {
+export function features(i) {
   const format = formatOf(i);
   const genres = [...new Set(tags(i.genres?.length ? i.genres : i.genre?.split(/[,/]/))
     .map(g => aliases.get(g) || g).filter(g => !["cinema","movies","shows","books","manga","other"].includes(g)))].sort().slice(0, 16);

@@ -12,7 +12,7 @@ export default function TasteFusionModal({ friend, onClose, onViewProfile }) {
   useEffect(() => {
     if (!friend) return undefined;
     let active = true;
-    Promise.all([getProfile().catch(() => null), computeTasteFusion(null, friend).catch(() => null)]).then(
+    Promise.all([getProfile().catch(() => null), computeTasteFusion(null, friend, []).catch(() => null)]).then(
       ([prof, res]) => {
         if (!active) return;
         if (prof?.name) setViewerName(prof.name);

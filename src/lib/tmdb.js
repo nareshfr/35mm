@@ -3,7 +3,7 @@
  * Powers dynamic poster & backdrop resolution using Trakt's ids.tmdb
  */
 
-import { fetchTmdbJson } from "../services/tmdbService";
+import { fetchTmdbJson } from "../services/tmdbService.js";
 
 export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 

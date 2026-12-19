@@ -6,7 +6,7 @@
  * in local `vite dev` when `/api/tmdb` isn't running. Enforces an 8s AbortController timeout.
  */
 
-import { API_BASE_URL, TMDB_API_KEY, getAuthHeaders } from "./apiConfig";
+import { API_BASE_URL, TMDB_API_KEY, getAuthHeaders } from "./apiConfig.js";
 
 export const TMDB_TIMEOUT_MS = 8000;
 
@@ -107,7 +107,7 @@ export async function fetchTmdbJson(path, queryParams = {}, { signal = null, tim
   }
 
   // 3. Local `vite dev` fallback when `/api/tmdb` is absent (returns 404 or SPA HTML)
-  if (isDev && !proxyRes.isJson && TMDB_API_KEY) {
+  if (isDev && (!proxyRes.isJson || proxyRes.status === 404) && TMDB_API_KEY) {
     const directUrl = buildDirectTmdbUrl(cleanPath, queryParams);
     if (directUrl) {
       const directRes = await fetchJsonWithTimeout(directUrl, {}, signal, timeoutMs);
